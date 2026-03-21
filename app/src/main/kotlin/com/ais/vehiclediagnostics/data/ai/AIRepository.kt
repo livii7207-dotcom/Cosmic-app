@@ -157,6 +157,12 @@ class AIRepository @Inject constructor(
         conversationHistory: List<ChatMessage>,
         vehicleContext: String
     ): Flow<String> = flow {
+        // Intercept capability queries locally — fast, no API call needed
+        if (isCapabilityQuery(userMessage)) {
+            emit(getCapabilitiesResponse())
+            return@flow
+        }
+
         if (BuildConfig.MOCK_AI) {
             emit(getMockResponse(userMessage))
             return@flow
@@ -200,6 +206,52 @@ class AIRepository @Inject constructor(
         val response = apiService.createMessage(request)
         return response.content.firstOrNull()?.text ?: "Unable to generate explanation."
     }
+
+    private fun isCapabilityQuery(message: String): Boolean {
+        val lower = message.lowercase().trim()
+        return lower.contains("what can you do") ||
+            lower.contains("what are you capable") ||
+            lower.contains("what are your capabilities") ||
+            lower.contains("what are your features") ||
+            lower.contains("what do you do") ||
+            lower.contains("what can i ask") ||
+            lower.contains("what can i say") ||
+            lower.contains("show me what you can do") ||
+            lower.contains("tell me what you can do") ||
+            lower.contains("list your features") ||
+            lower.contains("list your capabilities") ||
+            lower.contains("how can you help") ||
+            lower.contains("how do you help") ||
+            lower.contains("what are you") ||
+            (lower == "help" || lower == "help me" || lower == "capabilities" || lower == "features")
+    }
+
+    private fun getCapabilitiesResponse(): String = """
+**Here's what I can do for you:**
+
+🔍 **Diagnostic Trouble Codes (DTCs)**
+Read, explain, and assess fault codes — what they mean, how serious they are, and what to do next.
+
+📊 **Live Vehicle Data**
+Interpret real-time sensor readings (RPM, coolant temp, fuel trim, O2 sensors, MAF, and more) and flag anything abnormal.
+
+🔒 **Security & Immobilizer Status**
+Explain your vehicle's anti-theft system state, key recognition status, and what to do if the car won't start.
+
+🌿 **Emissions Readiness**
+Check if your vehicle will pass an emissions test, explain incomplete monitors, and walk you through completing a drive cycle.
+
+⚡ **Fault Severity Assessment**
+I'll tell you if something needs immediate attention (Critical), a service appointment soon (High), monitoring (Medium), or is just informational (Low).
+
+💡 **Pattern Detection**
+When multiple fault codes are present, I identify common root causes so you're not chasing symptoms.
+
+🗣️ **Voice Interaction**
+Ask me anything by voice — tap the mic, speak naturally, and I'll respond out loud.
+
+Try asking: *"What does P0300 mean?"*, *"Explain my live data readings"*, or *"Will my car pass emissions?"*
+    """.trimIndent()
 
     private suspend fun getMockResponse(prompt: String): String {
         delay(600) // simulate network latency
