@@ -4,8 +4,6 @@ workflows:
     max_build_duration: 60
     environment:
       java: 17
-      vars:
-        AI_API_KEY: $AI_API_KEY
     triggering:
       events:
         - push
@@ -13,9 +11,6 @@ workflows:
         - pattern: "**"
           include: true
     scripts:
-      - name: Set API key in gradle.properties
-        script: |
-          echo "AI_API_KEY=$AI_API_KEY" >> gradle.properties
       - name: Build debug APK
         script: |
           chmod +x gradlew
