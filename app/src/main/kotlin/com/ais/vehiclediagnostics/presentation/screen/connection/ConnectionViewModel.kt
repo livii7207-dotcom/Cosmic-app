@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.obd.BluetoothOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.AdapterTier
+import com.ais.vehiclediagnostics.domain.model.OBDProtocol
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,5 +126,19 @@ class ConnectionViewModel @Inject constructor(
             bluetoothOBDManager.disconnect()
         }
         _screenState.update { it.copy(uiState = ConnectionUiState.Idle) }
+    }
+
+    fun enterDemoMode() {
+        val demoCapability = AdapterCapability(
+            tier = AdapterTier.FULL,
+            supportsIsoTp = true,
+            supportsUds = true,
+            supportsMultiModule = true,
+            supportsFastLiveData = true,
+            maxProtocol = OBDProtocol.ISO_15765_4_CAN_11BIT_500K,
+            adapterName = "Demo Mode",
+            firmwareVersion = "Simulated — no adapter required"
+        )
+        _screenState.update { it.copy(uiState = ConnectionUiState.Connected(demoCapability)) }
     }
 }

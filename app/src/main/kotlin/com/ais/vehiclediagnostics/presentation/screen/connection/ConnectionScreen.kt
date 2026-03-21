@@ -147,7 +147,8 @@ fun ConnectionScreen(
                             shouldShowRationale = bluetoothPermissionState.status.shouldShowRationale,
                             onRequestPermission = { bluetoothPermissionState.launchPermissionRequest() },
                             onScanClick = { viewModel.getPairedDevices() },
-                            onDeviceClick = { device -> viewModel.connectToDevice(device) }
+                            onDeviceClick = { device -> viewModel.connectToDevice(device) },
+                            onDemoMode = { viewModel.enterDemoMode() }
                         )
                     }
 
@@ -245,7 +246,8 @@ private fun DisconnectedContent(
     shouldShowRationale: Boolean,
     onRequestPermission: () -> Unit,
     onScanClick: () -> Unit,
-    onDeviceClick: (BluetoothDevice) -> Unit
+    onDeviceClick: (BluetoothDevice) -> Unit,
+    onDemoMode: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -280,6 +282,19 @@ private fun DisconnectedContent(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.5.sp
                     )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            androidx.compose.material3.TextButton(
+                onClick = onDemoMode,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Continue in Demo Mode",
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
+                    color = TextSecondary
                 )
             }
 
