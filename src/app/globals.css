@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --color-dark-900: #050509;
+  --color-dark-800: #0a0a0f;
+  --color-dark-700: #111118;
+  --color-dark-600: #1a1a24;
+  --color-dark-500: #222230;
+  --color-dark-400: #2a2a3a;
+  --color-pink-500: #FF2E9F;
+  --color-pink-400: #FF50B5;
+  --color-pink-600: #E0198A;
+  --color-pink-700: #C01075;
+  --color-pink-glow: rgba(255, 46, 159, 0.3);
+  --color-gray-400: #9ca3af;
+  --color-gray-300: #d1d5db;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-dark-900);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background-color: var(--color-pink-500);
+  color: white;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-dark-800);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-dark-400);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-pink-500);
+}
