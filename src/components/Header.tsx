@@ -1,49 +1,55 @@
 "use client";
 
-import React, { useState } from "react";
-import Button from "./Button";
+import React, { useState, useEffect } from "react";
 
 export default function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 20);
+    window.addEventListener("scroll", handleScroll);
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   const navLinks = [
-    { label: "About", href: "#about" },
-    { label: "Why Join", href: "#features" },
-    { label: "FAQ", href: "#faq" },
-    { label: "Apply", href: "#apply" },
+    { label: "Home", href: "#" },
+    { label: "Platforms", href: "#platforms" },
+    { label: "Benefits", href: "#benefits" },
+    { label: "Get Started", href: "#get-started" },
+    { label: "Team", href: "#team" },
   ];
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-dark-900/90 backdrop-blur-md border-b border-dark-500/50">
+    <header className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${scrolled ? "bg-dark-950/95 backdrop-blur-md border-b border-neon-red/10" : "bg-transparent"}`}>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 md:h-20">
-          {/* Logo */}
-          <a href="#" className="flex flex-col">
-            <span className="text-2xl font-bold text-pink-500 leading-tight tracking-tight">
-              XCamModels
-            </span>
-            <span className="text-[10px] font-semibold tracking-[0.2em] text-gray-400 uppercase">
-              Professional Agency
+          <a href="#" className="flex items-center gap-1">
+            <span className="text-2xl font-bold neon-flicker">
+              <span className="text-neon-red">XCam</span>
+              <span className="text-white">Models</span>
             </span>
           </a>
 
-          {/* Desktop Nav */}
           <nav className="hidden md:flex items-center gap-8">
             {navLinks.map((link) => (
               <a
                 key={link.label}
                 href={link.href}
-                className="text-sm text-gray-300 hover:text-white transition-colors duration-200"
+                className="text-sm text-gray-400 hover:text-neon-red transition-colors duration-200"
               >
                 {link.label}
               </a>
             ))}
-            <Button variant="primary" size="sm" href="#apply">
-              JOIN NOW
-            </Button>
           </nav>
 
-          {/* Mobile Menu Button */}
+          <a
+            href="#apply"
+            className="hidden md:inline-flex items-center justify-center bg-neon-red hover:bg-neon-pink text-white font-bold text-sm px-6 py-2.5 rounded-full transition-all duration-200 hover:shadow-[0_0_25px_rgba(255,23,68,0.5)] neon-border"
+          >
+            REGISTER
+          </a>
+
           <button
             className="md:hidden text-white p-2"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -59,22 +65,25 @@ export default function Header() {
           </button>
         </div>
 
-        {/* Mobile Nav */}
         {mobileMenuOpen && (
-          <nav className="md:hidden py-4 border-t border-dark-500/50 flex flex-col gap-3">
+          <nav className="md:hidden py-4 border-t border-neon-red/20 flex flex-col gap-3">
             {navLinks.map((link) => (
               <a
                 key={link.label}
                 href={link.href}
-                className="text-gray-300 hover:text-white py-2 transition-colors"
+                className="text-gray-300 hover:text-neon-red py-2 transition-colors"
                 onClick={() => setMobileMenuOpen(false)}
               >
                 {link.label}
               </a>
             ))}
-            <Button variant="primary" size="sm" href="#apply" className="mt-2 w-fit">
-              JOIN NOW
-            </Button>
+            <a
+              href="#apply"
+              className="inline-flex items-center justify-center bg-neon-red text-white font-bold text-sm px-6 py-2.5 rounded-full w-fit mt-2"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              REGISTER
+            </a>
           </nav>
         )}
       </div>
