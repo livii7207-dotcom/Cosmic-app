@@ -9,7 +9,7 @@ import javax.inject.Singleton
 
 @Singleton
 class OBDRepository @Inject constructor(
-    private val obdManager: BluetoothOBDManager
+    private val obdManager: ActiveOBDManager
 ) {
 
     suspend fun fetchVehicleInfo(): VehicleInfo {

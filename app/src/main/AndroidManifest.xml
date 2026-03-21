@@ -29,6 +29,11 @@
         android:name="android.hardware.bluetooth"
         android:required="true" />
 
+    <!-- USB host for wired OBD adapters -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+
     <application
         android:name=".AISApplication"
         android:allowBackup="true"

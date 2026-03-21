@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.presentation.screen.connection
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
+import android.hardware.usb.UsbDevice
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,11 +35,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -143,11 +146,13 @@ fun ConnectionScreen(
                     is ConnectionUiState.Scanning -> {
                         DisconnectedContent(
                             pairedDevices = screenState.pairedDevices,
+                            usbDevices = screenState.usbDevices,
                             hasPermission = bluetoothPermissionState.status.isGranted,
                             shouldShowRationale = bluetoothPermissionState.status.shouldShowRationale,
                             onRequestPermission = { bluetoothPermissionState.launchPermissionRequest() },
                             onScanClick = { viewModel.getPairedDevices() },
                             onDeviceClick = { device -> viewModel.connectToDevice(device) },
+                            onUsbDeviceClick = { device -> viewModel.connectToUsbDevice(device) },
                             onDemoMode = { viewModel.enterDemoMode() }
                         )
                     }
@@ -242,11 +247,13 @@ private fun AppLogoSection() {
 @Composable
 private fun DisconnectedContent(
     pairedDevices: List<BluetoothDevice>,
+    usbDevices: List<UsbDevice>,
     hasPermission: Boolean,
     shouldShowRationale: Boolean,
     onRequestPermission: () -> Unit,
     onScanClick: () -> Unit,
     onDeviceClick: (BluetoothDevice) -> Unit,
+    onUsbDeviceClick: (UsbDevice) -> Unit,
     onDemoMode: () -> Unit
 ) {
     Column(
@@ -283,6 +290,47 @@ private fun DisconnectedContent(
                         letterSpacing = 1.5.sp
                     )
                 )
+            }
+
+            // USB OBD devices (detected automatically, no scan needed)
+            AnimatedVisibility(
+                visible = usbDevices.isNotEmpty(),
+                enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
+                exit = fadeOut(tween(200))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    Text(
+                        text = "USB DEVICES",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 2.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = TextSecondary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    )
+
+                    AISCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            usbDevices.forEachIndexed { index, device ->
+                                UsbDeviceRow(
+                                    device = device,
+                                    onClick = { onUsbDeviceClick(device) }
+                                )
+                                if (index < usbDevices.lastIndex) {
+                                    HorizontalDivider(
+                                        color = DividerColor,
+                                        thickness = 1.dp,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -438,6 +486,62 @@ private fun BluetoothDeviceRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = device.address,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+        }
+
+        Icon(
+            imageVector = Icons.Default.NavigateNext,
+            contentDescription = "Connect",
+            tint = AISBlue.copy(alpha = 0.7f),
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun UsbDeviceRow(
+    device: UsbDevice,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(AISBlue.copy(alpha = 0.12f))
+                .border(1.dp, AISBlue.copy(alpha = 0.3f), CircleShape)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Usb,
+                contentDescription = null,
+                tint = AISBlue,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = device.productName ?: device.deviceName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "USB · VID ${device.vendorId.toString(16).uppercase()}:${device.productId.toString(16).uppercase()}",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary
             )
