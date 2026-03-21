@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ORION</string>
+    <string name="app_full_name">Onboard Real-time Intelligence &amp; Optimization Network</string>
+    <string name="ai_agent_name">ORION</string>
+    <string name="ai_agent_tagline">Your intelligent vehicle companion</string>
+</resources>

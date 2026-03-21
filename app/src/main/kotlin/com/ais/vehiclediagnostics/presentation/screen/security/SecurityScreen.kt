@@ -1,0 +1,478 @@
+package com.ais.vehiclediagnostics.presentation.screen.security
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.domain.model.*
+import com.ais.vehiclediagnostics.presentation.components.*
+import com.ais.vehiclediagnostics.presentation.theme.*
+
+@Composable
+fun SecurityScreen(
+    navController: NavController,
+    viewModel: SecurityViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val orbState by viewModel.orbState.collectAsStateWithLifecycle()
+    var showImmoDialog by remember { mutableStateOf(false) }
+    var showAntiTheftDialog by remember { mutableStateOf(false) }
+    val isFullTier = state.adapterCapability.tier == AdapterTier.FULL
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundDark)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            AISTopBar(
+                title = "Security Status",
+                subtitle = "Read-only monitoring",
+                onBackClick = { navController.popBackStack() },
+                actions = {
+                    IconButton(onClick = { viewModel.loadSecurityStatus() }) {
+                        Icon(Icons.Default.Refresh, "Refresh", tint = AISBlue)
+                    }
+                }
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Header with orb
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            "Anti-Theft & Immobilizer",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Diagnostic read — informational only",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    MiniOrb(state = if (state.isLoading) OrbState.THINKING else orbState, size = 36.dp)
+                }
+
+                if (state.isLoading) {
+                    AISCard {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LoadingSpinner(size = 24.dp)
+                            Text("Reading security module...", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        }
+                    }
+                }
+
+                state.securityStatus?.let { status ->
+                    if (!status.isSupported) {
+                        UnsupportedCard()
+                    } else {
+                        // Status overview card
+                        SecurityOverviewCard(status)
+
+                        // Individual status tiles
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SecurityStatusTile(
+                                icon = Icons.Default.Lock,
+                                label = "Immobilizer",
+                                value = when (status.immobilizerState) {
+                                    ImmobilizerState.ACTIVE -> "Active"
+                                    ImmobilizerState.INACTIVE -> "Inactive"
+                                    ImmobilizerState.UNKNOWN -> "Unknown"
+                                    ImmobilizerState.NOT_SUPPORTED -> "Not Supported"
+                                },
+                                statusColor = when (status.immobilizerState) {
+                                    ImmobilizerState.ACTIVE -> StatusWarning
+                                    ImmobilizerState.INACTIVE -> StatusGood
+                                    else -> StatusUnknown
+                                },
+                                description = "Controls whether engine start is permitted"
+                            )
+                            SecurityStatusTile(
+                                icon = Icons.Default.Key,
+                                label = "Key Recognition",
+                                value = when (status.keyRecognition) {
+                                    KeyRecognitionState.RECOGNIZED -> "Recognized"
+                                    KeyRecognitionState.NOT_RECOGNIZED -> "Not Recognized"
+                                    KeyRecognitionState.LEARNING_MODE -> "Learning Mode"
+                                    KeyRecognitionState.UNKNOWN -> "Unknown"
+                                },
+                                statusColor = when (status.keyRecognition) {
+                                    KeyRecognitionState.RECOGNIZED -> StatusGood
+                                    KeyRecognitionState.NOT_RECOGNIZED -> StatusCritical
+                                    KeyRecognitionState.LEARNING_MODE -> StatusWarning
+                                    else -> StatusUnknown
+                                },
+                                description = "Whether the transponder key is being read"
+                            )
+                            SecurityStatusTile(
+                                icon = if (status.canStart) Icons.Default.CheckCircle else Icons.Default.Cancel,
+                                label = "Start Authorization",
+                                value = when (status.startAuthorization) {
+                                    StartAuthorizationState.ALLOWED -> "Allowed"
+                                    StartAuthorizationState.INHIBITED -> "Inhibited"
+                                    StartAuthorizationState.UNKNOWN -> "Unknown"
+                                },
+                                statusColor = when (status.startAuthorization) {
+                                    StartAuthorizationState.ALLOWED -> StatusGood
+                                    StartAuthorizationState.INHIBITED -> StatusCritical
+                                    else -> StatusUnknown
+                                },
+                                description = "Whether the ECU is allowing engine start"
+                            )
+                            SecurityStatusTile(
+                                icon = Icons.Default.Lightbulb,
+                                label = "Security Indicator",
+                                value = when (status.securityIndicator) {
+                                    SecurityIndicatorState.OFF -> "Off"
+                                    SecurityIndicatorState.ON_SOLID -> "Solid On"
+                                    SecurityIndicatorState.FLASHING_SLOW -> "Flashing (Slow)"
+                                    SecurityIndicatorState.FLASHING_FAST -> "Flashing (Fast)"
+                                    SecurityIndicatorState.UNKNOWN -> "Unknown"
+                                },
+                                statusColor = when (status.securityIndicator) {
+                                    SecurityIndicatorState.OFF -> StatusGood
+                                    SecurityIndicatorState.ON_SOLID -> StatusWarning
+                                    SecurityIndicatorState.FLASHING_SLOW -> StatusWarning
+                                    SecurityIndicatorState.FLASHING_FAST -> StatusCritical
+                                    else -> StatusUnknown
+                                },
+                                description = "Dashboard security/theft-deterrent indicator state"
+                            )
+                        }
+
+                        // Immobilizer DTCs
+                        if (status.immoDTCs.isNotEmpty()) {
+                            AISCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.BugReport, null, tint = StatusWarning, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "Security-Related DTCs",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                status.immoDTCs.forEach { code ->
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("•", color = StatusWarning, style = MaterialTheme.typography.bodySmall)
+                                        Text(code, style = MaterialTheme.typography.bodySmall,
+                                            color = TextPrimary, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+
+                        // AI Explanation
+                        AIInsightCard(
+                            text = if (state.aiExplanation.isEmpty() && !state.isAiLoading)
+                                "Tap refresh to get an AI analysis of your security status."
+                            else state.aiExplanation,
+                            isLoading = state.isAiLoading
+                        )
+
+                        // Clear buttons — Full tier only
+                        Text(
+                            "Fault Reset",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Clears stored immobilizer faults and anti-theft status. " +
+                                    "Requires Full-tier adapter. Does not bypass security systems.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+
+                        if (!isFullTier) {
+                            AISCard {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.Lock, null, tint = TextDim, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        "Full-tier adapter required (e.g. OBDLink MX+)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextDim
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = { showImmoDialog = true },
+                            enabled = isFullTier && !state.isClearing,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StatusWarningDim,
+                                contentColor = StatusWarning,
+                                disabledContainerColor = SurfaceVariant,
+                                disabledContentColor = TextDim
+                            ),
+                            border = BorderStroke(1.dp, if (isFullTier) StatusWarning.copy(alpha = 0.5f) else BorderColor)
+                        ) {
+                            Icon(Icons.Default.LockReset, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Clear Immobilizer Faults", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Button(
+                            onClick = { showAntiTheftDialog = true },
+                            enabled = isFullTier && !state.isClearing,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF1A1000),
+                                contentColor = StatusWarning,
+                                disabledContainerColor = SurfaceVariant,
+                                disabledContentColor = TextDim
+                            ),
+                            border = BorderStroke(1.dp, if (isFullTier) StatusWarning.copy(alpha = 0.4f) else BorderColor)
+                        ) {
+                            if (state.isClearing) {
+                                LoadingSpinner(size = 16.dp, color = StatusWarning)
+                                Spacer(Modifier.width(8.dp))
+                            } else {
+                                Icon(Icons.Default.Security, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text("Reset Anti-Theft State", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        // Result messages
+                        state.clearImmoResult?.let { result ->
+                            ResultBanner(result.success, result.message)
+                        }
+                        state.clearAntiTheftResult?.let { result ->
+                            ResultBanner(result.success, result.message)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(80.dp))
+            }
+        }
+    }
+
+    // Confirmation dialogs
+    if (showImmoDialog) {
+        ClearConfirmDialog(
+            title = "Clear Immobilizer Faults",
+            message = "This will clear stored immobilizer DTCs and reset the security module fault state. " +
+                    "The vehicle must be accessible and the ignition on. Proceed?",
+            onConfirm = { showImmoDialog = false; viewModel.clearImmobilizerFaults() },
+            onDismiss = { showImmoDialog = false }
+        )
+    }
+    if (showAntiTheftDialog) {
+        ClearConfirmDialog(
+            title = "Reset Anti-Theft State",
+            message = "This will run the anti-theft reset routine via UDS and clear security-related fault codes. " +
+                    "Cycle the ignition after completion. Proceed?",
+            onConfirm = { showAntiTheftDialog = false; viewModel.clearAntiTheft() },
+            onDismiss = { showAntiTheftDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun SecurityOverviewCard(status: SecurityStatus) {
+    val canStart = status.canStart
+    val bgBrush = if (canStart)
+        Brush.horizontalGradient(listOf(Color(0xFF001A10), Color(0xFF001808)))
+    else
+        Brush.horizontalGradient(listOf(Color(0xFF1A0800), Color(0xFF150600)))
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(bgBrush)
+            .border(
+                1.dp,
+                if (canStart) StatusGood.copy(alpha = 0.3f) else StatusCritical.copy(alpha = 0.3f),
+                RoundedCornerShape(20.dp)
+            )
+            .padding(20.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Text(
+                    if (canStart) "SYSTEM OK" else "ATTENTION REQUIRED",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = if (canStart) StatusGood else StatusCritical,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    status.statusSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background((if (canStart) StatusGood else StatusCritical).copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (canStart) Icons.Default.CheckCircle else Icons.Default.Warning,
+                    null,
+                    tint = if (canStart) StatusGood else StatusCritical,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecurityStatusTile(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    statusColor: Color,
+    description: String
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = CardBackground),
+        border = BorderStroke(1.dp, DividerColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(statusColor.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = statusColor, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Text(value, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                Text(description, style = MaterialTheme.typography.labelSmall, color = TextDim)
+            }
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnsupportedCard() {
+    AISCard {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().padding(16.dp)
+        ) {
+            Icon(Icons.Default.Info, null, tint = TextDim, modifier = Modifier.size(40.dp))
+            Spacer(Modifier.height(12.dp))
+            Text("Security Status Not Supported", style = MaterialTheme.typography.titleMedium,
+                color = TextSecondary, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "This vehicle or adapter does not support security module diagnostics. " +
+                        "A Full-tier adapter and UDS-compatible vehicle are required.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextDim,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResultBanner(success: Boolean, message: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (success) StatusGoodDim else StatusCriticalDim)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            if (success) Icons.Default.CheckCircle else Icons.Default.Error,
+            null,
+            tint = if (success) StatusGood else StatusCritical,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            message,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (success) StatusGood else StatusCritical
+        )
+    }
+}
+
+@Composable
+private fun ClearConfirmDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBackgroundElevated,
+        title = { Text(title, color = TextPrimary, fontWeight = FontWeight.Bold) },
+        text = { Text(message, color = TextSecondary, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = StatusWarning)
+            ) { Text("Proceed", color = Color.Black, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+        }
+    )
+}

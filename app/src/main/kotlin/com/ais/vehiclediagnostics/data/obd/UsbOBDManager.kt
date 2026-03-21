@@ -1,0 +1,221 @@
+package com.ais.vehiclediagnostics.data.obd
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.*
+import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.AdapterTier
+import com.ais.vehiclediagnostics.domain.model.OBDProtocol
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val ACTION_USB_PERMISSION = "com.orion.vehiclediagnostics.USB_PERMISSION"
+
+// Common USB-Serial VID/PID pairs for OBD adapters
+private val KNOWN_OBD_DEVICES = mapOf(
+    // FTDI FT232R (used by many OBD cables)
+    0x0403 to listOf(0x6001, 0x6010, 0x6011, 0x6014, 0x6015),
+    // Prolific PL2303
+    0x067B to listOf(0x2303),
+    // Silicon Labs CP210x
+    0x10C4 to listOf(0xEA60, 0xEA61, 0xEA70, 0xEA80),
+    // CH340/CH341
+    0x1A86 to listOf(0x7523, 0x5523),
+    // OBDLink cables (based on CP210x)
+    0x10C4 to listOf(0xEA60)
+)
+
+@Singleton
+class UsbOBDManager @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+    private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
+
+    private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+    val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
+
+    private val _adapterCapability = MutableStateFlow(AdapterCapability())
+    val adapterCapability: StateFlow<AdapterCapability> = _adapterCapability.asStateFlow()
+
+    private var usbConnection: UsbDeviceConnection? = null
+    private var usbInterface: UsbInterface? = null
+    private var readEndpoint: UsbEndpoint? = null
+    private var writeEndpoint: UsbEndpoint? = null
+    private var currentDevice: UsbDevice? = null
+
+    private val permissionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action == ACTION_USB_PERMISSION) {
+                val device: UsbDevice? = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+                val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                if (granted && device != null) {
+                    connectToDevice(device)
+                } else {
+                    _connectionState.value = ConnectionState.Error("USB permission denied")
+                }
+            }
+        }
+    }
+
+    fun getAvailableOBDDevices(): List<UsbDevice> {
+        return usbManager.deviceList.values.filter { device ->
+            KNOWN_OBD_DEVICES[device.vendorId]?.contains(device.productId) == true
+        }
+    }
+
+    fun requestPermissionAndConnect(device: UsbDevice) {
+        context.registerReceiver(
+            permissionReceiver,
+            IntentFilter(ACTION_USB_PERMISSION),
+            Context.RECEIVER_NOT_EXPORTED
+        )
+        val permissionIntent = PendingIntent.getBroadcast(
+            context, 0,
+            Intent(ACTION_USB_PERMISSION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        usbManager.requestPermission(device, permissionIntent)
+    }
+
+    private fun connectToDevice(device: UsbDevice) {
+        _connectionState.value = ConnectionState.Connecting(device.productName ?: "USB OBD Adapter")
+        try {
+            val intf = device.getInterface(0)
+            val connection = usbManager.openDevice(device) ?: run {
+                _connectionState.value = ConnectionState.Error("Cannot open USB device")
+                return
+            }
+
+            if (!connection.claimInterface(intf, true)) {
+                connection.close()
+                _connectionState.value = ConnectionState.Error("Cannot claim USB interface")
+                return
+            }
+
+            // Find bulk endpoints
+            var inEp: UsbEndpoint? = null
+            var outEp: UsbEndpoint? = null
+            for (i in 0 until intf.endpointCount) {
+                val ep = intf.getEndpoint(i)
+                if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) {
+                    if (ep.direction == UsbConstants.USB_DIR_IN) inEp = ep
+                    else outEp = ep
+                }
+            }
+
+            if (inEp == null || outEp == null) {
+                connection.releaseInterface(intf)
+                connection.close()
+                _connectionState.value = ConnectionState.Error("No bulk endpoints found")
+                return
+            }
+
+            usbConnection = connection
+            usbInterface = intf
+            readEndpoint = inEp
+            writeEndpoint = outEp
+            currentDevice = device
+
+            // Configure serial port (common settings: 38400 baud, 8N1)
+            configureSerialPort(connection, device)
+
+            val capability = AdapterCapability(
+                tier = AdapterTier.MID, // USB cables generally higher quality
+                supportsIsoTp = true,
+                supportsMultiModule = true,
+                adapterName = device.productName ?: "USB OBD Cable",
+                maxProtocol = OBDProtocol.ISO_15765_4_CAN_11BIT_500K
+            )
+            _adapterCapability.value = capability
+            _connectionState.value = ConnectionState.Connected(capability)
+        } catch (e: Exception) {
+            _connectionState.value = ConnectionState.Error("USB connection failed: ${e.message}")
+        }
+    }
+
+    private fun configureSerialPort(connection: UsbDeviceConnection, device: UsbDevice) {
+        // CP210x configuration
+        if (device.vendorId == 0x10C4) {
+            connection.controlTransfer(0x41, 0x00, 0x0001, 0, null, 0, 0) // Enable
+            connection.controlTransfer(0x40, 0x01, 0x0000, 0, null, 0, 0) // Baud rate (38400)
+            connection.controlTransfer(0x40, 0x03, 0x0800, 0, null, 0, 0) // 8N1
+        }
+        // FTDI configuration
+        else if (device.vendorId == 0x0403) {
+            connection.controlTransfer(0x40, 0x00, 0x0000, 0, null, 0, 0) // Reset
+            connection.controlTransfer(0x40, 0x03, 0x004E, 0, null, 0, 0) // 38400 baud
+            connection.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 0) // 8N1
+        }
+        // CH340 configuration
+        else if (device.vendorId == 0x1A86) {
+            connection.controlTransfer(0xC0, 0x5F, 0, 0, ByteArray(8), 8, 0) // Init
+            connection.controlTransfer(0x40, 0xA1, 0xD380, 0xEB, null, 0, 0) // 38400 baud
+        }
+    }
+
+    suspend fun sendCommand(command: OBDCommand, timeoutMs: Int = 2000): OBDResponse =
+        withContext(Dispatchers.IO) {
+            try {
+                val conn = usbConnection ?: return@withContext OBDResponse(
+                    "NOT CONNECTED", command, true, "USB not connected"
+                )
+                val outEp = writeEndpoint ?: return@withContext OBDResponse(
+                    "NO ENDPOINT", command, true, "No write endpoint"
+                )
+                val inEp = readEndpoint ?: return@withContext OBDResponse(
+                    "NO ENDPOINT", command, true, "No read endpoint"
+                )
+
+                val cmdBytes = "${command.command}\r".toByteArray()
+                conn.bulkTransfer(outEp, cmdBytes, cmdBytes.size, timeoutMs)
+
+                val buffer = ByteArray(4096)
+                val sb = StringBuilder()
+                val startTime = System.currentTimeMillis()
+
+                while (System.currentTimeMillis() - startTime < timeoutMs) {
+                    val received = conn.bulkTransfer(inEp, buffer, buffer.size, 100)
+                    if (received > 0) {
+                        val chunk = String(buffer, 0, received)
+                        sb.append(chunk)
+                        if (chunk.contains('>')) break
+                    } else {
+                        delay(10)
+                    }
+                }
+
+                val raw = sb.toString().trim()
+                OBDResponse(
+                    raw = raw,
+                    command = command,
+                    isError = raw.contains("ERROR") || raw.contains("UNABLE")
+                )
+            } catch (e: Exception) {
+                OBDResponse("ERROR: ${e.message}", command, true, e.message ?: "Unknown error")
+            }
+        }
+
+    fun disconnect() {
+        usbConnection?.releaseInterface(usbInterface)
+        usbConnection?.close()
+        usbConnection = null
+        usbInterface = null
+        readEndpoint = null
+        writeEndpoint = null
+        currentDevice = null
+        _connectionState.value = ConnectionState.Disconnected
+        try { context.unregisterReceiver(permissionReceiver) } catch (_: Exception) {}
+    }
+
+    val isConnected: Boolean get() = usbConnection != null
+}

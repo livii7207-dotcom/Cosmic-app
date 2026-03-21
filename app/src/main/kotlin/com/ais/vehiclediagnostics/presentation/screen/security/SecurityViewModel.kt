@@ -1,0 +1,135 @@
+package com.ais.vehiclediagnostics.presentation.screen.security
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.ai.AIRepository
+import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
+import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.domain.model.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class SecurityUiState(
+    val securityStatus: SecurityStatus? = null,
+    val vehicleInfo: VehicleInfo = VehicleInfo(),
+    val adapterCapability: AdapterCapability = AdapterCapability(),
+    val isLoading: Boolean = false,
+    val aiExplanation: String = "",
+    val isAiLoading: Boolean = false,
+    val isClearing: Boolean = false,
+    val clearImmoResult: ClearResult? = null,
+    val clearAntiTheftResult: ClearResult? = null,
+    val error: String? = null
+)
+
+data class ClearResult(val success: Boolean, val message: String)
+
+@HiltViewModel
+class SecurityViewModel @Inject constructor(
+    private val obdRepository: OBDRepository,
+    private val aiRepository: AIRepository,
+    private val autonomousEngine: AutonomousAIEngine
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(SecurityUiState())
+    val uiState: StateFlow<SecurityUiState> = _uiState.asStateFlow()
+
+    val orbState = autonomousEngine.orbState
+
+    init {
+        loadSecurityStatus()
+    }
+
+    fun loadSecurityStatus() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            try {
+                val status = obdRepository.getSecurityStatus()
+                _uiState.update { it.copy(securityStatus = status, isLoading = false) }
+                if (status.isSupported) {
+                    generateAIExplanation(status)
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isLoading = false, error = "Failed to read security status: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun generateAIExplanation(status: SecurityStatus) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAiLoading = true) }
+            val result = aiRepository.explainSecurityStatus(
+                status,
+                _uiState.value.vehicleInfo
+            )
+            result.onSuccess { explanation ->
+                _uiState.update { it.copy(aiExplanation = explanation, isAiLoading = false) }
+            }.onFailure {
+                _uiState.update { it.copy(isAiLoading = false) }
+            }
+        }
+    }
+
+    /**
+     * Clears immobilizer fault codes. Requires Full-tier adapter.
+     * This is a diagnostic fault reset, not a security bypass.
+     */
+    fun clearImmobilizerFaults() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClearing = true, clearImmoResult = null) }
+            val result = obdRepository.clearImmobilizerFaults()
+            result.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        clearImmoResult = ClearResult(true, "Immobilizer faults cleared successfully. Cycle ignition and rescan.")
+                    )
+                }
+                // Refresh status after clearing
+                loadSecurityStatus()
+            }.onFailure { e ->
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        clearImmoResult = ClearResult(false, e.message ?: "Clear failed")
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears anti-theft triggered state via UDS routine.
+     * Requires Full-tier adapter.
+     */
+    fun clearAntiTheft() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClearing = true, clearAntiTheftResult = null) }
+            val result = obdRepository.clearAntiTheft()
+            result.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        clearAntiTheftResult = ClearResult(true, "Anti-theft state reset. Cycle ignition to verify.")
+                    )
+                }
+                loadSecurityStatus()
+            }.onFailure { e ->
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        clearAntiTheftResult = ClearResult(false, e.message ?: "Reset failed")
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissResults() {
+        _uiState.update { it.copy(clearImmoResult = null, clearAntiTheftResult = null) }
+    }
+}

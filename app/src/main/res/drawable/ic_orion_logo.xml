@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    ORION App Icon — Premium constellation/orb concept
+    Deep space aesthetic: glowing orbital ring with central orb and radiant core
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep space background -->
+    <path
+        android:fillColor="#080C10"
+        android:pathData="M0,0 L108,0 L108,108 L0,108 Z" />
+
+    <!-- Outer glow ring (subtle) -->
+    <path
+        android:fillColor="#0D00B4D8"
+        android:pathData="M54,54 m-42,0 a42,42 0 1,1 84,0 a42,42 0 1,1 -84,0 Z" />
+
+    <!-- Orbital ring — tilted ellipse -->
+    <path
+        android:strokeColor="#4D00B4D8"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000"
+        android:pathData="M18,54 Q28,36 54,32 Q80,36 90,54 Q80,72 54,76 Q28,72 18,54 Z" />
+
+    <!-- Secondary orbital ring — cross axis -->
+    <path
+        android:strokeColor="#2600B4D8"
+        android:strokeWidth="1"
+        android:fillColor="#00000000"
+        android:pathData="M54,12 Q72,22 76,54 Q72,86 54,96 Q36,86 32,54 Q36,22 54,12 Z" />
+
+    <!-- Outer orb glow -->
+    <path
+        android:fillColor="#1A00B4D8"
+        android:pathData="M54,54 m-20,0 a20,20 0 1,1 40,0 a20,20 0 1,1 -40,0 Z" />
+
+    <!-- Mid orb -->
+    <path
+        android:fillColor="#3300B4D8"
+        android:pathData="M54,54 m-14,0 a14,14 0 1,1 28,0 a14,14 0 1,1 -28,0 Z" />
+
+    <!-- Inner orb -->
+    <path
+        android:fillColor="#8000B4D8"
+        android:pathData="M54,54 m-9,0 a9,9 0 1,1 18,0 a9,9 0 1,1 -18,0 Z" />
+
+    <!-- Core bright spot -->
+    <path
+        android:fillColor="#CC48CAE4"
+        android:pathData="M54,54 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z" />
+
+    <!-- Bright core center -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,54 m-2,0 a2,2 0 1,1 4,0 a2,2 0 1,1 -4,0 Z" />
+
+    <!-- Star accent top-right -->
+    <path
+        android:fillColor="#8048CAE4"
+        android:pathData="M76,22 L77,25 L80,26 L77,27 L76,30 L75,27 L72,26 L75,25 Z" />
+
+    <!-- Star accent bottom-left -->
+    <path
+        android:fillColor="#5500B4D8"
+        android:pathData="M30,78 L31,80 L33,81 L31,82 L30,84 L29,82 L27,81 L29,80 Z" />
+
+    <!-- Small constellation dots -->
+    <path
+        android:fillColor="#6600F5D4"
+        android:pathData="M82,38 a1.5,1.5 0 1,1 3,0 a1.5,1.5 0 1,1 -3,0 Z" />
+    <path
+        android:fillColor="#4400B4D8"
+        android:pathData="M22,68 a1,1 0 1,1 2,0 a1,1 0 1,1 -2,0 Z" />
+    <path
+        android:fillColor="#5548CAE4"
+        android:pathData="M66,84 a1,1 0 1,1 2,0 a1,1 0 1,1 -2,0 Z" />
+
+    <!-- Orbit node markers on the ring -->
+    <path
+        android:fillColor="#CC00B4D8"
+        android:pathData="M18,54 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
+    <path
+        android:fillColor="#CC00B4D8"
+        android:pathData="M85,54 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
+    <path
+        android:fillColor="#9900F5D4"
+        android:pathData="M51.5,31.5 a2,2 0 1,1 4,0 a2,2 0 1,1 -4,0 Z" />
+    <path
+        android:fillColor="#9900F5D4"
+        android:pathData="M51.5,75.5 a2,2 0 1,1 4,0 a2,2 0 1,1 -4,0 Z" />
+
+</vector>

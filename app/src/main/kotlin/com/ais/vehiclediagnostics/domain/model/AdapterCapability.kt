@@ -1,0 +1,32 @@
+package com.ais.vehiclediagnostics.domain.model
+
+enum class AdapterTier {
+    BASIC,   // Standard ELM327 clones
+    MID,     // ThinkDiag, ANCEL, etc.
+    FULL     // OBDLink MX+, professional adapters
+}
+
+data class AdapterCapability(
+    val tier: AdapterTier = AdapterTier.BASIC,
+    val supportsIsoTp: Boolean = false,
+    val supportsUds: Boolean = false,
+    val supportsMultiModule: Boolean = false,
+    val supportsFastLiveData: Boolean = false,
+    val maxProtocol: OBDProtocol = OBDProtocol.AUTO,
+    val adapterName: String = "Unknown",
+    val firmwareVersion: String = ""
+)
+
+enum class OBDProtocol(val code: String, val description: String) {
+    AUTO("0", "Auto"),
+    SAE_J1850_PWM("1", "SAE J1850 PWM"),
+    SAE_J1850_VPW("2", "SAE J1850 VPW"),
+    ISO_9141_2("3", "ISO 9141-2"),
+    ISO_14230_4_KWP("4", "ISO 14230-4 KWP"),
+    ISO_14230_4_KWP_FAST("5", "ISO 14230-4 KWP Fast"),
+    ISO_15765_4_CAN_11BIT_500K("6", "ISO 15765-4 CAN 11-bit 500kbaud"),
+    ISO_15765_4_CAN_29BIT_500K("7", "ISO 15765-4 CAN 29-bit 500kbaud"),
+    ISO_15765_4_CAN_11BIT_250K("8", "ISO 15765-4 CAN 11-bit 250kbaud"),
+    ISO_15765_4_CAN_29BIT_250K("9", "ISO 15765-4 CAN 29-bit 250kbaud"),
+    SAE_J1939("A", "SAE J1939")
+}

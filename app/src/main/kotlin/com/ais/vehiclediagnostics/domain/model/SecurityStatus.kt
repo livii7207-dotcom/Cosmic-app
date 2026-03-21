@@ -1,0 +1,71 @@
+package com.ais.vehiclediagnostics.domain.model
+
+enum class ImmobilizerState {
+    ACTIVE,
+    INACTIVE,
+    UNKNOWN,
+    NOT_SUPPORTED
+}
+
+enum class KeyRecognitionState {
+    RECOGNIZED,
+    NOT_RECOGNIZED,
+    LEARNING_MODE,
+    UNKNOWN
+}
+
+enum class StartAuthorizationState {
+    ALLOWED,
+    INHIBITED,
+    UNKNOWN
+}
+
+enum class SecurityIndicatorState {
+    OFF,
+    ON_SOLID,
+    FLASHING_SLOW,
+    FLASHING_FAST,
+    UNKNOWN
+}
+
+data class SecurityStatus(
+    val immobilizerState: ImmobilizerState = ImmobilizerState.UNKNOWN,
+    val keyRecognition: KeyRecognitionState = KeyRecognitionState.UNKNOWN,
+    val startAuthorization: StartAuthorizationState = StartAuthorizationState.UNKNOWN,
+    val securityIndicator: SecurityIndicatorState = SecurityIndicatorState.UNKNOWN,
+    val immoDTCs: List<String> = emptyList(),
+    val aiExplanation: String = "",
+    val isSupported: Boolean = false,
+    val lastUpdated: Long = System.currentTimeMillis()
+) {
+    val canStart: Boolean get() = startAuthorization == StartAuthorizationState.ALLOWED &&
+            immobilizerState != ImmobilizerState.ACTIVE
+
+    val statusSummary: String get() = when {
+        !isSupported -> "Security status monitoring not supported by this vehicle/adapter"
+        startAuthorization == StartAuthorizationState.INHIBITED -> "Start inhibited by security system"
+        immobilizerState == ImmobilizerState.ACTIVE -> "Immobilizer active"
+        keyRecognition == KeyRecognitionState.NOT_RECOGNIZED -> "Key not recognized"
+        canStart -> "Security system: OK"
+        else -> "Security status unknown"
+    }
+}
+
+data class ReadinessMonitor(
+    val name: String,
+    val isComplete: Boolean,
+    val isSupported: Boolean
+)
+
+data class EmissionsStatus(
+    val milOn: Boolean = false,
+    val readinessMonitors: List<ReadinessMonitor> = emptyList(),
+    val dtcCount: Int = 0,
+    val isReadyForInspection: Boolean = false,
+    val aiExplanation: String = ""
+) {
+    val completedMonitors: Int get() = readinessMonitors.count { it.isComplete && it.isSupported }
+    val totalMonitors: Int get() = readinessMonitors.count { it.isSupported }
+    val incompleteMonitors: List<ReadinessMonitor>
+        get() = readinessMonitors.filter { it.isSupported && !it.isComplete }
+}

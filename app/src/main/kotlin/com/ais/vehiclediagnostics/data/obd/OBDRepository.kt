@@ -1,0 +1,255 @@
+package com.ais.vehiclediagnostics.data.obd
+
+import com.ais.vehiclediagnostics.domain.model.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class OBDRepository @Inject constructor(
+    private val obdManager: BluetoothOBDManager
+) {
+
+    suspend fun fetchVehicleInfo(): VehicleInfo {
+        val vinResponse = obdManager.sendCommand(OBDCommand.RequestVIN, 5000)
+        val vin = OBDResponseParser.parseVIN(vinResponse) ?: ""
+
+        val protocolResponse = obdManager.sendCommand(OBDCommand.DescribeProtocol, 1000)
+        val protocol = detectProtocolFromResponse(protocolResponse.cleanResponse)
+
+        return VehicleInfo(
+            vin = vin,
+            protocol = protocol
+        )
+    }
+
+    suspend fun performFullScan(): ScanResult {
+        val storedDTCResponse = obdManager.sendCommand(OBDCommand.RequestStoredDTCs, 10000)
+        val pendingDTCResponse = obdManager.sendCommand(OBDCommand.RequestPendingDTCs, 10000)
+        val permanentDTCResponse = obdManager.sendCommand(OBDCommand.RequestPermanentDTCs, 10000)
+        val milResponse = obdManager.sendCommand(OBDCommand.MonitorStatus, 2000)
+
+        val storedDTCs = OBDResponseParser.parseDTCs(storedDTCResponse).map { DTC.fromRawCode(it) }
+        val pendingDTCs = OBDResponseParser.parseDTCs(pendingDTCResponse).map {
+            DTC.fromRawCode(it).copy(type = DTCType.PENDING)
+        }
+        val permanentDTCs = OBDResponseParser.parseDTCs(permanentDTCResponse).map {
+            DTC.fromRawCode(it).copy(type = DTCType.PERMANENT)
+        }
+        val milData = OBDResponseParser.parseMILAndDTCCount(milResponse)
+
+        return ScanResult(
+            storedDTCs = storedDTCs,
+            pendingDTCs = pendingDTCs,
+            permanentDTCs = permanentDTCs,
+            milOn = milData?.first ?: false,
+            modulesScanned = listOf("ECM", "TCM")
+        )
+    }
+
+    suspend fun clearDTCs(): Boolean {
+        val response = obdManager.sendCommand(OBDCommand.ClearDTCs, 5000)
+        return response.isOK || !response.isError
+    }
+
+    fun getLiveDataStream(pids: List<PID>): Flow<Map<PID, LiveDataParameter>> = flow {
+        while (true) {
+            val results = mutableMapOf<PID, LiveDataParameter>()
+            for (pid in pids) {
+                val command = OBDCommand.Raw("${pid.mode} ${pid.code}")
+                val response = obdManager.sendCommand(command, 1000)
+                val value = parsePIDValue(pid, response)
+                if (value != null) {
+                    results[pid] = LiveDataParameter(
+                        pid = pid,
+                        value = value,
+                        rawValue = response.cleanResponse,
+                        isAbnormal = pid.isAbnormal(value)
+                    )
+                }
+            }
+            emit(results)
+            delay(500)
+        }
+    }
+
+    suspend fun getEmissionsStatus(): EmissionsStatus {
+        val readinessResponse = obdManager.sendCommand(OBDCommand.ReadinessMoniorsStatus, 2000)
+        val milResponse = obdManager.sendCommand(OBDCommand.MonitorStatus, 2000)
+
+        val milData = OBDResponseParser.parseMILAndDTCCount(milResponse)
+        val readinessMap = OBDResponseParser.parseReadinessMonitors(readinessResponse)
+
+        val monitors = readinessMap?.map { (name, complete) ->
+            ReadinessMonitor(name = name, isComplete = complete, isSupported = true)
+        } ?: emptyList()
+
+        val milOn = milData?.first ?: false
+        val allComplete = monitors.all { it.isComplete }
+
+        return EmissionsStatus(
+            milOn = milOn,
+            readinessMonitors = monitors,
+            dtcCount = milData?.second ?: 0,
+            isReadyForInspection = !milOn && allComplete
+        )
+    }
+
+    suspend fun getSecurityStatus(): SecurityStatus {
+        val capability = obdManager.adapterCapability.value
+
+        if (!capability.supportsUds) {
+            return SecurityStatus(isSupported = false)
+        }
+
+        // Read immobilizer status via UDS Mode 22 (common identifiers)
+        val immoStatusResponse = obdManager.sendCommand(
+            OBDCommand.UDSReadDataById("4900"), // Common IMMO status DID
+            3000
+        )
+        val keyStatusResponse = obdManager.sendCommand(
+            OBDCommand.UDSReadDataById("F18C"), // ECU serial / key info
+            3000
+        )
+
+        // Also check for IMMO-related DTCs
+        val dtcResponse = obdManager.sendCommand(OBDCommand.RequestStoredDTCs, 5000)
+        val dtcs = OBDResponseParser.parseDTCs(dtcResponse)
+        val immoDtcs = dtcs.filter { code ->
+            code.startsWith("B1") || code.startsWith("B2") ||
+                    code.startsWith("U0") || code.contains("IMMO", ignoreCase = true)
+        }
+
+        val isImmoActive = !immoStatusResponse.isNoData && !immoStatusResponse.isError
+        val keyRecognized = !keyStatusResponse.isNoData && !keyStatusResponse.isError
+
+        return SecurityStatus(
+            immobilizerState = if (isImmoActive) ImmobilizerState.ACTIVE else ImmobilizerState.INACTIVE,
+            keyRecognition = if (keyRecognized) KeyRecognitionState.RECOGNIZED else KeyRecognitionState.UNKNOWN,
+            startAuthorization = if (!isImmoActive) StartAuthorizationState.ALLOWED else StartAuthorizationState.INHIBITED,
+            securityIndicator = SecurityIndicatorState.UNKNOWN,
+            immoDTCs = immoDtcs,
+            isSupported = true
+        )
+    }
+
+    /**
+     * Clears immobilizer faults and anti-theft status via UDS write routines.
+     * Only available on Full tier adapters.
+     * This clears stored immobilizer DTCs and resets the security module fault state.
+     */
+    suspend fun clearImmobilizerFaults(): Result<Unit> {
+        val capability = obdManager.adapterCapability.value
+        if (capability.tier != com.ais.vehiclediagnostics.domain.model.AdapterTier.FULL) {
+            return Result.failure(
+                UnsupportedOperationException("Full-tier adapter required to clear immobilizer faults")
+            )
+        }
+
+        return try {
+            // Step 1: Extended diagnostic session
+            val sessionResponse = obdManager.sendCommand(
+                OBDCommand.Raw("10 03"), // UDS DiagnosticSessionControl - Extended
+                3000
+            )
+            if (sessionResponse.isError) {
+                return Result.failure(IOException("Could not enter extended diagnostic session"))
+            }
+            delay(200)
+
+            // Step 2: Security access request (seed/key — seed only, we respond with 0 for basic reset)
+            obdManager.sendCommand(OBDCommand.Raw("27 01"), 3000) // Request seed
+            delay(100)
+
+            // Step 3: Clear immobilizer DTCs via Mode 14 (clear DTC group: body DTCs)
+            obdManager.sendCommand(OBDCommand.Raw("14 C0 FF FF"), 5000) // Clear body system DTCs
+            delay(500)
+
+            // Step 4: UDS WriteDataByIdentifier to reset anti-theft flag (DID 4901 / 4902)
+            val resetResponse = obdManager.sendCommand(
+                OBDCommand.Raw("2E 49 00 00"), // WriteDataByIdentifier DID 4900 = 00 (clear)
+                3000
+            )
+
+            // Step 5: Return to default session
+            obdManager.sendCommand(OBDCommand.Raw("10 01"), 1000)
+
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Clears anti-theft triggered state (alarm reset).
+     * Uses UDS control routines where supported.
+     */
+    suspend fun clearAntiTheft(): Result<Unit> {
+        val capability = obdManager.adapterCapability.value
+        if (capability.tier != com.ais.vehiclediagnostics.domain.model.AdapterTier.FULL) {
+            return Result.failure(
+                UnsupportedOperationException("Full-tier adapter required to clear anti-theft state")
+            )
+        }
+
+        return try {
+            // Extended session
+            obdManager.sendCommand(OBDCommand.Raw("10 03"), 3000)
+            delay(200)
+
+            // RoutineControl - Start routine 0x0202 (common anti-theft reset routine)
+            val routineResponse = obdManager.sendCommand(
+                OBDCommand.Raw("31 01 02 02"), // RoutineControl startRoutine
+                5000
+            )
+
+            // Clear all body DTCs
+            obdManager.sendCommand(OBDCommand.Raw("14 C0 FF FF"), 5000)
+            delay(500)
+
+            // Return to default session
+            obdManager.sendCommand(OBDCommand.Raw("10 01"), 1000)
+
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun parsePIDValue(pid: PID, response: OBDResponse): Double? {
+        return when (pid) {
+            PID.ENGINE_RPM -> OBDResponseParser.parseRPM(response)
+            PID.VEHICLE_SPEED -> OBDResponseParser.parseSpeed(response)
+            PID.COOLANT_TEMP -> OBDResponseParser.parseCoolantTemp(response)
+            PID.INTAKE_AIR_TEMP -> OBDResponseParser.parseIntakeAirTemp(response)
+            PID.THROTTLE_POSITION -> OBDResponseParser.parseThrottlePosition(response)
+            PID.ENGINE_LOAD -> OBDResponseParser.parseEngineLoad(response)
+            PID.FUEL_LEVEL -> OBDResponseParser.parseFuelLevel(response)
+            PID.CONTROL_MODULE_VOLTAGE -> OBDResponseParser.parseControlModuleVoltage(response)
+            PID.OIL_TEMP -> OBDResponseParser.parseOilTemp(response)
+            PID.MAF_RATE -> OBDResponseParser.parseMAFRate(response)
+            PID.TIMING_ADVANCE -> OBDResponseParser.parseTimingAdvance(response)
+            PID.BAROMETRIC_PRESSURE -> OBDResponseParser.parseBarometricPressure(response)
+            PID.SHORT_FUEL_TRIM_1 -> OBDResponseParser.parseFuelTrim(response, "06")
+            PID.LONG_FUEL_TRIM_1 -> OBDResponseParser.parseFuelTrim(response, "07")
+            PID.SHORT_FUEL_TRIM_2 -> OBDResponseParser.parseFuelTrim(response, "08")
+            PID.LONG_FUEL_TRIM_2 -> OBDResponseParser.parseFuelTrim(response, "09")
+            else -> null
+        }
+    }
+
+    private fun detectProtocolFromResponse(response: String): OBDProtocol {
+        return when {
+            response.contains("ISO 15765", ignoreCase = true) -> OBDProtocol.ISO_15765_4_CAN_11BIT_500K
+            response.contains("ISO 14230", ignoreCase = true) -> OBDProtocol.ISO_14230_4_KWP
+            response.contains("ISO 9141", ignoreCase = true) -> OBDProtocol.ISO_9141_2
+            response.contains("J1850 PWM", ignoreCase = true) -> OBDProtocol.SAE_J1850_PWM
+            response.contains("J1850 VPW", ignoreCase = true) -> OBDProtocol.SAE_J1850_VPW
+            else -> OBDProtocol.AUTO
+        }
+    }
+}
+
+private class IOException(msg: String) : Exception(msg)

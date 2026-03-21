@@ -1,0 +1,6 @@
+-keep class com.ais.vehiclediagnostics.data.** { *; }
+-keep class com.ais.vehiclediagnostics.domain.model.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*
+-dontwarn okhttp3.**
+-dontwarn retrofit2.**

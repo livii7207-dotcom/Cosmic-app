@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer orbital ring -->
+    <path
+        android:strokeColor="#6600B4D8"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M22,54 Q32,34 54,30 Q76,34 86,54 Q76,74 54,78 Q32,74 22,54 Z" />
+
+    <!-- Cross ring -->
+    <path
+        android:strokeColor="#3300B4D8"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000"
+        android:pathData="M54,20 Q70,30 74,54 Q70,78 54,88 Q38,78 34,54 Q38,30 54,20 Z" />
+
+    <!-- Glow halos -->
+    <path
+        android:fillColor="#2200B4D8"
+        android:pathData="M54,54 m-22,0 a22,22 0 1,1 44,0 a22,22 0 1,1 -44,0 Z" />
+    <path
+        android:fillColor="#4400B4D8"
+        android:pathData="M54,54 m-15,0 a15,15 0 1,1 30,0 a15,15 0 1,1 -30,0 Z" />
+    <path
+        android:fillColor="#8000B4D8"
+        android:pathData="M54,54 m-9,0 a9,9 0 1,1 18,0 a9,9 0 1,1 -18,0 Z" />
+
+    <!-- Core -->
+    <path
+        android:fillColor="#CC48CAE4"
+        android:pathData="M54,54 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z" />
+    <path
+        android:fillColor="#EEFFFFFF"
+        android:pathData="M54,54 m-2.5,0 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
+
+    <!-- Orbital nodes -->
+    <path android:fillColor="#CC00B4D8" android:pathData="M21,54 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
+    <path android:fillColor="#CC00B4D8" android:pathData="M82,54 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
+    <path android:fillColor="#9900F5D4" android:pathData="M52,29.5 a2,2 0 1,1 4,0 a2,2 0 1,1 -4,0 Z" />
+    <path android:fillColor="#9900F5D4" android:pathData="M52,77 a2,2 0 1,1 4,0 a2,2 0 1,1 -4,0 Z" />
+
+    <!-- Star sparkle -->
+    <path
+        android:fillColor="#AA48CAE4"
+        android:pathData="M78,24 L79.5,28 L84,29.5 L79.5,31 L78,35 L76.5,31 L72,29.5 L76.5,28 Z" />
+
+</vector>
