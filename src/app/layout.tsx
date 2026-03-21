@@ -2,22 +2,43 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "XCamModels — Professional Cam Model Studio | Daily Pay",
+  title: "XCamModels — Professional Cam Model Agency | Your Career. Your Terms.",
   description:
-    "Join XCamModels studio and earn daily on Chaturbate, Stripchat, CAM4 and more. Professional support, daily payouts, work from home.",
+    "Join XCamModels and launch your career as a professional cam model. Earn serious income on your own schedule with professional support on Chaturbate, Stripchat, and more.",
   keywords: [
-    "cam model studio", "webcam model", "chaturbate studio",
-    "stripchat studio", "cam model daily pay", "XCamModels",
+    "cam model agency",
+    "webcam model",
+    "streaming career",
+    "chaturbate studio",
+    "stripchat studio",
+    "cam model studio",
+    "XCamModels",
   ],
   openGraph: {
-    title: "XCamModels — Professional Cam Model Studio",
-    description: "Daily payouts. Real support. Work on top cam sites.",
+    title: "XCamModels — Professional Cam Model Agency",
+    description:
+      "Your Career. Your Terms. Join a professional agency built for ambitious women.",
     type: "website",
+    locale: "en_US",
     siteName: "XCamModels",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "XCamModels — Professional Cam Model Agency",
+    description:
+      "Your Career. Your Terms. Join a professional agency built for ambitious women.",
+  },
+  robots: {
+    index: true,
+    follow: true,
   },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html lang="en">
       <head>

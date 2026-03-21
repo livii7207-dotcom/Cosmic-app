@@ -1,11 +1,7 @@
 import Header from "@/components/Header";
 import Hero from "@/components/Hero";
-import Platforms from "@/components/Platforms";
-import Benefits from "@/components/Benefits";
-import GetStarted from "@/components/GetStarted";
-import Tools from "@/components/Tools";
-import Team from "@/components/Team";
-import Blog from "@/components/Blog";
+import CareerStrip from "@/components/CareerStrip";
+import Features from "@/components/Features";
 import ApplicationForm from "@/components/ApplicationForm";
 import Footer from "@/components/Footer";
 
@@ -15,12 +11,8 @@ export default function Home() {
       <Header />
       <main>
         <Hero />
-        <Platforms />
-        <Benefits />
-        <GetStarted />
-        <Tools />
-        <Team />
-        <Blog />
+        <CareerStrip />
+        <Features />
         <ApplicationForm />
       </main>
       <Footer />
