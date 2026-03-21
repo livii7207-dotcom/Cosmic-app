@@ -4,6 +4,7 @@ import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.domain.model.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -156,6 +157,10 @@ class AIRepository @Inject constructor(
         conversationHistory: List<ChatMessage>,
         vehicleContext: String
     ): Flow<String> = flow {
+        if (BuildConfig.MOCK_AI) {
+            emit(getMockResponse(userMessage))
+            return@flow
+        }
         try {
             val messages = buildList {
                 // Add vehicle context as first user message if history is empty
@@ -185,6 +190,7 @@ class AIRepository @Inject constructor(
     }
 
     private suspend fun sendMessage(userContent: String): String {
+        if (BuildConfig.MOCK_AI) return getMockResponse(userContent)
         val request = AnthropicRequest(
             model = BuildConfig.AI_MODEL,
             maxTokens = 1024,
@@ -193,6 +199,52 @@ class AIRepository @Inject constructor(
         )
         val response = apiService.createMessage(request)
         return response.content.firstOrNull()?.text ?: "Unable to generate explanation."
+    }
+
+    private suspend fun getMockResponse(prompt: String): String {
+        delay(600) // simulate network latency
+        return when {
+            prompt.contains("Diagnostic Trouble Code", ignoreCase = true) ||
+            prompt.contains("fault code", ignoreCase = true) ->
+                """**Mock DTC Analysis** (test mode — no API key required)
+
+**P0300 — Random/Multiple Cylinder Misfire Detected**
+Plain language: The engine is misfiring on one or more cylinders, meaning fuel isn't burning properly.
+Severity: **High** — Service soon. Continued driving can damage the catalytic converter.
+
+**Likely root causes:** Worn spark plugs, faulty ignition coils, or a vacuum leak.
+
+**Next steps:** Have a mechanic inspect ignition components. Avoid high-speed driving until resolved."""
+
+            prompt.contains("Live data", ignoreCase = true) ||
+            prompt.contains("readings", ignoreCase = true) ->
+                """**Mock Live Data Analysis** (test mode — no API key required)
+
+All readings appear within normal operating range for the given vehicle. Coolant temperature, RPM, and fuel trim values are nominal. No immediate concerns detected.
+
+Monitor oxygen sensor voltages over the next drive cycle for any lean/rich drift."""
+
+            prompt.contains("Security", ignoreCase = true) ||
+            prompt.contains("Immobilizer", ignoreCase = true) ->
+                """**Mock Security Status** (test mode — no API key required)
+
+The immobilizer is active and functioning normally. The vehicle's anti-theft system is armed. Key recognition is confirmed — the ECU has successfully authenticated the key.
+
+If the vehicle is not starting despite this status, check the battery voltage and starter circuit."""
+
+            prompt.contains("Emissions", ignoreCase = true) ||
+            prompt.contains("readiness", ignoreCase = true) ->
+                """**Mock Emissions Analysis** (test mode — no API key required)
+
+The vehicle has incomplete readiness monitors. This is normal after a battery disconnect or DTC clear. Complete a full drive cycle (highway + city driving) to set all monitors before an emissions test.
+
+Estimated drive cycles needed: 1–2."""
+
+            else ->
+                """**ORION Mock Response** (test mode — no API key required)
+
+I'm running in offline mock mode. Once you add a real Anthropic API key to `gradle.properties`, I'll provide live AI-powered analysis. For now, everything else in the app is fully functional for testing."""
+        }
     }
 }
 

@@ -32,10 +32,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            buildConfigField("Boolean", "MOCK_AI", "false")
         }
         debug {
             isDebuggable = true
             applicationIdSuffix = ".debug"
+            buildConfigField("Boolean", "MOCK_AI", "true")
         }
     }
 
