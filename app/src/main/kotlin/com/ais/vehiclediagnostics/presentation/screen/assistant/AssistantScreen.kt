@@ -4,7 +4,6 @@ import android.Manifest
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -52,115 +51,55 @@ fun AssistantScreen(
     val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
 
     val onMicClick = {
-        if (micPermission.status.isGranted) {
-            viewModel.toggleListening()
-        } else {
-            micPermission.launchPermissionRequest()
-        }
+        if (micPermission.status.isGranted) viewModel.toggleListening()
+        else micPermission.launchPermissionRequest()
     }
 
-    // Auto-scroll to bottom on new messages
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
-            scope.launch {
-                listState.animateScrollToItem(state.messages.size - 1)
-            }
+            scope.launch { listState.animateScrollToItem(state.messages.size - 1) }
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF060D1A), BackgroundDark, Color(0xFF04080F))
+                )
+            )
     ) {
-        Column(modifier = Modifier.fillMaxSize().imePadding()) {
-            // Header
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(colors = listOf(SurfaceDark, BackgroundDark))
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.Default.ArrowBack, "Back", tint = TextPrimary)
-                    }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            // ── Header ────────────────────────────────────────────────────────
+            AssistantHeader(
+                state = state,
+                orbState = orbState,
+                onBack = { navController.popBackStack() },
+                onToggleVoice = { viewModel.toggleVoiceMode() },
+                onClear = { viewModel.clearConversation() }
+            )
 
-                    Spacer(Modifier.width(8.dp))
-
-                    // AI Orb in header
-                    val displayOrb = when {
-                        state.isTyping -> OrbState.THINKING
-                        else -> orbState
-                    }
-                    FloatingAIOrb(
-                        state = displayOrb,
-                        onClick = {},
-                        modifier = Modifier
-                    )
-
-                    Spacer(Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "ORION Assistant",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            when {
-                                state.isTyping -> "Thinking..."
-                                orbState == OrbState.ALERT -> "Alert detected"
-                                else -> "Active & monitoring"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = when {
-                                state.isTyping -> AISBlue
-                                orbState == OrbState.ALERT -> StatusCritical
-                                else -> StatusGood
-                            }
-                        )
-                    }
-
-                    // Voice mode toggle
-                    IconButton(onClick = { viewModel.toggleVoiceMode() }) {
-                        Icon(
-                            if (state.isVoiceMode) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                            "Voice Mode",
-                            tint = if (state.isVoiceMode) AISTeal else TextSecondary
-                        )
-                    }
-                    IconButton(onClick = { viewModel.clearConversation() }) {
-                        Icon(Icons.Default.DeleteOutline, "Clear", tint = TextSecondary)
-                    }
-                }
-            }
-
-            // Messages
+            // ── Messages ──────────────────────────────────────────────────────
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(state.messages, key = { it.timestamp }) { message ->
                     MessageBubble(message)
                 }
 
-                // Typing indicator
                 if (state.isTyping) {
-                    item {
-                        TypingIndicator()
-                    }
+                    item { TypingIndicator() }
                 }
 
-                // Suggested questions
                 if (state.messages.isEmpty() || state.suggestedQuestions.isNotEmpty()) {
                     item {
                         Spacer(Modifier.height(8.dp))
@@ -174,7 +113,7 @@ fun AssistantScreen(
                 item { Spacer(Modifier.height(8.dp)) }
             }
 
-            // Voice mode banner
+            // ── Voice mode banner ─────────────────────────────────────────────
             if (state.isVoiceMode) {
                 VoiceModeBanner(
                     voiceState = state.voiceState,
@@ -183,7 +122,7 @@ fun AssistantScreen(
                 )
             }
 
-            // Input area
+            // ── Input area ────────────────────────────────────────────────────
             InputArea(
                 text = state.inputText,
                 onTextChange = viewModel::updateInput,
@@ -202,14 +141,101 @@ fun AssistantScreen(
                     .align(Alignment.Center)
                     .padding(bottom = 200.dp)
             ) {
-                AIOrb(
-                    state = orbState,
-                    size = 100.dp
-                )
+                AIOrb(state = orbState, size = 90.dp)
             }
         }
     }
 }
+
+// ── Header ─────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun AssistantHeader(
+    state: com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantUiState,
+    orbState: OrbState,
+    onBack: () -> Unit,
+    onToggleVoice: () -> Unit,
+    onClear: () -> Unit
+) {
+    val displayOrb = if (state.isTyping) OrbState.THINKING else orbState
+
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFF0B1830), Color(0xFF060D1A)))
+                )
+                .padding(horizontal = 8.dp, vertical = 10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, "Back", tint = TextPrimary)
+                }
+
+                FloatingAIOrb(state = displayOrb, onClick = {}, modifier = Modifier)
+
+                Spacer(Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "ORION",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AISBlue,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 3.sp
+                    )
+                    Text(
+                        when {
+                            state.isTyping -> "Thinking..."
+                            orbState == OrbState.ALERT -> "Alert detected"
+                            else -> "Active & monitoring"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            state.isTyping -> AISBlue
+                            orbState == OrbState.ALERT -> StatusCritical
+                            else -> StatusGood
+                        }
+                    )
+                }
+
+                IconButton(onClick = onToggleVoice) {
+                    Icon(
+                        if (state.isVoiceMode) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                        "Voice Mode",
+                        tint = if (state.isVoiceMode) AISTeal else TextSecondary
+                    )
+                }
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Default.DeleteOutline, "Clear", tint = TextSecondary)
+                }
+            }
+        }
+
+        // Neon separator line
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            AISBlue.copy(alpha = 0.5f),
+                            AISVioletLight.copy(alpha = 0.4f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+    }
+}
+
+// ── Message bubble ─────────────────────────────────────────────────────────────
 
 @Composable
 private fun MessageBubble(message: ChatMessage) {
@@ -221,15 +247,17 @@ private fun MessageBubble(message: ChatMessage) {
         verticalAlignment = Alignment.Bottom
     ) {
         if (!isUser) {
+            // AI avatar
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            colors = listOf(AISBlue.copy(alpha = 0.8f), AISBlue.copy(alpha = 0.2f))
+                            listOf(AISBlue.copy(alpha = 0.9f), AISViolet.copy(alpha = 0.5f))
                         )
-                    ),
+                    )
+                    .border(1.dp, AISBlue.copy(alpha = 0.6f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text("AI", style = MaterialTheme.typography.labelSmall, color = Color.White,
@@ -238,11 +266,9 @@ private fun MessageBubble(message: ChatMessage) {
             Spacer(Modifier.width(8.dp))
         }
 
-        val maxWidthFraction = 0.82f
-
         Box(
             modifier = Modifier
-                .fillMaxWidth(maxWidthFraction)
+                .fillMaxWidth(0.80f)
                 .clip(
                     RoundedCornerShape(
                         topStart = if (isUser) 18.dp else 4.dp,
@@ -253,11 +279,31 @@ private fun MessageBubble(message: ChatMessage) {
                 )
                 .background(
                     if (isUser)
-                        Brush.linearGradient(listOf(AISBlueDark, AISBlue))
+                        // Premium violet → electric blue gradient
+                        Brush.linearGradient(
+                            listOf(AISVioletDark, AISBlueDark, AISBlue.copy(alpha = 0.9f))
+                        )
                     else
-                        Brush.linearGradient(listOf(CardBackground, CardBackgroundElevated))
+                        // Glassmorphism dark card
+                        Brush.linearGradient(
+                            listOf(Color(0xFF0F1E36), Color(0xFF0A1525))
+                        )
                 )
-                .padding(12.dp)
+                .then(
+                    if (!isUser)
+                        Modifier.border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(AISBlue.copy(alpha = 0.25f), AISVioletLight.copy(alpha = 0.15f))
+                            ),
+                            RoundedCornerShape(
+                                topStart = 4.dp, topEnd = 18.dp,
+                                bottomStart = 18.dp, bottomEnd = 18.dp
+                            )
+                        )
+                    else Modifier
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
                 text = message.content,
@@ -271,9 +317,14 @@ private fun MessageBubble(message: ChatMessage) {
             Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
-                    .background(SurfaceVariant),
+                    .background(
+                        Brush.radialGradient(
+                            listOf(SurfaceVariant, CardBackground)
+                        )
+                    )
+                    .border(1.dp, BorderColor, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Person, null, tint = TextSecondary, modifier = Modifier.size(16.dp))
@@ -281,6 +332,8 @@ private fun MessageBubble(message: ChatMessage) {
         }
     }
 }
+
+// ── Typing indicator ───────────────────────────────────────────────────────────
 
 @Composable
 private fun TypingIndicator() {
@@ -290,13 +343,14 @@ private fun TypingIndicator() {
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(30.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(AISBlue.copy(alpha = 0.8f), AISBlue.copy(alpha = 0.2f))
+                        listOf(AISBlue.copy(alpha = 0.9f), AISViolet.copy(alpha = 0.5f))
                     )
-                ),
+                )
+                .border(1.dp, AISBlue.copy(alpha = 0.6f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text("AI", style = MaterialTheme.typography.labelSmall, color = Color.White,
@@ -305,16 +359,20 @@ private fun TypingIndicator() {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
-                .background(CardBackground)
-                .padding(12.dp)
+                .background(Color(0xFF0F1E36))
+                .border(1.dp, AISBlue.copy(alpha = 0.2f),
+                    RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                LoadingSpinner(size = 14.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                LoadingSpinner(size = 14.dp, color = AISBlue)
                 Text("Thinking...", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
         }
     }
 }
+
+// ── Suggested questions ────────────────────────────────────────────────────────
 
 @Composable
 private fun SuggestedQuestionsSection(
@@ -326,33 +384,39 @@ private fun SuggestedQuestionsSection(
     Column {
         Text(
             "Suggested",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = TextDim,
+            letterSpacing = 1.sp,
             modifier = Modifier.padding(bottom = 8.dp)
         )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 0.dp)
-        ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(questions) { question ->
-                SuggestionChip(
-                    onClick = { onSelect(question) },
-                    label = {
-                        Text(
-                            question,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(CardBackground)
+                        .border(
+                            1.dp,
+                            Brush.horizontalGradient(
+                                listOf(AISBlue.copy(alpha = 0.4f), AISVioletLight.copy(alpha = 0.3f))
+                            ),
+                            RoundedCornerShape(20.dp)
                         )
-                    },
-                    colors = SuggestionChipDefaults.suggestionChipColors(
-                        containerColor = SurfaceVariant
-                    ),
-                    border = BorderStroke(1.dp, BorderColor)
-                )
+                        .clickable { onSelect(question) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        question,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
             }
         }
     }
 }
+
+// ── Voice mode banner ──────────────────────────────────────────────────────────
 
 @Composable
 private fun VoiceModeBanner(
@@ -367,8 +431,15 @@ private fun VoiceModeBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF050D18))
-            .padding(12.dp),
+            .background(
+                Brush.verticalGradient(listOf(Color(0xFF060D1A), Color(0xFF04080F)))
+            )
+            .border(
+                width = 0.dp, // just for shape reference
+                color = Color.Transparent,
+                shape = RoundedCornerShape(0.dp)
+            )
+            .padding(16.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -380,15 +451,22 @@ private fun VoiceModeBanner(
                     .background(
                         Brush.radialGradient(
                             when {
-                                isListening -> listOf(StatusCritical.copy(alpha = 0.8f), StatusCritical.copy(alpha = 0.2f))
-                                isSpeaking -> listOf(AISTeal.copy(alpha = 0.8f), AISTeal.copy(alpha = 0.2f))
-                                else -> listOf(AISBlue.copy(alpha = 0.7f), AISBlue.copy(alpha = 0.1f))
+                                isListening -> listOf(StatusCritical.copy(alpha = 0.85f), StatusCritical.copy(alpha = 0.2f))
+                                isSpeaking -> listOf(AISTeal.copy(alpha = 0.85f), AISTeal.copy(alpha = 0.2f))
+                                else -> listOf(AISBlue.copy(alpha = 0.75f), AISViolet.copy(alpha = 0.3f))
                             }
                         )
                     )
-                    .clickable {
-                        if (isSpeaking) onStopSpeaking() else onMicClick()
-                    },
+                    .border(
+                        2.dp,
+                        when {
+                            isListening -> StatusCritical.copy(alpha = 0.7f)
+                            isSpeaking -> AISTeal.copy(alpha = 0.7f)
+                            else -> AISBlue.copy(alpha = 0.5f)
+                        },
+                        CircleShape
+                    )
+                    .clickable { if (isSpeaking) onStopSpeaking() else onMicClick() },
                 contentAlignment = Alignment.Center
             ) {
                 when {
@@ -399,7 +477,8 @@ private fun VoiceModeBanner(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+
             Text(
                 text = when {
                     isListening -> "Listening... tap to stop"
@@ -427,6 +506,8 @@ private fun VoiceModeBanner(
     }
 }
 
+// ── Input area ─────────────────────────────────────────────────────────────────
+
 @Composable
 private fun InputArea(
     text: String,
@@ -437,85 +518,112 @@ private fun InputArea(
     onMicClick: () -> Unit = {},
     voiceInputState: VoiceInputState = VoiceInputState.IDLE
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(colors = listOf(BackgroundDark, SurfaceDark))
+    Column {
+        // Top glow line
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            AISVioletLight.copy(alpha = 0.3f),
+                            AISBlue.copy(alpha = 0.4f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFF060D1A), Color(0xFF04080F)))
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (!isVoiceMode) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (voiceInputState == VoiceInputState.LISTENING)
+                                Brush.radialGradient(listOf(StatusCritical, StatusCritical.copy(alpha = 0.4f)))
+                            else
+                                Brush.radialGradient(listOf(CardBackground, SurfaceVariant))
+                        )
+                        .border(
+                            1.dp,
+                            if (voiceInputState == VoiceInputState.LISTENING) StatusCritical else BorderColor,
+                            CircleShape
+                        )
+                        .clickable { onMicClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (voiceInputState == VoiceInputState.LISTENING) Icons.Default.MicOff else Icons.Default.Mic,
+                        "Voice",
+                        tint = if (voiceInputState == VoiceInputState.LISTENING) Color.White else TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = text,
+                onValueChange = onTextChange,
+                modifier = Modifier.weight(1f),
+                placeholder = {
+                    Text("Ask about your vehicle...", style = MaterialTheme.typography.bodyMedium, color = TextDim)
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AISBlue.copy(alpha = 0.8f),
+                    unfocusedBorderColor = BorderColor,
+                    focusedContainerColor = Color(0xFF0B1628),
+                    unfocusedContainerColor = CardBackground,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    cursorColor = AISBlue
+                ),
+                shape = RoundedCornerShape(22.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { onSend() }),
+                maxLines = 4
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Mic button (voice input trigger from text row)
-        if (!isVoiceMode) {
+
+            // Send button
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
                     .background(
-                        if (voiceInputState == VoiceInputState.LISTENING)
-                            Brush.radialGradient(listOf(StatusCritical, StatusCritical.copy(alpha = 0.4f)))
+                        if (text.isNotBlank() && !isLoading)
+                            Brush.radialGradient(listOf(AISBlue, AISBlueDark))
                         else
-                            Brush.radialGradient(listOf(SurfaceVariant, SurfaceVariant))
+                            Brush.radialGradient(listOf(CardBackground, SurfaceVariant))
                     )
-                    .clickable { onMicClick() },
+                    .border(
+                        1.dp,
+                        if (text.isNotBlank() && !isLoading) AISBlue.copy(alpha = 0.6f) else BorderColor,
+                        CircleShape
+                    )
+                    .clickable(enabled = text.isNotBlank() && !isLoading) { onSend() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    if (voiceInputState == VoiceInputState.LISTENING) Icons.Default.MicOff else Icons.Default.Mic,
-                    "Voice",
-                    tint = if (voiceInputState == VoiceInputState.LISTENING) Color.White else TextSecondary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = text,
-            onValueChange = onTextChange,
-            modifier = Modifier.weight(1f),
-            placeholder = {
-                Text("Ask about your vehicle...", style = MaterialTheme.typography.bodyMedium,
-                    color = TextDim)
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = AISBlue,
-                unfocusedBorderColor = BorderColor,
-                focusedContainerColor = SurfaceVariant,
-                unfocusedContainerColor = CardBackground,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                cursorColor = AISBlue
-            ),
-            shape = RoundedCornerShape(20.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { onSend() }),
-            maxLines = 4
-        )
-
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(
-                    if (text.isNotBlank() && !isLoading)
-                        Brush.radialGradient(listOf(AISBlue, AISBlueDark))
-                    else
-                        Brush.radialGradient(listOf(SurfaceVariant, SurfaceVariant))
-                )
-                .clickable(enabled = text.isNotBlank() && !isLoading) { onSend() },
-            contentAlignment = Alignment.Center
-        ) {
-            if (isLoading) {
-                LoadingSpinner(size = 20.dp, color = AISBlue)
-            } else {
-                Icon(
-                    Icons.Default.Send,
-                    "Send",
-                    tint = if (text.isNotBlank()) Color.White else TextDim,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (isLoading) {
+                    LoadingSpinner(size = 20.dp, color = AISBlue)
+                } else {
+                    Icon(
+                        Icons.Default.Send, "Send",
+                        tint = if (text.isNotBlank()) Color.White else TextDim,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

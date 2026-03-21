@@ -55,20 +55,30 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Prefer a female English voice; fall back to any local English voice
+                    // Voice selection: prefer WaveNet/neural > British female > any female > any English
                     val voices = tts.voices ?: emptySet()
-                    val femaleVoice = voices
-                        .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired }
-                        .sortedBy { it.latency }
-                        .firstOrNull { it.name.contains("female", ignoreCase = true) }
-                        ?: voices
-                            .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired }
-                            .minByOrNull { it.latency }
-                    femaleVoice?.let { tts.voice = it }
+                    val localEnglish = voices.filter {
+                        it.locale.language == "en" && !it.isNetworkConnectionRequired
+                    }
+                    val selectedVoice = localEnglish
+                        .sortedWith(compareBy(
+                            // Highest-quality engine voices first
+                            { if (it.name.contains("wavenet", ignoreCase = true) ||
+                                it.name.contains("neural", ignoreCase = true) ||
+                                it.name.contains("enhanced", ignoreCase = true)) 0 else 1 },
+                            // British English sounds more premium
+                            { if (it.locale.country == "GB") 0 else 1 },
+                            // Female preferred
+                            { if (it.name.contains("female", ignoreCase = true) ||
+                                it.name.contains("f-", ignoreCase = true)) 0 else 1 },
+                            { it.latency }
+                        ))
+                        .firstOrNull()
+                    selectedVoice?.let { tts.voice = it }
 
-                    // Warm, clear feminine pitch; slightly slower for clarity
-                    tts.setPitch(1.15f)
-                    tts.setSpeechRate(0.88f)
+                    // Deep, smooth, attractive voice: lower pitch = more natural/mature
+                    tts.setPitch(0.88f)      // Warm and natural — not chipmunk-y
+                    tts.setSpeechRate(0.85f) // Deliberate pacing — authoritative
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
