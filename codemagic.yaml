@@ -1,0 +1,24 @@
+workflows:
+  android-debug-build:
+    name: Build Debug APK
+    max_build_duration: 60
+    environment:
+      java: 17
+      vars:
+        AI_API_KEY: $AI_API_KEY
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: "**"
+          include: true
+    scripts:
+      - name: Set API key in gradle.properties
+        script: |
+          echo "AI_API_KEY=$AI_API_KEY" >> gradle.properties
+      - name: Build debug APK
+        script: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon
+    artifacts:
+      - app/build/outputs/apk/debug/app-debug.apk
