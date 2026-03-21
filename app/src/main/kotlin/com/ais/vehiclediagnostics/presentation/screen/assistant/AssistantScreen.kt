@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.assistant
 
+import android.Manifest
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -32,8 +33,12 @@ import com.ais.vehiclediagnostics.data.ai.MessageRole
 import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
+import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.isGranted
+import com.google.accompanist.permissions.rememberPermissionState
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun AssistantScreen(
     navController: NavController,
@@ -43,6 +48,15 @@ fun AssistantScreen(
     val orbState by viewModel.orbState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
+
+    val onMicClick = {
+        if (micPermission.status.isGranted) {
+            viewModel.toggleListening()
+        } else {
+            micPermission.launchPermissionRequest()
+        }
+    }
 
     // Auto-scroll to bottom on new messages
     LaunchedEffect(state.messages.size) {
@@ -163,7 +177,7 @@ fun AssistantScreen(
             if (state.isVoiceMode) {
                 VoiceModeBanner(
                     voiceState = state.voiceState,
-                    onMicClick = { viewModel.toggleListening() },
+                    onMicClick = onMicClick,
                     onStopSpeaking = { viewModel.stopSpeaking() }
                 )
             }
@@ -175,7 +189,7 @@ fun AssistantScreen(
                 onSend = { viewModel.sendMessage() },
                 isLoading = state.isTyping,
                 isVoiceMode = state.isVoiceMode,
-                onMicClick = { viewModel.toggleListening() },
+                onMicClick = onMicClick,
                 voiceInputState = state.voiceState.inputState
             )
         }

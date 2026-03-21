@@ -54,8 +54,22 @@ class VoiceManager @Inject constructor(
             if (status == TextToSpeech.SUCCESS) {
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
-                    tts.setSpeechRate(0.95f)
-                    tts.setPitch(0.92f) // Slightly deeper, more authoritative voice
+
+                    // Prefer a female English voice; fall back to any local English voice
+                    val voices = tts.voices ?: emptySet()
+                    val femaleVoice = voices
+                        .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired }
+                        .sortedBy { it.latency }
+                        .firstOrNull { it.name.contains("female", ignoreCase = true) }
+                        ?: voices
+                            .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired }
+                            .minByOrNull { it.latency }
+                    femaleVoice?.let { tts.voice = it }
+
+                    // Warm, clear feminine pitch; slightly slower for clarity
+                    tts.setPitch(1.15f)
+                    tts.setSpeechRate(0.88f)
+
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
 
