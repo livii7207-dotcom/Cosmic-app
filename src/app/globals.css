@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-dark-950: #020204;
+  --color-dark-900: #0a0608;
+  --color-dark-800: #120a0e;
+  --color-dark-700: #1a0e14;
+  --color-dark-600: #24121a;
+  --color-dark-500: #301824;
+  --color-dark-400: #3d1e2e;
+  --color-dark-300: #502840;
+  --color-neon: #FF1744;
+  --color-neon-pink: #FF2E6E;
+  --color-neon-crimson: #DC143C;
+  --color-neon-rose: #FF3366;
+  --color-neon-dim: #aa1030;
+  --color-neon-glow: rgba(255, 23, 68, 0.4);
+  --color-neon-soft: rgba(255, 23, 68, 0.15);
+  --color-gray-300: #d1d5db;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --font-sans: "Inter", "Segoe UI", "Roboto", "Helvetica Neue", sans-serif;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background-color: var(--color-dark-950);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background-color: var(--color-neon); color: white; }
+
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: var(--color-dark-900); }
+::-webkit-scrollbar-thumb { background: var(--color-dark-400); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-neon); }
+
+.neon-text {
+  text-shadow: 0 0 7px rgba(255,23,68,0.8), 0 0 20px rgba(255,23,68,0.4), 0 0 40px rgba(255,23,68,0.2);
+}
+.neon-border {
+  box-shadow: 0 0 8px rgba(255,23,68,0.3), inset 0 0 8px rgba(255,23,68,0.1);
+}
+.neon-box {
+  box-shadow: 0 0 15px rgba(255,23,68,0.2), 0 0 40px rgba(255,23,68,0.1);
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 20px rgba(255,23,68,0.3); }
+  50% { box-shadow: 0 0 40px rgba(255,23,68,0.6), 0 0 60px rgba(255,23,68,0.2); }
+}
+.animate-pulse-glow { animation: pulse-glow 3s ease-in-out infinite; }
+
+@keyframes flicker {
+  0%,100% { opacity:1; } 92% { opacity:1; } 93% { opacity:0.8; }
+  94% { opacity:1; } 96% { opacity:0.9; } 97% { opacity:1; }
+}
+.neon-flicker { animation: flicker 4s ease-in-out infinite; }
