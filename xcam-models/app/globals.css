@@ -1,0 +1,198 @@
+@import "tailwindcss";
+
+:root {
+  --pink: #ff0080;
+  --pink2: #ff2ea0;
+  --red: #ff0033;
+  --dark: #07070f;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: #07070f;
+  color: #e8e0f0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Helvetica, Arial, sans-serif;
+  overflow-x: hidden;
+}
+
+/* ── NEON FLICKER ── */
+@keyframes flicker {
+  0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; }
+  20%, 24%, 55% { opacity: 0.5; }
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    text-shadow: 0 0 6px #ff0080, 0 0 20px #ff008088, 0 0 40px #ff008044;
+  }
+  50% {
+    text-shadow: 0 0 12px #ff0080, 0 0 40px #ff0080aa, 0 0 80px #ff008066;
+  }
+}
+
+@keyframes tube-flicker {
+  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% {
+    box-shadow: 0 0 4px #fff8, 0 0 12px #ff0080, 0 0 30px #ff0080, 0 0 60px #ff008055;
+    opacity: 1;
+  }
+  20%, 24%, 55% {
+    box-shadow: 0 0 2px #fff4, 0 0 6px #ff0080, 0 0 12px #ff008066;
+    opacity: 0.7;
+  }
+}
+
+@keyframes red-tube-flicker {
+  0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% {
+    box-shadow: 0 0 4px #fff8, 0 0 12px #ff0033, 0 0 30px #ff0033, 0 0 60px #ff003355;
+    opacity: 1;
+  }
+  20%, 24%, 55% {
+    box-shadow: 0 0 2px #fff4, 0 0 6px #ff0033, 0 0 12px #ff003366;
+    opacity: 0.7;
+  }
+}
+
+/* ── NEON TEXT ── */
+.neon-pink {
+  color: #ff0080;
+  text-shadow: 0 0 6px #ff0080, 0 0 20px #ff008088, 0 0 40px #ff008044;
+  animation: pulse-glow 3s ease-in-out infinite;
+}
+
+.neon-red {
+  color: #ff0033;
+  text-shadow: 0 0 6px #ff0033, 0 0 20px #ff003388, 0 0 40px #ff003344;
+}
+
+/* ── NEON TUBE LINES ── */
+.tube-h-pink {
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, #ff0080 20%, #ffaadd 50%, #ff0080 80%, transparent 100%);
+  border-radius: 3px;
+  animation: tube-flicker 7s infinite;
+}
+
+.tube-h-red {
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, #ff0033 20%, #ffaaaa 50%, #ff0033 80%, transparent 100%);
+  border-radius: 3px;
+  animation: red-tube-flicker 9s infinite;
+}
+
+.tube-v-pink {
+  width: 3px;
+  background: linear-gradient(180deg, transparent 0%, #ff0080 20%, #ffaadd 50%, #ff0080 80%, transparent 100%);
+  border-radius: 3px;
+  animation: tube-flicker 5s infinite;
+}
+
+/* ── GLOW CARD ── */
+.glow-card {
+  background: rgba(255, 0, 128, 0.04);
+  border: 1px solid rgba(255, 0, 128, 0.2);
+  box-shadow: inset 0 0 20px rgba(255, 0, 128, 0.03);
+  transition: all 0.3s ease;
+}
+.glow-card:hover {
+  background: rgba(255, 0, 128, 0.08);
+  border-color: rgba(255, 0, 128, 0.5);
+  box-shadow: inset 0 0 30px rgba(255, 0, 128, 0.06), 0 0 30px rgba(255, 0, 128, 0.15);
+  transform: translateY(-4px);
+}
+
+/* ── NEON BUTTON ── */
+.btn-neon {
+  background: var(--pink);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: none;
+  cursor: pointer;
+  transition: all 0.25s;
+  box-shadow: 0 0 12px rgba(255, 0, 128, 0.5), 0 4px 20px rgba(255, 0, 128, 0.3);
+}
+.btn-neon:hover {
+  box-shadow: 0 0 24px rgba(255, 0, 128, 0.8), 0 0 48px rgba(255, 0, 128, 0.4), 0 4px 20px rgba(255, 0, 128, 0.5);
+  transform: translateY(-2px);
+  background: #ff2ea0;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: #ff0080;
+  border: 2px solid #ff0080;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.25s;
+  box-shadow: 0 0 8px rgba(255, 0, 128, 0.2), inset 0 0 8px rgba(255, 0, 128, 0.05);
+}
+.btn-ghost:hover {
+  background: rgba(255, 0, 128, 0.1);
+  box-shadow: 0 0 20px rgba(255, 0, 128, 0.5), inset 0 0 16px rgba(255, 0, 128, 0.1);
+  transform: translateY(-2px);
+}
+
+/* ── SCANLINES ── */
+.scanlines {
+  position: relative;
+}
+.scanlines::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0, 0, 0, 0.06) 2px,
+    rgba(0, 0, 0, 0.06) 4px
+  );
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* ── IMAGE OVERLAY ── */
+.img-neon-overlay {
+  position: relative;
+}
+.img-neon-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 0, 128, 0.08) 0%,
+    transparent 40%,
+    transparent 60%,
+    rgba(7, 7, 15, 0.7) 100%
+  );
+  pointer-events: none;
+}
+
+/* ── DISTRICT GRID BG ── */
+.district-bg {
+  background-image:
+    radial-gradient(ellipse at 20% 50%, rgba(255, 0, 51, 0.08) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 50%, rgba(255, 0, 128, 0.08) 0%, transparent 50%),
+    linear-gradient(180deg, #07070f 0%, #0d0015 50%, #07070f 100%);
+}
+
+/* ── FORM INPUTS ── */
+.neon-input {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 0, 128, 0.25);
+  color: #e8e0f0;
+  transition: all 0.2s;
+  outline: none;
+}
+.neon-input:focus {
+  border-color: rgba(255, 0, 128, 0.7);
+  box-shadow: 0 0 0 2px rgba(255, 0, 128, 0.15), 0 0 16px rgba(255, 0, 128, 0.1);
+}
+.neon-input::placeholder { color: rgba(255, 255, 255, 0.25); }
+.neon-input option { background: #0d0015; color: #e8e0f0; }
