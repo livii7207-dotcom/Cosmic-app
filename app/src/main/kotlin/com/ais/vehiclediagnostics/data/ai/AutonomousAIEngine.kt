@@ -1,6 +1,7 @@
 package com.ais.vehiclediagnostics.data.ai
 
 import com.ais.vehiclediagnostics.domain.model.*
+import OrbState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import javax.inject.Inject
@@ -17,8 +18,8 @@ class AutonomousAIEngine @Inject constructor(
     private val _insights = MutableSharedFlow<AIInsight>(replay = 5, extraBufferCapacity = 10)
     val insights: SharedFlow<AIInsight> = _insights.asSharedFlow()
 
-    private val _orbState = MutableStateFlow(com.ais.vehiclediagnostics.presentation.components.OrbState.IDLE)
-    val orbState: StateFlow<com.ais.vehiclediagnostics.presentation.components.OrbState> = _orbState.asStateFlow()
+    private val _orbState = MutableStateFlow(OrbState.IDLE)
+    val orbState: StateFlow<OrbState> = _orbState.asStateFlow()
 
     private val _isThinking = MutableStateFlow(false)
     val isThinking: StateFlow<Boolean> = _isThinking.asStateFlow()
@@ -56,7 +57,7 @@ class AutonomousAIEngine @Inject constructor(
         lastScanResult = scanResult
 
         scope.launch {
-            _orbState.value = com.ais.vehiclediagnostics.presentation.components.OrbState.THINKING
+            _orbState.value = OrbState.THINKING
             _isThinking.value = true
 
             try {
@@ -151,10 +152,10 @@ class AutonomousAIEngine @Inject constructor(
                     )
                 }
 
-                _orbState.value = com.ais.vehiclediagnostics.presentation.components.OrbState.SPEAKING
+                _orbState.value = OrbState.SPEAKING
                 delay(2000)
             } finally {
-                _orbState.value = com.ais.vehiclediagnostics.presentation.components.OrbState.IDLE
+                _orbState.value = OrbState.IDLE
                 _isThinking.value = false
             }
         }
@@ -174,7 +175,7 @@ class AutonomousAIEngine @Inject constructor(
             }
 
             if (newAbnormal.isNotEmpty()) {
-                _orbState.value = com.ais.vehiclediagnostics.presentation.components.OrbState.ALERT
+                _orbState.value = OrbState.ALERT
                 newAbnormal.forEach { (pid, param) ->
                     emitInsight(
                         AIInsight(
@@ -187,7 +188,7 @@ class AutonomousAIEngine @Inject constructor(
                     )
                 }
                 delay(3000)
-                _orbState.value = com.ais.vehiclediagnostics.presentation.components.OrbState.IDLE
+                _orbState.value = OrbState.IDLE
             }
 
             // Critical threshold checks
@@ -201,7 +202,7 @@ class AutonomousAIEngine @Inject constructor(
                             priority = InsightPriority.CRITICAL
                         )
                     )
-                    _orbState.value = com.ais.vehiclediagnostics.presentation.components.OrbState.ALERT
+                    _orbState.value = OrbState.ALERT
                 }
             }
 
@@ -235,7 +236,7 @@ class AutonomousAIEngine @Inject constructor(
 
     fun stopMonitoring() {
         monitorJob?.cancel()
-        _orbState.value = com.ais.vehiclediagnostics.presentation.components.OrbState.IDLE
+        _orbState.value = OrbState.IDLE
     }
 
     private suspend fun emitInsight(insight: AIInsight) {

@@ -4,6 +4,7 @@ import com.ais.vehiclediagnostics.domain.model.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -251,5 +252,3 @@ class OBDRepository @Inject constructor(
         }
     }
 }
-
-private class IOException(msg: String) : Exception(msg)
