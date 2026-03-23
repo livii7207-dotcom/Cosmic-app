@@ -364,11 +364,12 @@ fun FloatingAIOrb(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = when (state) {
-                    OrbState.IDLE     -> AISBlue
-                    OrbState.THINKING -> AISBlueLight
-                    OrbState.SPEAKING -> AISTeal
-                    OrbState.ALERT    -> StatusCritical
-                    OrbState.SUCCESS  -> StatusGood
+                    OrbState.IDLE      -> AISBlue
+                    OrbState.THINKING  -> AISBlueLight
+                    OrbState.SPEAKING  -> AISTeal
+                    OrbState.ALERT     -> StatusCritical
+                    OrbState.SUCCESS   -> StatusGood
+                    OrbState.LISTENING -> Color(0xFFFF3355)
                 },
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 10.sp
