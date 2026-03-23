@@ -35,7 +35,13 @@ data class GeminiPart(
 )
 
 data class GeminiGenerationConfig(
-    @SerializedName("maxOutputTokens") val maxOutputTokens: Int = 1024
+    @SerializedName("maxOutputTokens") val maxOutputTokens: Int = 2048,
+    /** thinkingBudget: 0 = off (instant), -1 = dynamic/unlimited (agent), >0 = fixed budget */
+    @SerializedName("thinkingConfig") val thinkingConfig: GeminiThinkingConfig? = null
+)
+
+data class GeminiThinkingConfig(
+    @SerializedName("thinkingBudget") val thinkingBudget: Int
 )
 
 data class GeminiResponse(

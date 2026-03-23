@@ -22,7 +22,8 @@ data class AssistantUiState(
     val vehicleContext: String = "",
     val suggestedQuestions: List<String> = defaultSuggestions,
     val voiceState: VoiceState = VoiceState(),
-    val isVoiceMode: Boolean = false
+    val isVoiceMode: Boolean = false,
+    val agentMode: Boolean = false
 ) {
     companion object {
         val defaultSuggestions = listOf(
@@ -109,7 +110,8 @@ class AssistantViewModel @Inject constructor(
                     conversationHistory = _uiState.value.messages.dropLast(1),
                     vehicleContext = _uiState.value.vehicleContext.ifEmpty {
                         buildContext(_uiState.value.vehicleInfo)
-                    }
+                    },
+                    agentMode = _uiState.value.agentMode
                 ).collect { response ->
                     val assistantMsg = ChatMessage(role = MessageRole.ASSISTANT, content = response)
                     _uiState.update {
@@ -146,6 +148,10 @@ class AssistantViewModel @Inject constructor(
 
     fun toggleVoiceMode() {
         _uiState.update { it.copy(isVoiceMode = !it.isVoiceMode) }
+    }
+
+    fun toggleAgentMode() {
+        _uiState.update { it.copy(agentMode = !it.agentMode) }
     }
 
     fun toggleListening() {

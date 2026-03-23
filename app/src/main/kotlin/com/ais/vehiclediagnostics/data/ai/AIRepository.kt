@@ -244,7 +244,8 @@ class AIRepository @Inject constructor(
     fun chatStream(
         userMessage: String,
         conversationHistory: List<ChatMessage>,
-        vehicleContext: String
+        vehicleContext: String,
+        agentMode: Boolean = false
     ): Flow<String> = flow {
         // Intercept capability queries locally — fast, no API call needed
         if (isCapabilityQuery(userMessage)) {
@@ -257,22 +258,40 @@ class AIRepository @Inject constructor(
             return@flow
         }
         try {
+            // Keep last 40 messages (20 exchanges) — enough context without bloating tokens
+            val trimmedHistory = if (conversationHistory.size > 40)
+                conversationHistory.takeLast(40) else conversationHistory
+
             val contents = buildList {
-                // Add vehicle context as first exchange if history is empty
-                if (conversationHistory.isEmpty()) {
+                // Vehicle context injected as opening exchange when starting fresh
+                if (trimmedHistory.isEmpty()) {
                     add(GeminiContent("user", listOf(GeminiPart("Vehicle context: $vehicleContext"))))
                     add(GeminiContent("model", listOf(GeminiPart("Understood. I have the vehicle context loaded. How can I help you?"))))
                 }
-                conversationHistory.forEach { msg ->
+                trimmedHistory.forEach { msg ->
                     add(GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content))))
                 }
                 add(GeminiContent("user", listOf(GeminiPart(userMessage))))
             }
 
+            // Instant mode: thinkingBudget=0 kills chain-of-thought → fastest possible response
+            // Agent mode: thinkingBudget=-1 → unlimited deep reasoning, higher token ceiling
+            val genConfig = if (agentMode) {
+                GeminiGenerationConfig(
+                    maxOutputTokens = 8192,
+                    thinkingConfig = GeminiThinkingConfig(thinkingBudget = -1)
+                )
+            } else {
+                GeminiGenerationConfig(
+                    maxOutputTokens = 2048,
+                    thinkingConfig = GeminiThinkingConfig(thinkingBudget = 0)
+                )
+            }
+
             val request = GeminiRequest(
                 systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
                 contents = contents,
-                generationConfig = GeminiGenerationConfig(maxOutputTokens = 2048)
+                generationConfig = genConfig
             )
 
             val response = callWithRetry {

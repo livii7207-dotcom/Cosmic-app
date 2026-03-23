@@ -82,6 +82,7 @@ fun AssistantScreen(
                 orbState = orbState,
                 onBack = { navController.popBackStack() },
                 onToggleVoice = { viewModel.toggleVoiceMode() },
+                onToggleAgent = { viewModel.toggleAgentMode() },
                 onClear = { viewModel.clearConversation() }
             )
 
@@ -155,6 +156,7 @@ private fun AssistantHeader(
     orbState: OrbState,
     onBack: () -> Unit,
     onToggleVoice: () -> Unit,
+    onToggleAgent: () -> Unit,
     onClear: () -> Unit
 ) {
     val displayOrb = if (state.isTyping) OrbState.THINKING else orbState
@@ -190,16 +192,42 @@ private fun AssistantHeader(
                     )
                     Text(
                         when {
-                            state.isTyping -> "Thinking..."
+                            state.isTyping && state.agentMode -> "Agent reasoning..."
+                            state.isTyping -> "Responding..."
                             orbState == OrbState.ALERT -> "Alert detected"
+                            state.agentMode -> "Agent mode — deep reasoning"
                             else -> "Active & monitoring"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = when {
                             state.isTyping -> AISBlue
                             orbState == OrbState.ALERT -> StatusCritical
+                            state.agentMode -> Color(0xFFBB86FC)
                             else -> StatusGood
                         }
+                    )
+                }
+
+                // ⚡ Instant / 🤖 Agent mode toggle
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            if (state.agentMode) Color(0xFF1A0A2E) else Color(0xFF001220)
+                        )
+                        .border(
+                            1.dp,
+                            if (state.agentMode) Color(0xFF9B59B6) else AISBlue.copy(alpha = 0.6f),
+                            RoundedCornerShape(20.dp)
+                        )
+                        .clickable { onToggleAgent() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        if (state.agentMode) "🤖 Agent" else "⚡ Instant",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.agentMode) Color(0xFFBB86FC) else AISBlue,
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
