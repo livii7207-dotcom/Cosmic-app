@@ -158,15 +158,37 @@ private fun DrawScope.drawHelloKittyRobber(cx: Float, cy: Float, u: Float, step:
     drawCircle(pink, earR * 0.52f, Offset(earLx, earY))
     drawCircle(pink, earR * 0.52f, Offset(earRx, earY))
 
-    // ── BOW (viewer's right ear — Hello Kitty's left) ────────────────
-    drawBow(earRx + 0.12f * u, earY - 0.38f * u, 0.43f * u, red)
-
-    // ── HEAD ────────────────────────────────────────────────────────
+    // ── HEAD (drawn before beanie so beanie sits on top) ────────────
     drawOval(
         color = white,
         topLeft = Offset(cx - headRx, headCy - headRy),
         size = Size(headRx * 2f, headRy * 2f)
     )
+
+    // ── BEANIE HAT ──────────────────────────────────────────────────
+    val beanieColor = Color(0xFF2A2A2A)
+    val beanieBrimColor = Color(0xFF1C1C1C)
+    val brimY = headCy - 0.45f * u
+    val beanieDome = Path().apply {
+        moveTo(cx - headRx * 1.05f, brimY)
+        cubicTo(
+            cx - headRx * 1.05f, headCy - headRy - 0.55f * u,
+            cx + headRx * 1.05f, headCy - headRy - 0.55f * u,
+            cx + headRx * 1.05f, brimY
+        )
+        close()
+    }
+    drawPath(beanieDome, beanieColor)
+    // Brim band
+    drawRoundRect(
+        color = beanieBrimColor,
+        topLeft = Offset(cx - headRx * 1.15f, brimY - 0.12f * u),
+        size = Size(headRx * 2.3f, 0.38f * u),
+        cornerRadius = CornerRadius(0.15f * u)
+    )
+
+    // ── BOW (on beanie over right ear) ──────────────────────────────
+    drawBow(earRx + 0.12f * u, earY - 0.18f * u, 0.43f * u, red)
 
     // ── BURGLAR MASK ────────────────────────────────────────────────
     val maskH = 0.54f * u

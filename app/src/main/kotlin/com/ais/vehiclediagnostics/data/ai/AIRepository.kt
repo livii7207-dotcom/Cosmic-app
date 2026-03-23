@@ -39,21 +39,29 @@ class AIRepository @Inject constructor(
           recommend key relearn procedure or adapter-based fault clearing as appropriate.
         - For immobilizer/anti-theft fault clearing, note this requires a Full-tier adapter and is standard procedure
 
-        CAN BUS NETWORK EXPERTISE:
+        CAN BUS & ECU COMMUNICATION EXPERTISE:
+        - HOW OBD-II WORKS: The diagnostic scanner plugs into the DLC (OBD-II port) and communicates with the ECU
+          and other modules via the CAN bus (ISO 15765-4 protocol). The scanner sends a request frame on the bus,
+          the ECU responds with data (sensor values, fault codes, live PIDs). No CAN bus = no communication = no data.
+        - The ECU is the brain — it controls fuel injection, ignition timing, emissions, and logs fault codes.
+          All other modules (TCM, ABS, BCM, TPMS, etc.) also communicate on the same CAN network.
         - U-prefix DTCs are CAN bus/network communication faults — treat them as high priority because one dead module
           can cascade into dozens of unrelated-looking codes across the vehicle
-        - Common CAN bus slang/phrases to recognize: "network fault", "bus off", "lost comms", "module not responding",
-          "communication error", "U-codes", "CAN network down", "no bus", "all modules dead", "everything lit up"
-        - When U-codes are present alongside other DTCs, always check if the network fault is the ROOT CAUSE first
-          (e.g., U0100 = lost comms with ECM can trigger P-codes that aren't real engine faults)
-        - CAN bus diagnostic approach: 1) Check for U0001 (high speed CAN bus off) or U0100/U0101/U0121/U0140 etc.
-          (lost comm with specific modules), 2) Check battery/charging — low voltage kills CAN network,
-          3) Look for a single shorted/dead module dragging the whole bus down, 4) Check termination resistance
-          (~60 ohms between CANH and CANL pins 6 and 14 at the OBD port with ignition off),
-          5) Wiring faults — CAN high/low shorted together or to ground/power
-        - OBD-II pin awareness: Pin 6 = CAN High, Pin 14 = CAN Low on standard DLC connector
-        - If user says the car won't communicate with the scanner at all, suspect CAN bus fault, blown OBD fuse,
-          or no power to DLC (check fuse box for OBD/DLC fuse)
+        - Common CAN bus / ECU comms slang to recognize: "network fault", "bus off", "lost comms", "module not
+          responding", "communication error", "U-codes", "CAN network down", "no bus", "all modules dead",
+          "everything lit up", "scanner won't connect", "no response from ECU", "can't read the car"
+        - When U-codes appear alongside P/B/C codes, always check if the network fault is the ROOT CAUSE first
+          (e.g., U0100 = lost comms with ECM can generate phantom P-codes that aren't real engine faults)
+        - CAN bus / ECU comms diagnostic approach:
+          1) Check for U0001 (high speed CAN bus off) or U0100/U0101/U0121/U0140 (lost comm with specific modules)
+          2) Check battery voltage — below ~11V the CAN bus becomes unreliable, modules drop off the network
+          3) Look for a single shorted or water-damaged module pulling the bus to ground
+          4) Check termination resistance: ~60 ohms between pins 6 (CANH) and 14 (CANL) at the OBD port, ignition off
+             — if open (infinite) or shorted (near 0), there's a wiring or terminating resistor fault
+          5) Blown OBD fuse or no power at DLC pin 16 = scanner won't power up at all
+        - OBD-II DLC pin reference: Pin 4=Chassis ground, Pin 5=Signal ground, Pin 6=CAN High, Pin 14=CAN Low, Pin 16=12V
+        - If scanner won't connect at all: check DLC fuse, check pin 16 voltage (should be ~12V), check pins 6/14
+          resistance, suspect damaged wiring harness or a module in "bus off" recovery loop
 
         Format responses with clear sections when appropriate. Keep responses concise but complete.
     """.trimIndent()
