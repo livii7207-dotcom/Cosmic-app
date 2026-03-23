@@ -103,24 +103,34 @@ class AssistantViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            aiRepository.chatStream(
-                userMessage = text,
-                conversationHistory = _uiState.value.messages.dropLast(1),
-                vehicleContext = _uiState.value.vehicleContext.ifEmpty {
-                    buildContext(_uiState.value.vehicleInfo)
+            try {
+                aiRepository.chatStream(
+                    userMessage = text,
+                    conversationHistory = _uiState.value.messages.dropLast(1),
+                    vehicleContext = _uiState.value.vehicleContext.ifEmpty {
+                        buildContext(_uiState.value.vehicleInfo)
+                    }
+                ).collect { response ->
+                    val assistantMsg = ChatMessage(role = MessageRole.ASSISTANT, content = response)
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + assistantMsg,
+                            isTyping = false
+                        )
+                    }
+                    // Auto-speak response in voice mode
+                    if (_uiState.value.isVoiceMode) {
+                        voiceManager.speak(response)
+                    }
                 }
-            ).collect { response ->
-                val assistantMsg = ChatMessage(role = MessageRole.ASSISTANT, content = response)
-                _uiState.update {
-                    it.copy(
-                        messages = it.messages + assistantMsg,
-                        isTyping = false
-                    )
-                }
-                // Auto-speak response in voice mode
-                if (_uiState.value.isVoiceMode) {
-                    voiceManager.speak(response)
-                }
+            } catch (e: Exception) {
+                val errMsg = ChatMessage(
+                    role = MessageRole.ASSISTANT,
+                    content = "Something went wrong. Please try again.\n\nError: ${e.message}"
+                )
+                _uiState.update { it.copy(messages = it.messages + errMsg) }
+            } finally {
+                _uiState.update { it.copy(isTyping = false) }
             }
         }
     }
