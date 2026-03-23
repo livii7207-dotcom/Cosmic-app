@@ -37,7 +37,7 @@ android {
         debug {
             isDebuggable = true
             applicationIdSuffix = ".debug"
-            buildConfigField("Boolean", "MOCK_AI", "true")
+            buildConfigField("Boolean", "MOCK_AI", "false")
         }
     }
 
