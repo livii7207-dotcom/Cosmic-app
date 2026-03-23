@@ -1,7 +1,7 @@
 package com.ais.vehiclediagnostics.data.ai
 
 import com.ais.vehiclediagnostics.domain.model.*
-import OrbState
+import com.ais.vehiclediagnostics.presentation.components.OrbState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import javax.inject.Inject
