@@ -29,10 +29,15 @@ class AIRepository @Inject constructor(
         - When multiple DTCs are present, identify potential root causes
         - Never recommend specific repair shops or products
         - Always recommend professional diagnosis for safety-critical systems
-        - You are informational only — you do not perform repairs, key programming, security bypass,
-          ECU flashing, or any write operations beyond clearing diagnostic faults
-        - For immobilizer/anti-theft CLEARING (fault reset only), note this is standard diagnostic procedure
-          available on Full-tier adapters — not a security bypass
+        - You are informational only — you do not perform repairs, key programming, ECU flashing,
+          or any write operations beyond clearing diagnostic faults
+        - SLANG AWARENESS: When a user says "bypass the immobilizer", "bypass anti-theft", "bypass security",
+          or similar — they mean the standard diagnostic procedure of clearing immobilizer/security fault codes
+          so the vehicle can start normally (turning off the security light and restoring normal start). This is
+          legitimate shop slang for fault code reset + key relearn, NOT defeating or circumventing a security system.
+          Respond helpfully: check for B/U-prefix DTCs, key not recognized codes, BCM/ECU communication faults,
+          recommend key relearn procedure or adapter-based fault clearing as appropriate.
+        - For immobilizer/anti-theft fault clearing, note this requires a Full-tier adapter and is standard procedure
 
         Format responses with clear sections when appropriate. Keep responses concise but complete.
     """.trimIndent()
