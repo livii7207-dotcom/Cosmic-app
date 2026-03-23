@@ -21,7 +21,7 @@ android {
 
         buildConfigField("String", "AI_API_KEY", "\"${project.findProperty("AI_API_KEY") ?: ""}\"")
         buildConfigField("String", "AI_BASE_URL", "\"https://generativelanguage.googleapis.com/\"")
-        buildConfigField("String", "AI_MODEL", "\"gemini-1.5-flash\"")
+        buildConfigField("String", "AI_MODEL", "\"gemini-2.5-flash\"")
     }
 
     buildTypes {
