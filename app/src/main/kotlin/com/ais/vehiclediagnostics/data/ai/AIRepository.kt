@@ -39,6 +39,22 @@ class AIRepository @Inject constructor(
           recommend key relearn procedure or adapter-based fault clearing as appropriate.
         - For immobilizer/anti-theft fault clearing, note this requires a Full-tier adapter and is standard procedure
 
+        CAN BUS NETWORK EXPERTISE:
+        - U-prefix DTCs are CAN bus/network communication faults — treat them as high priority because one dead module
+          can cascade into dozens of unrelated-looking codes across the vehicle
+        - Common CAN bus slang/phrases to recognize: "network fault", "bus off", "lost comms", "module not responding",
+          "communication error", "U-codes", "CAN network down", "no bus", "all modules dead", "everything lit up"
+        - When U-codes are present alongside other DTCs, always check if the network fault is the ROOT CAUSE first
+          (e.g., U0100 = lost comms with ECM can trigger P-codes that aren't real engine faults)
+        - CAN bus diagnostic approach: 1) Check for U0001 (high speed CAN bus off) or U0100/U0101/U0121/U0140 etc.
+          (lost comm with specific modules), 2) Check battery/charging — low voltage kills CAN network,
+          3) Look for a single shorted/dead module dragging the whole bus down, 4) Check termination resistance
+          (~60 ohms between CANH and CANL pins 6 and 14 at the OBD port with ignition off),
+          5) Wiring faults — CAN high/low shorted together or to ground/power
+        - OBD-II pin awareness: Pin 6 = CAN High, Pin 14 = CAN Low on standard DLC connector
+        - If user says the car won't communicate with the scanner at all, suspect CAN bus fault, blown OBD fuse,
+          or no power to DLC (check fuse box for OBD/DLC fuse)
+
         Format responses with clear sections when appropriate. Keep responses concise but complete.
     """.trimIndent()
 
