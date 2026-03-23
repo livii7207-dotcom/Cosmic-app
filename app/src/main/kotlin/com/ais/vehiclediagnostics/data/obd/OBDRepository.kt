@@ -105,17 +105,58 @@ class OBDRepository @Inject constructor(
             return SecurityStatus(isSupported = false)
         }
 
-        // Read immobilizer status via UDS Mode 22 (common identifiers)
+        // --- Immobilizer / key transponder (existing DIDs) ---
         val immoStatusResponse = obdManager.sendCommand(
-            OBDCommand.UDSReadDataById("4900"), // Common IMMO status DID
-            3000
+            OBDCommand.UDSReadDataById("4900"), 3000
         )
         val keyStatusResponse = obdManager.sendCommand(
-            OBDCommand.UDSReadDataById("F18C"), // ECU serial / key info
-            3000
+            OBDCommand.UDSReadDataById("F18C"), 3000
         )
 
-        // Also check for IMMO-related DTCs
+        // --- Ignition pin: try GM/common DID first, then Ford ---
+        val ignitionPrimaryResp = obdManager.sendCommand(OBDCommand.IgnitionPinStatus, 2000)
+        val ignitionResponse = if (!ignitionPrimaryResp.isNoData && !ignitionPrimaryResp.isError) {
+            ignitionPrimaryResp
+        } else {
+            obdManager.sendCommand(OBDCommand.IgnitionPinStatusFord, 2000)
+        }
+
+        // --- Key pin: try primary DID, fall back to alt ---
+        val keyPinPrimaryResp = obdManager.sendCommand(OBDCommand.KeyPinStatus, 2000)
+        val keyPinResponse = if (!keyPinPrimaryResp.isNoData && !keyPinPrimaryResp.isError) {
+            keyPinPrimaryResp
+        } else {
+            obdManager.sendCommand(OBDCommand.KeyPinStatusAlt, 2000)
+        }
+
+        // --- PID 42: control module voltage — used as ignition fallback ---
+        val voltageResponse = obdManager.sendCommand(OBDCommand.ControlModuleVoltage, 1000)
+        val voltage = OBDResponseParser.parseControlModuleVoltage(voltageResponse)
+
+        // --- Parse ignition state ---
+        val ignitionByte = OBDResponseParser.parseIgnitionStateByte(ignitionResponse)
+        val ignitionState: IgnitionState = when (ignitionByte) {
+            0x00 -> IgnitionState.OFF
+            0x01 -> IgnitionState.ACCESSORY
+            0x02 -> IgnitionState.ON
+            0x03 -> IgnitionState.START
+            else -> when { // Infer from battery voltage if UDS not supported
+                voltage == null  -> IgnitionState.UNKNOWN
+                voltage < 11.0   -> IgnitionState.OFF
+                voltage < 13.3   -> IgnitionState.ON   // Key-on engine-off or ACC
+                else             -> IgnitionState.ON   // Alternator charging = engine running
+            }
+        }
+
+        // --- Parse key pin ---
+        val keyPinByte = OBDResponseParser.parseKeyPinByte(keyPinResponse)
+        val keyPinState: KeyPinState = when {
+            keyPinByte == null           -> KeyPinState.UNKNOWN
+            (keyPinByte and 0x01) != 0   -> KeyPinState.PRESENT
+            else                         -> KeyPinState.NOT_PRESENT
+        }
+
+        // --- DTCs ---
         val dtcResponse = obdManager.sendCommand(OBDCommand.RequestStoredDTCs, 5000)
         val dtcs = OBDResponseParser.parseDTCs(dtcResponse)
         val immoDtcs = dtcs.filter { code ->
@@ -123,7 +164,14 @@ class OBDRepository @Inject constructor(
                     code.startsWith("U0") || code.contains("IMMO", ignoreCase = true)
         }
 
-        val isImmoActive = !immoStatusResponse.isNoData && !immoStatusResponse.isError
+        // Immobilizer interpretation: a non-zero/non-error first byte from DID 4900 = armed
+        val immoByte = OBDResponseParser.parseUDSFirstByte(immoStatusResponse, "624900")
+        val isImmoActive = when {
+            immoStatusResponse.isNoData || immoStatusResponse.isError -> false
+            immoByte != null && immoByte != 0x00 -> true  // DID 4900 non-zero = IMMO armed
+            immoDtcs.isNotEmpty() -> true                  // IMMO-related DTCs present
+            else -> false
+        }
         val keyRecognized = !keyStatusResponse.isNoData && !keyStatusResponse.isError
 
         return SecurityStatus(
@@ -131,6 +179,8 @@ class OBDRepository @Inject constructor(
             keyRecognition = if (keyRecognized) KeyRecognitionState.RECOGNIZED else KeyRecognitionState.UNKNOWN,
             startAuthorization = if (!isImmoActive) StartAuthorizationState.ALLOWED else StartAuthorizationState.INHIBITED,
             securityIndicator = SecurityIndicatorState.UNKNOWN,
+            ignitionState = ignitionState,
+            keyPinState = keyPinState,
             immoDTCs = immoDtcs,
             isSupported = true
         )

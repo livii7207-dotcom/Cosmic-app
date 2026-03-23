@@ -166,6 +166,39 @@ fun SecurityScreen(
                                 },
                                 description = "Dashboard security/theft-deterrent indicator state"
                             )
+                            SecurityStatusTile(
+                                icon = Icons.Default.PowerSettingsNew,
+                                label = "Ignition Pin",
+                                value = when (status.ignitionState) {
+                                    IgnitionState.OFF -> "OFF"
+                                    IgnitionState.ACCESSORY -> "ACC (Accessory)"
+                                    IgnitionState.ON -> "ON / RUN"
+                                    IgnitionState.START -> "START (Cranking)"
+                                    IgnitionState.UNKNOWN -> "Unknown"
+                                },
+                                statusColor = when (status.ignitionState) {
+                                    IgnitionState.ON, IgnitionState.START -> StatusGood
+                                    IgnitionState.ACCESSORY -> StatusWarning
+                                    IgnitionState.OFF -> StatusUnknown
+                                    else -> StatusUnknown
+                                },
+                                description = "Ignition switch position read from BCM via CAN bus"
+                            )
+                            SecurityStatusTile(
+                                icon = Icons.Default.VpnKey,
+                                label = "Key Pin",
+                                value = when (status.keyPinState) {
+                                    KeyPinState.PRESENT -> "Key Present"
+                                    KeyPinState.NOT_PRESENT -> "No Key"
+                                    KeyPinState.UNKNOWN -> "Unknown"
+                                },
+                                statusColor = when (status.keyPinState) {
+                                    KeyPinState.PRESENT -> StatusGood
+                                    KeyPinState.NOT_PRESENT -> StatusWarning
+                                    else -> StatusUnknown
+                                },
+                                description = "Physical key-in-ignition cylinder switch (BCM)"
+                            )
                         }
 
                         // Immobilizer DTCs

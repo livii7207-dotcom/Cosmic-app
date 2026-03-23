@@ -28,11 +28,27 @@ enum class SecurityIndicatorState {
     UNKNOWN
 }
 
+enum class IgnitionState {
+    OFF,        // Ignition switch in OFF position
+    ACCESSORY,  // ACC position (radio/accessories on, engine off)
+    ON,         // RUN/ON position (all systems live, engine running or key-on engine-off)
+    START,      // Cranking (starter engaged)
+    UNKNOWN
+}
+
+enum class KeyPinState {
+    PRESENT,      // Physical key detected in ignition cylinder
+    NOT_PRESENT,  // No key in cylinder
+    UNKNOWN
+}
+
 data class SecurityStatus(
     val immobilizerState: ImmobilizerState = ImmobilizerState.UNKNOWN,
     val keyRecognition: KeyRecognitionState = KeyRecognitionState.UNKNOWN,
     val startAuthorization: StartAuthorizationState = StartAuthorizationState.UNKNOWN,
     val securityIndicator: SecurityIndicatorState = SecurityIndicatorState.UNKNOWN,
+    val ignitionState: IgnitionState = IgnitionState.UNKNOWN,
+    val keyPinState: KeyPinState = KeyPinState.UNKNOWN,
     val immoDTCs: List<String> = emptyList(),
     val aiExplanation: String = "",
     val isSupported: Boolean = false,
@@ -46,6 +62,8 @@ data class SecurityStatus(
         startAuthorization == StartAuthorizationState.INHIBITED -> "Start inhibited by security system"
         immobilizerState == ImmobilizerState.ACTIVE -> "Immobilizer active"
         keyRecognition == KeyRecognitionState.NOT_RECOGNIZED -> "Key not recognized"
+        keyPinState == KeyPinState.NOT_PRESENT -> "No key detected in ignition cylinder"
+        ignitionState == IgnitionState.OFF -> "Ignition off"
         canStart -> "Security system: OK"
         else -> "Security status unknown"
     }

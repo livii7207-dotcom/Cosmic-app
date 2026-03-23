@@ -65,6 +65,16 @@ sealed class OBDCommand(val command: String) {
     // --- UDS (Mode 22 - Read Data By Identifier) ---
     class UDSReadDataById(identifier: String) : OBDCommand("22 $identifier")
 
+    // --- BCM Ignition & Key Pin (UDS Mode 22) ---
+    // Primary: GM/Bosch/common BCM DID for ignition switch position
+    object IgnitionPinStatus : OBDCommand("22 D006")
+    // Secondary: Ford/Mazda BCM ignition state DID
+    object IgnitionPinStatusFord : OBDCommand("22 1117")
+    // Key-in-ignition cylinder switch (common BCM DID across platforms)
+    object KeyPinStatus : OBDCommand("22 D001")
+    // Alt key position identifier (Chrysler/Stellantis/others)
+    object KeyPinStatusAlt : OBDCommand("22 F197")
+
     // Custom raw command
     class Raw(cmd: String) : OBDCommand(cmd)
 }
@@ -257,6 +267,40 @@ object OBDResponseParser {
             null
         }
     }
+
+    /**
+     * Returns the first data byte after a UDS 62 xx xx response header.
+     * Pass the 6-char hex response prefix (e.g. "62D006" for DID D006).
+     * Returns null if the response is an error, NO DATA, or the prefix is not found.
+     */
+    fun parseUDSFirstByte(response: OBDResponse, responsePrefix: String): Int? {
+        if (response.isError || response.isNoData) return null
+        val clean = response.cleanResponse.replace(" ", "").uppercase()
+        val prefix = responsePrefix.uppercase()
+        val idx = clean.indexOf(prefix)
+        if (idx < 0) return null
+        val start = idx + prefix.length
+        if (start + 2 > clean.length) return null
+        return clean.substring(start, start + 2).toIntOrNull(16)
+    }
+
+    /**
+     * Parses ignition switch position byte from BCM response.
+     * Tries DID D006 (GM/common) then DID 1117 (Ford) response headers.
+     * Returns raw state byte: 0x00=OFF, 0x01=ACC, 0x02=ON/RUN, 0x03=START
+     */
+    fun parseIgnitionStateByte(response: OBDResponse): Int? =
+        parseUDSFirstByte(response, "62D006")
+            ?: parseUDSFirstByte(response, "621117")
+
+    /**
+     * Parses key-in-ignition cylinder switch byte from BCM response.
+     * Tries DID D001 then DID F197 response headers.
+     * Returns raw byte: bit 0 set = key present, bit 0 clear = no key.
+     */
+    fun parseKeyPinByte(response: OBDResponse): Int? =
+        parseUDSFirstByte(response, "62D001")
+            ?: parseUDSFirstByte(response, "62F197")
 
     private fun extractDataBytes(response: OBDResponse, prefix: String): List<String>? {
         if (response.isError || response.isNoData) return null

@@ -63,6 +63,25 @@ class AIRepository @Inject constructor(
         - If scanner won't connect at all: check DLC fuse, check pin 16 voltage (should be ~12V), check pins 6/14
           resistance, suspect damaged wiring harness or a module in "bus off" recovery loop
 
+        IGNITION PIN & KEY PIN DIAGNOSTICS:
+        - IGNITION PIN = the ignition switch position signal read from the BCM (Body Control Module) via CAN bus.
+          States: OFF (no power), ACC (accessories on, radio/windows work), ON/RUN (all systems live), START (cranking).
+          This is how the BCM broadcasts the ignition switch position to other modules on the CAN network.
+          The app reads this via UDS Mode 22 DID D006 (GM/Bosch common) or DID 1117 (Ford/Mazda).
+          If UDS doesn't respond, it infers ignition state from battery voltage: <11V=OFF, 11-13.3V=ON(engine off), >13.5V=ON(running).
+        - KEY PIN = the key-in-ignition cylinder switch, a physical BCM input that detects whether a key is
+          inserted in the mechanical ignition cylinder. Separate from the transponder/immobilizer (which handles
+          key recognition). The app reads this via UDS DID D001 or F197.
+          Key pin NOT PRESENT = no physical key (or wiring fault to BCM). Key pin PRESENT = key is inserted.
+        - DIAGNOSTIC FLOW: "Car won't start" with ignition pin showing OFF while key is inserted → check ignition
+          switch, BCM wiring, or ignition switch feed fuse. Key pin NOT_PRESENT with key inserted → check BCM key
+          cylinder switch circuit (wiring/connector corrosion/damaged switch). Both readings UNKNOWN → BCM
+          not communicating, check BCM fuses and CAN bus connection to BCM.
+        - SLANG for these: "no crank no start", "ignition switch problem", "key not detected", "car doesn't know key is in",
+          "won't turn over", "dead ignition", "ignition circuit fault" — these all point to ignition pin / key pin issues.
+        - IMPORTANT: Ignition pin and key pin are BCM signals — they are read-only via OBD-II. The app CANNOT command
+          the ignition on or simulate a key insertion. These are diagnostic readings only.
+
         Format responses with clear sections when appropriate. Keep responses concise but complete.
     """.trimIndent()
 
@@ -138,13 +157,15 @@ class AIRepository @Inject constructor(
                 appendLine("- Key Recognition: ${status.keyRecognition.name}")
                 appendLine("- Start Authorization: ${status.startAuthorization.name}")
                 appendLine("- Security Indicator: ${status.securityIndicator.name}")
+                appendLine("- Ignition Pin (switch position): ${status.ignitionState.name}")
+                appendLine("- Key Pin (key-in-cylinder switch): ${status.keyPinState.name}")
                 if (status.immoDTCs.isNotEmpty()) {
                     appendLine("- Security-related DTCs: ${status.immoDTCs.joinToString()}")
                 }
                 appendLine()
-                append("Please explain what this security status means, why the vehicle ")
-                append("may or may not start, what the security indicator state indicates, ")
-                append("and what steps the owner can take.")
+                append("Please explain what this security status means, including what the ignition pin ")
+                append("and key pin readings indicate, why the vehicle may or may not start, ")
+                append("what the security indicator state indicates, and what steps the owner can take.")
             }
 
             val response = sendMessage(prompt)
