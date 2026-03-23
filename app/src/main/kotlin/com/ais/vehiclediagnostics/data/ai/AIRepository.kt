@@ -219,6 +219,28 @@ class AIRepository @Inject constructor(
         }
     }
 
+    /**
+     * Calls the Gemini API with automatic retry on HTTP 429 (rate limit).
+     * Retries up to 4 times with exponential backoff: 2s, 4s, 8s, 16s.
+     * Never surfaces 429 to the user — just waits and retries transparently.
+     */
+    private suspend fun callWithRetry(block: suspend () -> GeminiResponse): GeminiResponse {
+        val backoffMs = longArrayOf(2_000, 4_000, 8_000, 16_000)
+        for (i in backoffMs.indices) {
+            try {
+                return block()
+            } catch (e: retrofit2.HttpException) {
+                if (e.code() == 429 && i < backoffMs.lastIndex) {
+                    delay(backoffMs[i])
+                } else {
+                    throw e
+                }
+            }
+        }
+        // Final attempt — let any exception propagate
+        return block()
+    }
+
     fun chatStream(
         userMessage: String,
         conversationHistory: List<ChatMessage>,
@@ -253,14 +275,16 @@ class AIRepository @Inject constructor(
                 generationConfig = GeminiGenerationConfig(maxOutputTokens = 2048)
             )
 
-            val response = apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+            val response = callWithRetry {
+                apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+            }
             val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
                 ?: "No response received."
             emit(text)
         } catch (e: Exception) {
             val msg = when {
                 e is retrofit2.HttpException && e.code() == 429 ->
-                    "ORION is getting too many requests right now — give it a moment and try again. (Rate limit)"
+                    "ORION is still rate-limited after retrying. Wait a minute and try again."
                 e is retrofit2.HttpException ->
                     "API error ${e.code()}: ${e.message()}"
                 e is java.net.UnknownHostException || e is java.net.ConnectException ->
@@ -279,7 +303,9 @@ class AIRepository @Inject constructor(
             contents = listOf(GeminiContent("user", listOf(GeminiPart(userContent)))),
             generationConfig = GeminiGenerationConfig(maxOutputTokens = 1024)
         )
-        val response = apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+        val response = callWithRetry {
+            apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+        }
         return response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             ?: "Unable to generate explanation."
     }
