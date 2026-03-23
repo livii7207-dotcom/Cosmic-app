@@ -63,6 +63,23 @@ class AIRepository @Inject constructor(
         - If scanner won't connect at all: check DLC fuse, check pin 16 voltage (should be ~12V), check pins 6/14
           resistance, suspect damaged wiring harness or a module in "bus off" recovery loop
 
+        KEY CODE / TRANSPONDER PIN KNOWLEDGE:
+        - "Key code", "SKC", "PIN", "security code", "transponder PIN", "immobilizer PIN", "key pin code" all mean
+          the same thing: the numeric PIN stored in the vehicle's ECU/BCM used for programming transponder keys.
+          This is NOT the physical key cut pattern. It is a 4-8 digit number.
+        - This app CAN attempt to read it via UDS Mode 22 (DIDs: 0600 for VAG/VW/Audi, 4701 for GM, 0200 generic).
+          Not all vehicles expose this via standard OBD-II — some require dealer-level tools (AVDI, VCDS, AutoProPad).
+        - VAG (VW/Audi/Seat/Skoda) pre-2014: SKC is often readable via DID 0600 (5-digit number)
+        - GM/Opel: PIN sometimes readable via DID 4701
+        - Ford: PIN (for PATS) is NOT readable via standard OBD — requires ForScan + extended license or IDS
+        - Modern vehicles (2016+): PINs are increasingly locked behind secure access (UDS Service 27) and
+          require dealer authentication — OBD-II tools cannot extract them without credentials
+        - When user asks to "read the key code", "get the PIN", "pull the PIN from the car", "read the transponder code"
+          or similar: use the app's Read Key Code feature (available in Security screen). If it returns nothing,
+          explain the vehicle likely doesn't expose the PIN via standard OBD-II and a specialized tool is needed.
+        - The key code is used to program replacement keys. Possessing it requires physical access to the vehicle's
+          OBD port — it's a legitimate diagnostic/locksmith operation.
+
         IGNITION PIN & KEY PIN DIAGNOSTICS:
         - IGNITION PIN = the ignition switch position signal read from the BCM (Body Control Module) via CAN bus.
           States: OFF (no power), ACC (accessories on, radio/windows work), ON/RUN (all systems live), START (cranking).
@@ -241,7 +258,17 @@ class AIRepository @Inject constructor(
                 ?: "No response received."
             emit(text)
         } catch (e: Exception) {
-            emit("I'm unable to connect right now. Please check your internet connection and try again.\n\nError: ${e.message}")
+            val msg = when {
+                e is retrofit2.HttpException && e.code() == 429 ->
+                    "ORION is getting too many requests right now — give it a moment and try again. (Rate limit)"
+                e is retrofit2.HttpException ->
+                    "API error ${e.code()}: ${e.message()}"
+                e is java.net.UnknownHostException || e is java.net.ConnectException ->
+                    "No internet connection. Check your network and try again."
+                else ->
+                    "ORION is unavailable right now.\n\nError: ${e.message}"
+            }
+            emit(msg)
         }
     }
 

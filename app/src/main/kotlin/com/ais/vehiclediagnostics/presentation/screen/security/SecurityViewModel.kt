@@ -21,6 +21,8 @@ data class SecurityUiState(
     val isClearing: Boolean = false,
     val clearImmoResult: ClearResult? = null,
     val clearAntiTheftResult: ClearResult? = null,
+    val keyCodeResult: KeyCodeResult? = null,
+    val isReadingKeyCode: Boolean = false,
     val error: String? = null
 )
 
@@ -129,7 +131,24 @@ class SecurityViewModel @Inject constructor(
         }
     }
 
+    fun readKeyCode() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isReadingKeyCode = true, keyCodeResult = null) }
+            try {
+                val result = obdRepository.readKeyCode()
+                _uiState.update { it.copy(isReadingKeyCode = false, keyCodeResult = result) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isReadingKeyCode = false,
+                        keyCodeResult = KeyCodeResult(message = "Read failed: ${e.message}")
+                    )
+                }
+            }
+        }
+    }
+
     fun dismissResults() {
-        _uiState.update { it.copy(clearImmoResult = null, clearAntiTheftResult = null) }
+        _uiState.update { it.copy(clearImmoResult = null, clearAntiTheftResult = null, keyCodeResult = null) }
     }
 }

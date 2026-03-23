@@ -69,6 +69,13 @@ data class SecurityStatus(
     }
 }
 
+data class KeyCodeResult(
+    val supported: Boolean = false,
+    val rawHex: String? = null,
+    val pinCode: String? = null,
+    val message: String = ""
+)
+
 data class ReadinessMonitor(
     val name: String,
     val isComplete: Boolean,

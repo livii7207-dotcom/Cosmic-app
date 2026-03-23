@@ -75,6 +75,16 @@ sealed class OBDCommand(val command: String) {
     // Alt key position identifier (Chrysler/Stellantis/others)
     object KeyPinStatusAlt : OBDCommand("22 F197")
 
+    // --- Key Code / Transponder PIN (UDS Mode 22) ---
+    // VAG (VW/Audi/Seat/Skoda): SKC (Secret Key Code) — 5-digit PIN
+    object KeyCodeVAG : OBDCommand("22 06 00")
+    // GM/Opel: BCM security PIN DID
+    object KeyCodeGM : OBDCommand("22 47 01")
+    // Common fallback: security PIN identifier
+    object KeyCodeCommon : OBDCommand("22 02 00")
+    // Extended: some platforms store PIN here
+    object KeyCodeAlt : OBDCommand("22 47 00")
+
     // Custom raw command
     class Raw(cmd: String) : OBDCommand(cmd)
 }

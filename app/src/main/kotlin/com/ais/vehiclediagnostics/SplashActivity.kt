@@ -140,60 +140,61 @@ private fun DrawScope.drawHelloKittyRobber(cx: Float, cy: Float, u: Float, step:
     val whiskerColor = Color(0xFFAAAAAA)
     val lineStroke = (u * 0.045f).coerceAtLeast(1.5f)
 
-    val headRx = 1.35f * u
-    val headRy = 1.25f * u
+    // Hello Kitty: nearly circular head (wide/flat = rat-like, round = correct)
+    val headRx = 1.30f * u
+    val headRy = 1.30f * u
     val headCy = cy
 
-    // Swing factor: 0→1→0 per cycle
     val swingT = if (step < 0.5f) step * 2f else (1f - step) * 2f
 
-    // ── EARS ────────────────────────────────────────────────────────
-    val earR = 0.52f * u
-    val earLx = cx - 1.0f * u
-    val earRx = cx + 1.0f * u
-    val earY = headCy - 1.15f * u
-
-    drawCircle(white, earR, Offset(earLx, earY))
-    drawCircle(white, earR, Offset(earRx, earY))
-    drawCircle(pink, earR * 0.52f, Offset(earLx, earY))
-    drawCircle(pink, earR * 0.52f, Offset(earRx, earY))
-
-    // ── HEAD (drawn before beanie so beanie sits on top) ────────────
+    // ── HEAD ────────────────────────────────────────────────────────
+    // Draw head FIRST so ears (drawn later) sit on top of it
     drawOval(
         color = white,
         topLeft = Offset(cx - headRx, headCy - headRy),
         size = Size(headRx * 2f, headRy * 2f)
     )
 
-    // ── BEANIE HAT ──────────────────────────────────────────────────
+    // ── BEANIE HAT (drawn before ears so ears poke through) ─────────
     val beanieColor = Color(0xFF2A2A2A)
-    val beanieBrimColor = Color(0xFF1C1C1C)
-    val brimY = headCy - 0.45f * u
+    val beanieBrimColor = Color(0xFF1A1A1A)
+    val brimY = headCy - 0.54f * u
     val beanieDome = Path().apply {
-        moveTo(cx - headRx * 1.05f, brimY)
+        moveTo(cx - headRx * 1.06f, brimY)
         cubicTo(
-            cx - headRx * 1.05f, headCy - headRy - 0.55f * u,
-            cx + headRx * 1.05f, headCy - headRy - 0.55f * u,
-            cx + headRx * 1.05f, brimY
+            cx - headRx * 1.06f, headCy - headRy * 1.60f,
+            cx + headRx * 1.06f, headCy - headRy * 1.60f,
+            cx + headRx * 1.06f, brimY
         )
         close()
     }
     drawPath(beanieDome, beanieColor)
-    // Brim band
     drawRoundRect(
         color = beanieBrimColor,
-        topLeft = Offset(cx - headRx * 1.15f, brimY - 0.12f * u),
-        size = Size(headRx * 2.3f, 0.38f * u),
-        cornerRadius = CornerRadius(0.15f * u)
+        topLeft = Offset(cx - headRx * 1.17f, brimY - 0.09f * u),
+        size = Size(headRx * 2.34f, 0.28f * u),
+        cornerRadius = CornerRadius(0.11f * u)
     )
 
-    // ── BOW (on beanie over right ear) ──────────────────────────────
-    drawBow(earRx + 0.12f * u, earY - 0.18f * u, 0.43f * u, red)
+    // ── EARS — drawn ON TOP of beanie so they show through the hat ───
+    // Key fix: ears at ±0.68*u (on TOP of head, not sides) and
+    // centered ABOVE the head edge so they clearly sit on top, not on sides
+    val earR  = 0.40f * u
+    val earLx = cx - 0.68f * u
+    val earRx = cx + 0.68f * u
+    val earY  = headCy - headRy - earR * 0.50f   // center above head top
+    drawCircle(white, earR, Offset(earLx, earY))
+    drawCircle(white, earR, Offset(earRx, earY))
+    drawCircle(pink,  earR * 0.50f, Offset(earLx, earY))
+    drawCircle(pink,  earR * 0.50f, Offset(earRx, earY))
+
+    // ── BOW (on right ear, sits on top) ─────────────────────────────
+    drawBow(earRx + 0.08f * u, earY - 0.10f * u, 0.40f * u, red)
 
     // ── BURGLAR MASK ────────────────────────────────────────────────
-    val maskH = 0.54f * u
-    val maskW = headRx * 1.85f
-    val maskCy = headCy - 0.08f * u
+    val maskH = 0.52f * u
+    val maskW = headRx * 1.84f
+    val maskCy = headCy + 0.04f * u
     drawRoundRect(
         color = black,
         topLeft = Offset(cx - maskW / 2f, maskCy - maskH / 2f),
@@ -203,8 +204,8 @@ private fun DrawScope.drawHelloKittyRobber(cx: Float, cy: Float, u: Float, step:
 
     // Eye holes
     val eyeR = 0.17f * u
-    val eyeLx = cx - 0.52f * u
-    val eyeRx = cx + 0.52f * u
+    val eyeLx = cx - 0.50f * u
+    val eyeRx = cx + 0.50f * u
     drawCircle(white, eyeR, Offset(eyeLx, maskCy))
     drawCircle(white, eyeR, Offset(eyeRx, maskCy))
     drawCircle(black, eyeR * 0.55f, Offset(eyeLx, maskCy))
@@ -216,20 +217,20 @@ private fun DrawScope.drawHelloKittyRobber(cx: Float, cy: Float, u: Float, step:
     // ── NOSE ────────────────────────────────────────────────────────
     drawOval(
         color = pink,
-        topLeft = Offset(cx - 0.13f * u, headCy + 0.4f * u),
-        size = Size(0.26f * u, 0.19f * u)
+        topLeft = Offset(cx - 0.13f * u, headCy + 0.50f * u),
+        size = Size(0.26f * u, 0.17f * u)
     )
 
-    // ── WHISKERS ────────────────────────────────────────────────────
+    // ── WHISKERS (3 per side, short horizontal lines) ────────────────
     val wX0 = 0.15f * u
-    val wX1 = 1.3f * u
-    val wY = headCy + 0.43f * u
-    drawLine(whiskerColor, Offset(cx - wX0, wY - 0.10f * u), Offset(cx - wX1, wY - 0.28f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx - wX0, wY + 0.04f * u), Offset(cx - wX1, wY + 0.04f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx - wX0, wY + 0.18f * u), Offset(cx - wX1, wY + 0.32f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx + wX0, wY - 0.10f * u), Offset(cx + wX1, wY - 0.28f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx + wX0, wY + 0.04f * u), Offset(cx + wX1, wY + 0.04f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx + wX0, wY + 0.18f * u), Offset(cx + wX1, wY + 0.32f * u), lineStroke)
+    val wX1 = 1.22f * u
+    val wY  = headCy + 0.52f * u
+    drawLine(whiskerColor, Offset(cx - wX0, wY - 0.11f * u), Offset(cx - wX1, wY - 0.24f * u), lineStroke)
+    drawLine(whiskerColor, Offset(cx - wX0, wY),              Offset(cx - wX1, wY),              lineStroke)
+    drawLine(whiskerColor, Offset(cx - wX0, wY + 0.11f * u), Offset(cx - wX1, wY + 0.24f * u), lineStroke)
+    drawLine(whiskerColor, Offset(cx + wX0, wY - 0.11f * u), Offset(cx + wX1, wY - 0.24f * u), lineStroke)
+    drawLine(whiskerColor, Offset(cx + wX0, wY),              Offset(cx + wX1, wY),              lineStroke)
+    drawLine(whiskerColor, Offset(cx + wX0, wY + 0.11f * u), Offset(cx + wX1, wY + 0.24f * u), lineStroke)
 
     // ── BODY (striped shirt) ────────────────────────────────────────
     val bodyTop = headCy + headRy * 0.82f

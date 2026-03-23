@@ -311,6 +311,47 @@ fun SecurityScreen(
                         state.clearAntiTheftResult?.let { result ->
                             ResultBanner(result.success, result.message)
                         }
+
+                        // Key Code reader
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Transponder Key Code",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Reads the PIN/SKC stored in the ECU used for key programming. " +
+                                    "Read-only — requires UDS-capable adapter.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Button(
+                            onClick = { viewModel.readKeyCode() },
+                            enabled = !state.isReadingKeyCode,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF001020),
+                                contentColor = AISBlue,
+                                disabledContainerColor = SurfaceVariant,
+                                disabledContentColor = TextDim
+                            ),
+                            border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
+                        ) {
+                            if (state.isReadingKeyCode) {
+                                LoadingSpinner(size = 16.dp, color = AISBlue)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Reading key code...", fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Icon(Icons.Default.VpnKey, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Read Key Code (PIN/SKC)", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        state.keyCodeResult?.let { kc ->
+                            KeyCodeResultCard(kc)
+                        }
                     }
                 }
 
@@ -483,6 +524,43 @@ private fun ResultBanner(success: Boolean, message: String) {
             style = MaterialTheme.typography.bodySmall,
             color = if (success) StatusGood else StatusCritical
         )
+    }
+}
+
+@Composable
+private fun KeyCodeResultCard(result: KeyCodeResult) {
+    val hasCode = result.rawHex != null
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (hasCode) Color(0xFF001520) else Color(0xFF0D0D0D))
+            .border(1.dp, if (hasCode) AISBlue.copy(alpha = 0.5f) else DividerColor, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            if (hasCode) Icons.Default.VpnKey else Icons.Default.Info,
+            null,
+            tint = if (hasCode) AISBlue else TextDim,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            if (hasCode) {
+                Text("PIN / Key Code", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text(
+                    result.pinCode ?: result.rawHex ?: "",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AISBlue,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+                Text("Raw: ${result.rawHex}", style = MaterialTheme.typography.labelSmall, color = TextDim)
+            } else {
+                Text(result.message, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+        }
     }
 }
 

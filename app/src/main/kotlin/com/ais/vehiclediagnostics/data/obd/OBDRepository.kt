@@ -187,6 +187,50 @@ class OBDRepository @Inject constructor(
     }
 
     /**
+     * Attempts to read the vehicle's transponder key code (SKC / PIN) via UDS Mode 22.
+     * Tries common DIDs across platforms: VAG (0600), GM (4701), common (0200), alt (4700).
+     * Returns the raw hex code string if found, or null if unsupported.
+     * This is a READ-ONLY diagnostic operation. Key code use requires a licensed programmer tool.
+     */
+    suspend fun readKeyCode(): KeyCodeResult {
+        val capability = obdManager.adapterCapability.value
+        if (!capability.supportsUds) {
+            return KeyCodeResult(supported = false, message = "UDS not supported by this adapter")
+        }
+
+        val candidates = listOf(
+            OBDCommand.KeyCodeVAG     to "620600",  // VAG SKC response prefix
+            OBDCommand.KeyCodeGM      to "624701",  // GM response prefix
+            OBDCommand.KeyCodeCommon  to "620200",  // Common
+            OBDCommand.KeyCodeAlt     to "624700"   // Alt
+        )
+
+        for ((cmd, prefix) in candidates) {
+            val resp = obdManager.sendCommand(cmd, 3000)
+            if (!resp.isError && !resp.isNoData) {
+                val raw = resp.cleanResponse.replace(" ", "").uppercase()
+                val idx = raw.indexOf(prefix.uppercase())
+                if (idx >= 0) {
+                    val dataHex = raw.substring(idx + prefix.length)
+                        .chunked(2).take(6).joinToString(" ")
+                    // Try to convert hex bytes to decimal PIN (common format)
+                    val pinDecimal = dataHex.replace(" ", "")
+                        .chunked(2).mapNotNull { it.toIntOrNull(16) }
+                        .joinToString("") { it.toString().padStart(2, '0') }
+                        .trimStart('0').ifEmpty { "0" }
+                    return KeyCodeResult(
+                        supported = true,
+                        rawHex = dataHex,
+                        pinCode = pinDecimal,
+                        message = "Key code retrieved via ${cmd.command}"
+                    )
+                }
+            }
+        }
+        return KeyCodeResult(supported = true, rawHex = null, message = "Key code not available on this vehicle via OBD-II")
+    }
+
+    /**
      * Clears immobilizer faults and anti-theft status via UDS write routines.
      * Only available on Full tier adapters.
      * This clears stored immobilizer DTCs and resets the security module fault state.
