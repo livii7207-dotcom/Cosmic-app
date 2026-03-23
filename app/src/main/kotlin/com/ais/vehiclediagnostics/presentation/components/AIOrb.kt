@@ -31,7 +31,8 @@ enum class OrbState {
     THINKING,    // Focused Scan  — energetic pulse
     SPEAKING,    // Resolute voice — wave-like
     ALERT,       // Calibrated Alert — elevated glow
-    SUCCESS      // Resolute Confidence — calm
+    SUCCESS,     // Resolute Confidence — calm
+    LISTENING    // Mic active — red pulse, fast
 }
 
 // ── Tilt / scale constants for the orbital ring ───────────────────────────────
@@ -66,20 +67,22 @@ fun AIOrb(
     val breathScale by t.animateFloat(
         initialValue = 0.99f,
         targetValue  = when (state) {
-            OrbState.IDLE     -> 1.01f
-            OrbState.THINKING -> 1.07f
-            OrbState.SPEAKING -> 1.04f
-            OrbState.ALERT    -> 1.09f
-            OrbState.SUCCESS  -> 1.02f
+            OrbState.IDLE      -> 1.01f
+            OrbState.THINKING  -> 1.07f
+            OrbState.SPEAKING  -> 1.05f
+            OrbState.ALERT     -> 1.09f
+            OrbState.SUCCESS   -> 1.02f
+            OrbState.LISTENING -> 1.12f
         },
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (state) {
-                    OrbState.IDLE     -> 3200
-                    OrbState.THINKING ->  600
-                    OrbState.SPEAKING ->  900
-                    OrbState.ALERT    ->  500
-                    OrbState.SUCCESS  -> 1800
+                    OrbState.IDLE      -> 3200
+                    OrbState.THINKING  ->  600
+                    OrbState.SPEAKING  ->  900
+                    OrbState.ALERT     ->  500
+                    OrbState.SUCCESS   -> 1800
+                    OrbState.LISTENING ->  350
                 },
                 easing = FastOutSlowInEasing
             ),
@@ -89,10 +92,19 @@ fun AIOrb(
     )
 
     // ── Aura expansion pulse ───────────────────────────────────────────────────
-    val auraAlpha by t.animateFloat(0.42f, 0f,
-        infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart), "auraA")
-    val auraScale by t.animateFloat(1f, 2.3f,
-        infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart), "auraS")
+    val auraDuration = if (state == OrbState.LISTENING) 900 else 2600
+    val auraMaxScale = if (state == OrbState.LISTENING) 3.2f else 2.3f
+    val auraMaxAlpha = if (state == OrbState.LISTENING) 0.65f else 0.42f
+    val auraAlpha by t.animateFloat(auraMaxAlpha, 0f,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing), RepeatMode.Restart), "auraA")
+    val auraScale by t.animateFloat(1f, auraMaxScale,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing), RepeatMode.Restart), "auraS")
+
+    // ── Second pulse ring (LISTENING / SPEAKING only) ─────────────────────────
+    val aura2Alpha by t.animateFloat(if (state == OrbState.LISTENING) 0.45f else 0.22f, 0f,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing, delayMillis = auraDuration / 2), RepeatMode.Restart), "aura2A")
+    val aura2Scale by t.animateFloat(1f, auraMaxScale,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing, delayMillis = auraDuration / 2), RepeatMode.Restart), "aura2S")
 
     // ── Plasma time — drives all three blob orbits ─────────────────────────────
     // Design Bible §3.5.2: multi-octave noise with curl; approximated via 3 orbiting blobs
@@ -109,18 +121,20 @@ fun AIOrb(
 
     // ── State colour mapping ───────────────────────────────────────────────────
     val orbColor = when (state) {
-        OrbState.IDLE     -> AISBlue
-        OrbState.THINKING -> AISBlueLight
-        OrbState.SPEAKING -> AISTeal
-        OrbState.ALERT    -> StatusCritical
-        OrbState.SUCCESS  -> StatusGood
+        OrbState.IDLE      -> AISBlue
+        OrbState.THINKING  -> AISBlueLight
+        OrbState.SPEAKING  -> AISTeal
+        OrbState.ALERT     -> StatusCritical
+        OrbState.SUCCESS   -> StatusGood
+        OrbState.LISTENING -> Color(0xFFFF3355)
     }
     val ringColor = when (state) {
-        OrbState.IDLE     -> AISVioletLight
-        OrbState.THINKING -> NeonBlue
-        OrbState.SPEAKING -> AISTeal
-        OrbState.ALERT    -> Color(0xFFFF8C69)
-        OrbState.SUCCESS  -> Color(0xFF69FFAB)
+        OrbState.IDLE      -> AISVioletLight
+        OrbState.THINKING  -> NeonBlue
+        OrbState.SPEAKING  -> AISTeal
+        OrbState.ALERT     -> Color(0xFFFF8C69)
+        OrbState.SUCCESS   -> Color(0xFF69FFAB)
+        OrbState.LISTENING -> Color(0xFFFF6680)
     }
 
     // ── Layout ─────────────────────────────────────────────────────────────────
@@ -151,8 +165,14 @@ fun AIOrb(
 
             // Expanding aura ring (Design Bible §1.5.3 Shockwave / Breathing)
             drawCircle(
-                color = orbColor.copy(alpha = auraAlpha * 0.38f),
+                color = orbColor.copy(alpha = auraAlpha * 0.45f),
                 radius = baseR * auraScale, center = c,
+                style = Stroke(width = if (state == OrbState.LISTENING) 2.5f else 1.5f)
+            )
+            // Second offset pulse ring
+            drawCircle(
+                color = orbColor.copy(alpha = aura2Alpha * 0.30f),
+                radius = baseR * aura2Scale, center = c,
                 style = Stroke(width = 1.5f)
             )
 

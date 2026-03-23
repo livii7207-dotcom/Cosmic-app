@@ -6,9 +6,14 @@ import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
+import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.data.voice.VoiceManager
 import com.ais.vehiclediagnostics.data.voice.VoiceState
+import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
+import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
+import com.ais.vehiclediagnostics.presentation.components.OrbState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -22,8 +27,9 @@ data class AssistantUiState(
     val vehicleContext: String = "",
     val suggestedQuestions: List<String> = defaultSuggestions,
     val voiceState: VoiceState = VoiceState(),
-    val isVoiceMode: Boolean = false,
-    val agentMode: Boolean = false
+    val isMuted: Boolean = false,
+    val agentMode: Boolean = false,
+    val liveMetrics: Map<PID, LiveDataParameter> = emptyMap()
 ) {
     companion object {
         val defaultSuggestions = listOf(
@@ -40,13 +46,20 @@ data class AssistantUiState(
 class AssistantViewModel @Inject constructor(
     private val aiRepository: AIRepository,
     private val autonomousEngine: AutonomousAIEngine,
-    private val voiceManager: VoiceManager
+    private val voiceManager: VoiceManager,
+    private val obdRepository: OBDRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AssistantUiState())
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
-    val orbState = autonomousEngine.orbState
+    // Override orb state: show LISTENING when mic is active
+    val orbState: StateFlow<OrbState> = combine(
+        autonomousEngine.orbState,
+        _uiState.map { it.voiceState.inputState }
+    ) { engineState, inputState ->
+        if (inputState == VoiceInputState.LISTENING) OrbState.LISTENING else engineState
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, OrbState.IDLE)
 
     init {
         // Collect voice state
@@ -56,12 +69,10 @@ class AssistantViewModel @Inject constructor(
             }
         }
 
-        // Set up speech result callback
-        voiceManager.onSpeechResult = { text ->
-            sendMessage(text)
-        }
+        // Speech result → send as message
+        voiceManager.onSpeechResult = { text -> sendMessage(text) }
 
-        // Collect autonomous insights and add to chat
+        // Collect autonomous insights
         viewModelScope.launch {
             autonomousEngine.insights.collect { insight ->
                 if (insight.type != com.ais.vehiclediagnostics.data.ai.InsightType.INFO) {
@@ -72,6 +83,14 @@ class AssistantViewModel @Inject constructor(
                     _uiState.update { it.copy(messages = it.messages + msg) }
                 }
             }
+        }
+
+        // Stream live diagnostics (RPM, Speed, Coolant, Voltage)
+        viewModelScope.launch {
+            obdRepository.getLiveDataStream(
+                listOf(PID.ENGINE_RPM, PID.VEHICLE_SPEED, PID.COOLANT_TEMP, PID.CONTROL_MODULE_VOLTAGE)
+            ).catch { /* ignore if OBD not connected */ }
+             .collect { params -> _uiState.update { it.copy(liveMetrics = params) } }
         }
 
         // Welcome message
@@ -115,13 +134,9 @@ class AssistantViewModel @Inject constructor(
                 ).collect { response ->
                     val assistantMsg = ChatMessage(role = MessageRole.ASSISTANT, content = response)
                     _uiState.update {
-                        it.copy(
-                            messages = it.messages + assistantMsg,
-                            isTyping = false
-                        )
+                        it.copy(messages = it.messages + assistantMsg, isTyping = false)
                     }
-                    // Auto-speak response in voice mode
-                    if (_uiState.value.isVoiceMode) {
+                    if (!_uiState.value.isMuted) {
                         voiceManager.speak(response)
                     }
                 }
@@ -139,15 +154,14 @@ class AssistantViewModel @Inject constructor(
 
     fun clearConversation() {
         _uiState.update {
-            it.copy(
-                messages = emptyList(),
-                suggestedQuestions = AssistantUiState.defaultSuggestions
-            )
+            it.copy(messages = emptyList(), suggestedQuestions = AssistantUiState.defaultSuggestions)
         }
     }
 
-    fun toggleVoiceMode() {
-        _uiState.update { it.copy(isVoiceMode = !it.isVoiceMode) }
+    fun toggleMute() {
+        val nowMuted = !_uiState.value.isMuted
+        _uiState.update { it.copy(isMuted = nowMuted) }
+        if (nowMuted) voiceManager.stopSpeaking()
     }
 
     fun toggleAgentMode() {
@@ -162,9 +176,8 @@ class AssistantViewModel @Inject constructor(
         voiceManager.stopSpeaking()
     }
 
-    fun speakLastResponse() {
-        val lastAssistant = _uiState.value.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
-        lastAssistant?.let { voiceManager.speak(it.content) }
+    fun speakMessage(text: String) {
+        if (!_uiState.value.isMuted) voiceManager.speak(text)
     }
 
     override fun onCleared() {
