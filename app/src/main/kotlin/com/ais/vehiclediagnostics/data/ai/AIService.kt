@@ -2,43 +2,47 @@ package com.ais.vehiclediagnostics.data.ai
 
 import com.google.gson.annotations.SerializedName
 import retrofit2.http.Body
-import retrofit2.http.Headers
 import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
 
-interface AnthropicApiService {
-
-    @Headers(
-        "Content-Type: application/json",
-        "anthropic-version: 2023-06-01"
-    )
-    @POST("v1/messages")
-    suspend fun createMessage(
-        @Body request: AnthropicRequest
-    ): AnthropicResponse
+interface GeminiApiService {
+    @POST("v1beta/models/{model}:generateContent")
+    suspend fun generateContent(
+        @Path("model") model: String,
+        @Query("key") apiKey: String,
+        @Body request: GeminiRequest
+    ): GeminiResponse
 }
 
-data class AnthropicRequest(
-    val model: String,
-    @SerializedName("max_tokens") val maxTokens: Int = 1024,
-    val system: String,
-    val messages: List<AnthropicMessage>
+data class GeminiRequest(
+    @SerializedName("system_instruction") val systemInstruction: GeminiSystemInstruction? = null,
+    val contents: List<GeminiContent>,
+    @SerializedName("generationConfig") val generationConfig: GeminiGenerationConfig? = null
 )
 
-data class AnthropicMessage(
+data class GeminiSystemInstruction(
+    val parts: List<GeminiPart>
+)
+
+data class GeminiContent(
     val role: String,
-    val content: String
+    val parts: List<GeminiPart>
 )
 
-data class AnthropicResponse(
-    val id: String,
-    val type: String,
-    val role: String,
-    val content: List<AnthropicContent>,
-    val model: String,
-    @SerializedName("stop_reason") val stopReason: String?
-)
-
-data class AnthropicContent(
-    val type: String,
+data class GeminiPart(
     val text: String
+)
+
+data class GeminiGenerationConfig(
+    @SerializedName("maxOutputTokens") val maxOutputTokens: Int = 1024
+)
+
+data class GeminiResponse(
+    val candidates: List<GeminiCandidate>?
+)
+
+data class GeminiCandidate(
+    val content: GeminiContent?,
+    @SerializedName("finishReason") val finishReason: String?
 )

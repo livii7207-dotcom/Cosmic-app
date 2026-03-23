@@ -10,7 +10,7 @@ import javax.inject.Singleton
 
 @Singleton
 class AIRepository @Inject constructor(
-    private val apiService: AnthropicApiService
+    private val apiService: GeminiApiService
 ) {
     private val systemPrompt = """
         You are ORION (Onboard Real-time Intelligence & Optimization Network), an expert vehicle diagnostics AI assistant
@@ -168,27 +168,27 @@ class AIRepository @Inject constructor(
             return@flow
         }
         try {
-            val messages = buildList {
-                // Add vehicle context as first user message if history is empty
+            val contents = buildList {
+                // Add vehicle context as first exchange if history is empty
                 if (conversationHistory.isEmpty()) {
-                    add(AnthropicMessage("user", "Vehicle context: $vehicleContext"))
-                    add(AnthropicMessage("assistant", "Understood. I have the vehicle context loaded. How can I help you?"))
+                    add(GeminiContent("user", listOf(GeminiPart("Vehicle context: $vehicleContext"))))
+                    add(GeminiContent("model", listOf(GeminiPart("Understood. I have the vehicle context loaded. How can I help you?"))))
                 }
                 conversationHistory.forEach { msg ->
-                    add(AnthropicMessage(msg.role.apiRole, msg.content))
+                    add(GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content))))
                 }
-                add(AnthropicMessage("user", userMessage))
+                add(GeminiContent("user", listOf(GeminiPart(userMessage))))
             }
 
-            val request = AnthropicRequest(
-                model = BuildConfig.AI_MODEL,
-                maxTokens = 2048,
-                system = systemPrompt,
-                messages = messages
+            val request = GeminiRequest(
+                systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
+                contents = contents,
+                generationConfig = GeminiGenerationConfig(maxOutputTokens = 2048)
             )
 
-            val response = apiService.createMessage(request)
-            val text = response.content.firstOrNull()?.text ?: "No response received."
+            val response = apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+            val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+                ?: "No response received."
             emit(text)
         } catch (e: Exception) {
             emit("I'm unable to connect right now. Please check your internet connection and try again.\n\nError: ${e.message}")
@@ -197,14 +197,14 @@ class AIRepository @Inject constructor(
 
     private suspend fun sendMessage(userContent: String): String {
         if (BuildConfig.MOCK_AI) return getMockResponse(userContent)
-        val request = AnthropicRequest(
-            model = BuildConfig.AI_MODEL,
-            maxTokens = 1024,
-            system = systemPrompt,
-            messages = listOf(AnthropicMessage("user", userContent))
+        val request = GeminiRequest(
+            systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
+            contents = listOf(GeminiContent("user", listOf(GeminiPart(userContent)))),
+            generationConfig = GeminiGenerationConfig(maxOutputTokens = 1024)
         )
-        val response = apiService.createMessage(request)
-        return response.content.firstOrNull()?.text ?: "Unable to generate explanation."
+        val response = apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+        return response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+            ?: "Unable to generate explanation."
     }
 
     private fun isCapabilityQuery(message: String): Boolean {
@@ -295,7 +295,7 @@ Estimated drive cycles needed: 1–2."""
             else ->
                 """**ORION Mock Response** (test mode — no API key required)
 
-I'm running in offline mock mode. Once you add a real Anthropic API key to `gradle.properties`, I'll provide live AI-powered analysis. For now, everything else in the app is fully functional for testing."""
+I'm running in offline mock mode. Once you add a real Gemini API key to `gradle.properties`, I'll provide live AI-powered analysis. For now, everything else in the app is fully functional for testing."""
         }
     }
 }
@@ -308,5 +308,5 @@ data class ChatMessage(
 
 enum class MessageRole(val apiRole: String, val displayName: String) {
     USER("user", "You"),
-    ASSISTANT("assistant", "ORION")
+    ASSISTANT("model", "ORION")
 }
