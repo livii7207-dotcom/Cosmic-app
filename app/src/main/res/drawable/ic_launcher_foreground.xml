@@ -5,22 +5,38 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- HEAD first (round — Hello Kitty is nearly circular, not wide/flat) -->
+    <!-- ===== WHITE STICKER BACKING (die-cut silhouette) ===== -->
+    <!-- Head backing blob (slightly larger than head) -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,66 m-32,0 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/>
+    <!-- Left ear backing -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M42,32 m-13,0 a13,13 0 1,1 26,0 a13,13 0 1,1 -26,0 Z"/>
+    <!-- Right ear backing -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M66,32 m-13,0 a13,13 0 1,1 26,0 a13,13 0 1,1 -26,0 Z"/>
+    <!-- Bridge between ears and head (fills the gap) -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M29,48 Q29,18 54,18 Q79,18 79,48 Z"/>
+
+    <!-- ===== CHARACTER ART on top of sticker ===== -->
+
+    <!-- HEAD (white face, sits on sticker backing) -->
     <path android:fillColor="#FFFFFF"
         android:pathData="M54,66 m-28,0 a28,28 0 1,1 56,0 a28,28 0 1,1 -56,0 Z"/>
 
-    <!-- BEANIE dome (drawn before ears so ears show on top) -->
+    <!-- BEANIE dome -->
     <path android:fillColor="#2A2A2A"
         android:pathData="M18,54 Q16,12 54,12 Q92,12 90,54 Z"/>
     <!-- BEANIE brim band -->
     <path android:fillColor="#1A1A1A"
         android:pathData="M13,52 Q13,47 54,47 Q95,47 95,52 L95,57 Q95,62 54,62 Q13,62 13,57 Z"/>
 
-    <!-- EARS drawn ON TOP of beanie — centered at top of head, NOT on the sides -->
-    <!-- Left ear: x=42 (±12 from center 54), y=32 — clearly on top, not beside head -->
+    <!-- EARS drawn ON TOP of beanie -->
+    <!-- Left ear -->
     <path android:fillColor="#FFFFFF"
         android:pathData="M42,32 m-10,0 a10,10 0 1,1 20,0 a10,10 0 1,1 -20,0 Z"/>
-    <!-- Right ear: x=66 -->
+    <!-- Right ear -->
     <path android:fillColor="#FFFFFF"
         android:pathData="M66,32 m-10,0 a10,10 0 1,1 20,0 a10,10 0 1,1 -20,0 Z"/>
     <!-- Inner ear pink left -->
@@ -30,7 +46,7 @@
     <path android:fillColor="#FF99BB"
         android:pathData="M66,32 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z"/>
 
-    <!-- BOW on right ear (viewer's right = Hello Kitty's left ear) -->
+    <!-- BOW on right ear -->
     <path android:fillColor="#DD0033"
         android:pathData="M66,26 C63,19 55,20 56,26 C55,32 63,33 66,26 Z"/>
     <path android:fillColor="#DD0033"
@@ -42,7 +58,7 @@
     <path android:fillColor="#111111"
         android:pathData="M22,60 Q22,54 30,54 L78,54 Q86,54 86,60 L86,65 Q86,71 78,71 L30,71 Q22,71 22,65 Z"/>
 
-    <!-- Eye holes white (aligned with ears x=42, x=66) -->
+    <!-- Eye holes white -->
     <path android:fillColor="#FFFFFF"
         android:pathData="M42,62 m-6,0 a6,6 0 1,1 12,0 a6,6 0 1,1 -12,0 Z"/>
     <path android:fillColor="#FFFFFF"
@@ -63,18 +79,18 @@
         android:pathData="M51,78 a3,2 0 1,1 6,0 a3,2 0 1,1 -6,0 Z"/>
 
     <!-- Whiskers left -->
-    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M49,76 L24,70"/>
-    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M49,79 L24,79"/>
-    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M49,82 L24,88"/>
+    <path android:strokeColor="#999999" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M49,76 L26,70"/>
+    <path android:strokeColor="#999999" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M49,79 L26,79"/>
+    <path android:strokeColor="#999999" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M49,82 L26,88"/>
     <!-- Whiskers right -->
-    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M59,76 L84,70"/>
-    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M59,79 L84,79"/>
-    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M59,82 L84,88"/>
+    <path android:strokeColor="#999999" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M59,76 L82,70"/>
+    <path android:strokeColor="#999999" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M59,79 L82,79"/>
+    <path android:strokeColor="#999999" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M59,82 L82,88"/>
 
 </vector>
