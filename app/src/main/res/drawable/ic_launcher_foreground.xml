@@ -1,53 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Outer orbital ring -->
-    <path
-        android:strokeColor="#6600B4D8"
-        android:strokeWidth="2"
-        android:fillColor="#00000000"
-        android:pathData="M22,54 Q32,34 54,30 Q76,34 86,54 Q76,74 54,78 Q32,74 22,54 Z" />
+    <!-- Left ear -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M36,30 m-11,0 a11,11 0 1,1 22,0 a11,11 0 1,1 -22,0 Z"/>
+    <!-- Right ear -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M72,30 m-11,0 a11,11 0 1,1 22,0 a11,11 0 1,1 -22,0 Z"/>
+    <!-- Inner ear pink left -->
+    <path android:fillColor="#FF99BB"
+        android:pathData="M36,30 m-5.5,0 a5.5,5.5 0 1,1 11,0 a5.5,5.5 0 1,1 -11,0 Z"/>
+    <!-- Inner ear pink right -->
+    <path android:fillColor="#FF99BB"
+        android:pathData="M72,30 m-5.5,0 a5.5,5.5 0 1,1 11,0 a5.5,5.5 0 1,1 -11,0 Z"/>
 
-    <!-- Cross ring -->
-    <path
-        android:strokeColor="#3300B4D8"
-        android:strokeWidth="1.5"
-        android:fillColor="#00000000"
-        android:pathData="M54,20 Q70,30 74,54 Q70,78 54,88 Q38,78 34,54 Q38,30 54,20 Z" />
+    <!-- Bow left wing (on viewer's right ear) -->
+    <path android:fillColor="#DD0033"
+        android:pathData="M74,20 C71,13 63,14 64,20 C63,26 71,27 74,20 Z"/>
+    <!-- Bow right wing -->
+    <path android:fillColor="#DD0033"
+        android:pathData="M74,20 C77,13 85,14 84,20 C85,26 77,27 74,20 Z"/>
+    <!-- Bow center knot -->
+    <path android:fillColor="#FF2255"
+        android:pathData="M72,20 m-2.5,0 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z"/>
 
-    <!-- Glow halos -->
-    <path
-        android:fillColor="#2200B4D8"
-        android:pathData="M54,54 m-22,0 a22,22 0 1,1 44,0 a22,22 0 1,1 -44,0 Z" />
-    <path
-        android:fillColor="#4400B4D8"
-        android:pathData="M54,54 m-15,0 a15,15 0 1,1 30,0 a15,15 0 1,1 -30,0 Z" />
-    <path
-        android:fillColor="#8000B4D8"
-        android:pathData="M54,54 m-9,0 a9,9 0 1,1 18,0 a9,9 0 1,1 -18,0 Z" />
+    <!-- Head (white oval) -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,60 m-32,0 a32,28 0 1,1 64,0 a32,28 0 1,1 -64,0 Z"/>
 
-    <!-- Core -->
-    <path
-        android:fillColor="#CC48CAE4"
-        android:pathData="M54,54 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z" />
-    <path
-        android:fillColor="#EEFFFFFF"
-        android:pathData="M54,54 m-2.5,0 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
+    <!-- Burglar eye mask -->
+    <path android:fillColor="#111111"
+        android:pathData="M23,52 Q23,45 30,45 L78,45 Q85,45 85,52 L85,59 Q85,66 78,66 L30,66 Q23,66 23,59 Z"/>
 
-    <!-- Orbital nodes -->
-    <path android:fillColor="#CC00B4D8" android:pathData="M21,54 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
-    <path android:fillColor="#CC00B4D8" android:pathData="M82,54 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z" />
-    <path android:fillColor="#9900F5D4" android:pathData="M52,29.5 a2,2 0 1,1 4,0 a2,2 0 1,1 -4,0 Z" />
-    <path android:fillColor="#9900F5D4" android:pathData="M52,77 a2,2 0 1,1 4,0 a2,2 0 1,1 -4,0 Z" />
+    <!-- Eye holes white -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,55 m-7,0 a7,7 0 1,1 14,0 a7,7 0 1,1 -14,0 Z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M68,55 m-7,0 a7,7 0 1,1 14,0 a7,7 0 1,1 -14,0 Z"/>
+    <!-- Pupils -->
+    <path android:fillColor="#111111"
+        android:pathData="M40,55 m-3.5,0 a3.5,3.5 0 1,1 7,0 a3.5,3.5 0 1,1 -7,0 Z"/>
+    <path android:fillColor="#111111"
+        android:pathData="M68,55 m-3.5,0 a3.5,3.5 0 1,1 7,0 a3.5,3.5 0 1,1 -7,0 Z"/>
+    <!-- Eye shine -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M41.5,53 m-1.5,0 a1.5,1.5 0 1,1 3,0 a1.5,1.5 0 1,1 -3,0 Z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M69.5,53 m-1.5,0 a1.5,1.5 0 1,1 3,0 a1.5,1.5 0 1,1 -3,0 Z"/>
 
-    <!-- Star sparkle -->
-    <path
-        android:fillColor="#AA48CAE4"
-        android:pathData="M78,24 L79.5,28 L84,29.5 L79.5,31 L78,35 L76.5,31 L72,29.5 L76.5,28 Z" />
+    <!-- Nose (pink oval) -->
+    <path android:fillColor="#FF99BB"
+        android:pathData="M51,70 a3,2 0 1,1 6,0 a3,2 0 1,1 -6,0 Z"/>
+
+    <!-- Whiskers left -->
+    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M48,68 L22,62"/>
+    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M48,71 L22,71"/>
+    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M48,74 L22,80"/>
+    <!-- Whiskers right -->
+    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M60,68 L86,62"/>
+    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M60,71 L86,71"/>
+    <path android:strokeColor="#BBBBBB" android:strokeWidth="1.5"
+        android:fillColor="#00000000" android:pathData="M60,74 L86,80"/>
 
 </vector>
