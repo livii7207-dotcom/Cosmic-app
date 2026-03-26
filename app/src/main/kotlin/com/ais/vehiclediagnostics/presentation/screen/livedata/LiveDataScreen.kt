@@ -48,7 +48,7 @@ fun LiveDataScreen(
             .fillMaxSize()
             .background(BackgroundDark)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             AISTopBar(
                 title = "Live Data",
                 subtitle = if (state.isStreaming) "● Streaming" else "Paused",

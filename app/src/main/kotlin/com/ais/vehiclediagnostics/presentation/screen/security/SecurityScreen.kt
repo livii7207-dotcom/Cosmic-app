@@ -40,7 +40,7 @@ fun SecurityScreen(
             .fillMaxSize()
             .background(BackgroundDark)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             AISTopBar(
                 title = "Security Status",
                 subtitle = "Read-only monitoring",

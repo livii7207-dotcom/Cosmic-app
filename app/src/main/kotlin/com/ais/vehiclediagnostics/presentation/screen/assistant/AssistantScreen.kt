@@ -79,7 +79,7 @@ fun AssistantScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
+                .safeDrawingPadding()
                 .imePadding()
         ) {
             // ── Minimal header ────────────────────────────────────────────────

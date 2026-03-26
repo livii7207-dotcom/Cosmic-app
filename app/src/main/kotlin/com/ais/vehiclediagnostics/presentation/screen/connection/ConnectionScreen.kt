@@ -127,11 +127,12 @@ fun ConnectionScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(68.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
             AppLogoSection()
 

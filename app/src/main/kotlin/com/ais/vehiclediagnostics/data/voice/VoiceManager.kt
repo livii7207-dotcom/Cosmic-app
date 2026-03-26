@@ -55,22 +55,20 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Voice selection: prefer WaveNet/neural > British female > any female > any English
+                    // Voice selection: prefer zh-CN (Chinese) accent voices, fall back to any English
                     val voices = tts.voices ?: emptySet()
-                    val localEnglish = voices.filter {
-                        it.locale.language == "en" && !it.isNetworkConnectionRequired
-                    }
-                    val selectedVoice = localEnglish
+                    val selectedVoice = voices
+                        .filter { !it.isNetworkConnectionRequired }
                         .sortedWith(compareBy(
-                            // Highest-quality engine voices first
+                            // Prefer Chinese-locale English voices for the accent
+                            { if (it.locale.language == "zh" ||
+                                it.locale.country == "CN" ||
+                                it.name.contains("zh", ignoreCase = true) ||
+                                it.name.contains("cmn", ignoreCase = true)) 0 else 1 },
+                            // Among English voices, prefer neural/enhanced quality
                             { if (it.name.contains("wavenet", ignoreCase = true) ||
                                 it.name.contains("neural", ignoreCase = true) ||
                                 it.name.contains("enhanced", ignoreCase = true)) 0 else 1 },
-                            // British English sounds more premium
-                            { if (it.locale.country == "GB") 0 else 1 },
-                            // Female preferred
-                            { if (it.name.contains("female", ignoreCase = true) ||
-                                it.name.contains("f-", ignoreCase = true)) 0 else 1 },
                             { it.latency }
                         ))
                         .firstOrNull()

@@ -34,7 +34,7 @@ fun EmissionsScreen(
             .fillMaxSize()
             .background(BackgroundDark)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             AISTopBar(
                 title = "Emissions & Readiness",
                 subtitle = "OBD-II readiness monitors",
