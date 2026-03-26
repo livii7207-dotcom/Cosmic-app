@@ -438,10 +438,10 @@ private fun EngageAgentButton(onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.SmartToy, null, tint = AISBlue, modifier = Modifier.size(22.dp))
+            Icon(Icons.Default.AutoAwesome, null, tint = AISBlue, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text(
-                "Engage Agent",
+                "Talk to ORION",
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,

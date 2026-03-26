@@ -122,45 +122,96 @@ fun AssistantScreen(
 
                 // Big centered orb when conversation is empty/fresh
                 if (state.messages.size <= 1 && !state.isTyping) {
+                    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+                    val greeting = remember(hour) {
+                        when {
+                            hour < 12 -> "Good morning"
+                            hour < 18 -> "Good afternoon"
+                            else      -> "Good evening"
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(bottom = 40.dp),
+                            .padding(bottom = 24.dp)
+                            .padding(horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        if (orbState == OrbState.IDLE) {
+                            Text(
+                                greeting,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "What's on your mind?",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                            Spacer(Modifier.height(28.dp))
+                        }
+
                         AIOrb(
                             state = orbState,
-                            size = 200.dp,
+                            size = 160.dp,
                             onClick = onMicClick
                         )
-                        Spacer(Modifier.height(20.dp))
+
+                        Spacer(Modifier.height(12.dp))
+
                         Text(
                             text = when (orbState) {
                                 OrbState.LISTENING -> "Listening..."
                                 OrbState.THINKING  -> "Thinking..."
                                 OrbState.SPEAKING  -> "Speaking..."
                                 OrbState.ALERT     -> "Alert detected"
-                                else               -> "Tap orb or mic to speak"
+                                else               -> "ORION"
                             },
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = when (orbState) {
                                 OrbState.LISTENING -> Color(0xFFFF3355)
                                 OrbState.THINKING  -> AISBlueLight
                                 OrbState.SPEAKING  -> AISTeal
                                 OrbState.ALERT     -> StatusCritical
-                                else               -> TextSecondary
+                                else               -> AISBlue
                             },
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 3.sp
                         )
-                        if (orbState == OrbState.IDLE) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "ORION",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AISBlue,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 3.sp
-                            )
+
+                        // Suggested questions shown upfront on empty state
+                        if (orbState == OrbState.IDLE && state.suggestedQuestions.isNotEmpty()) {
+                            Spacer(Modifier.height(28.dp))
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                state.suggestedQuestions.take(3).forEach { q ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color(0xFF071526))
+                                            .border(
+                                                1.dp,
+                                                Brush.horizontalGradient(
+                                                    listOf(AISBlue.copy(0.35f), AISVioletLight.copy(0.25f))
+                                                ),
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable { viewModel.sendMessage(q) }
+                                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    ) {
+                                        Text(
+                                            q,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

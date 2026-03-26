@@ -39,7 +39,7 @@ import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NavigateNext
-import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Button
@@ -66,12 +66,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.presentation.components.AIOrb
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
+import com.ais.vehiclediagnostics.presentation.components.OrbState
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.AISBlueDark
+import com.ais.vehiclediagnostics.presentation.theme.AISVioletLight
 import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
 import com.ais.vehiclediagnostics.presentation.theme.DividerColor
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
@@ -196,43 +199,33 @@ fun ConnectionScreen(
 @Composable
 private fun AppLogoSection() {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(92.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(AISBlueDark.copy(alpha = 0.28f), Color.Transparent)
-                    )
-                )
-                .border(2.dp, AISBlue.copy(alpha = 0.55f), CircleShape)
-        ) {
-            Icon(
-                imageVector = Icons.Default.PhoneAndroid,
-                contentDescription = "AIS Logo",
-                tint = AISBlue,
-                modifier = Modifier.size(42.dp)
-            )
-        }
+        AIOrb(state = OrbState.IDLE, size = 80.dp)
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "ORION",
+            text = "Cosmic",
             style = MaterialTheme.typography.headlineLarge.copy(
-                fontSize = 44.sp,
+                fontSize = 40.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 7.sp
+                letterSpacing = 4.sp
             ),
+            color = TextPrimary
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = "Powered by ORION",
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
             color = AISBlue
         )
 
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "Onboard Real-time Intelligence & Optimization Network",
-            style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 2.sp),
+            text = "Connect your OBD-II adapter to begin",
+            style = MaterialTheme.typography.bodySmall,
             color = TextSecondary,
             textAlign = TextAlign.Center
         )
@@ -335,14 +328,24 @@ private fun DisconnectedContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            androidx.compose.material3.TextButton(
+            OutlinedButton(
                 onClick = onDemoMode,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Brush.horizontalGradient(listOf(AISVioletLight.copy(0.6f), AISBlue.copy(0.4f)))
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AISVioletLight)
             ) {
+                Icon(Icons.Default.PlayCircleOutline, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Continue in Demo Mode",
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
-                    color = TextSecondary
+                    "Try Demo Mode",
+                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.5.sp),
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
