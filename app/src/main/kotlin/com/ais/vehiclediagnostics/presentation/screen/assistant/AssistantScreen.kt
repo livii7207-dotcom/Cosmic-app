@@ -35,6 +35,7 @@ import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.presentation.components.*
+import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.*
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -85,7 +86,7 @@ fun AssistantScreen(
             MinimalHeader(
                 state = state,
                 orbState = if (state.isTyping) OrbState.THINKING else orbState,
-                onBack = { navController.popBackStack() },
+                onNavigateToDashboard = { navController.navigate(Routes.CONNECTION) },
                 onClear = { viewModel.clearConversation() }
             )
 
@@ -223,7 +224,7 @@ fun AssistantScreen(
 private fun MinimalHeader(
     state: AssistantUiState,
     orbState: OrbState,
-    onBack: () -> Unit,
+    onNavigateToDashboard: () -> Unit,
     onClear: () -> Unit
 ) {
     Column {
@@ -234,8 +235,8 @@ private fun MinimalHeader(
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, "Back", tint = TextPrimary)
+            IconButton(onClick = onNavigateToDashboard) {
+                Icon(Icons.Default.Dashboard, "Dashboard", tint = TextPrimary)
             }
 
             // Small orb in header
