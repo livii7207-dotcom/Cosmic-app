@@ -27,7 +27,7 @@ object Routes {
 fun AppNavigation(navController: NavHostController = rememberNavController()) {
     NavHost(
         navController = navController,
-        startDestination = Routes.CONNECTION
+        startDestination = Routes.ASSISTANT
     ) {
         composable(Routes.CONNECTION) {
             ConnectionScreen(navController = navController)

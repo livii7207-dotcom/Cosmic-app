@@ -77,8 +77,8 @@ class VoiceManager @Inject constructor(
                     selectedVoice?.let { tts.voice = it }
 
                     // Natural, conversational voice — faster and less robotic
-                    tts.setPitch(1.0f)       // Neutral pitch — sounds most human
-                    tts.setSpeechRate(1.15f) // Slightly faster than default — natural conversational pace
+                    tts.setPitch(0.85f)      // Deeper, more authoritative tone
+                    tts.setSpeechRate(1.25f) // Confident, energetic pace
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
