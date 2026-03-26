@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,10 @@ fun AssistantScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
+
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+    var showDisclaimer by remember { mutableStateOf(!prefs.getBoolean("disclaimer_accepted", false)) }
 
     val onMicClick = {
         if (micPermission.status.isGranted) viewModel.toggleListening()
@@ -172,6 +177,43 @@ fun AssistantScreen(
                 onStopSpeaking = { viewModel.stopSpeaking() }
             )
         }
+    }
+
+    if (showDisclaimer) {
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = Color(0xFF0B1830),
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    "Important Disclaimer",
+                    fontWeight = FontWeight.Bold,
+                    color = AISBlue
+                )
+            },
+            text = {
+                Text(
+                    "ORION provides AI-generated vehicle diagnostics for informational purposes only. " +
+                    "It is not a substitute for professional mechanical advice.\n\n" +
+                    "Always consult a qualified mechanic before making repairs or safety-critical decisions. " +
+                    "Cosmic App and its developers are not liable for any damage, injury, or loss " +
+                    "arising from reliance on ORION's responses.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 22.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        prefs.edit().putBoolean("disclaimer_accepted", true).apply()
+                        showDisclaimer = false
+                    }
+                ) {
+                    Text("I Understand", color = AISBlue, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 }
 
