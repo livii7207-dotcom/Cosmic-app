@@ -97,8 +97,7 @@ class AssistantViewModel @Inject constructor(
         viewModelScope.launch {
             val welcome = ChatMessage(
                 role = MessageRole.ASSISTANT,
-                content = "Hello! I'm ORION, your Onboard Real-time Intelligence & Optimization Network assistant. " +
-                        "I'm actively monitoring your vehicle and will alert you to anything important.\n\n" +
+                content = "Hey! I'm your Cosmic AI assistant, powered by ORION — actively monitoring your vehicle.\n\n" +
                         "Ask me anything about your vehicle's condition, diagnostic codes, or what any reading means."
             )
             _uiState.update { it.copy(messages = listOf(welcome)) }

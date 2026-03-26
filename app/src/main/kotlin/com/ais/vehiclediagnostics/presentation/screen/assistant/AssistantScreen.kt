@@ -155,9 +155,11 @@ fun AssistantScreen(
                         if (orbState == OrbState.IDLE) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "Active & monitoring your vehicle",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextDim
+                                "ORION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AISBlue,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 3.sp
                             )
                         }
                     }
@@ -232,25 +234,17 @@ private fun MinimalHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color(0xFF0B1830), Color(0xFF060D1A))))
-                .padding(horizontal = 4.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onNavigateToDashboard) {
-                Icon(Icons.Default.Dashboard, "Dashboard", tint = TextPrimary)
-            }
-
-            // Small orb in header
-            AIOrb(state = orbState, size = 36.dp)
-
-            Spacer(Modifier.width(10.dp))
-
+            // App name / branding — left side
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "ORION",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AISBlue,
+                    "Cosmic",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp
+                    letterSpacing = 1.sp
                 )
                 Text(
                     when {
@@ -261,7 +255,7 @@ private fun MinimalHeader(
                         state.agentMode -> "Agent mode active"
                         else -> "Active & monitoring"
                     },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = when {
                         orbState == OrbState.LISTENING -> Color(0xFFFF3355)
                         state.isTyping -> AISBlue
@@ -272,26 +266,12 @@ private fun MinimalHeader(
                 )
             }
 
-            // Agent mode pill (compact, right side)
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (state.agentMode) Color(0xFF1A0A2E) else Color(0xFF001220))
-                    .border(
-                        1.dp,
-                        if (state.agentMode) Color(0xFF9B59B6) else AISBlue.copy(alpha = 0.5f),
-                        RoundedCornerShape(16.dp)
-                    )
-                    .clickable { /* toggled via long-press or settings; keep for now */ }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    if (state.agentMode) "🤖" else "⚡",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 13.sp
-                )
+            // Connect to OBD / dashboard
+            IconButton(onClick = onNavigateToDashboard) {
+                Icon(Icons.Default.Cable, "Connect OBD", tint = TextSecondary)
             }
 
+            // Clear conversation
             IconButton(onClick = onClear) {
                 Icon(Icons.Default.DeleteOutline, "Clear", tint = TextSecondary)
             }
