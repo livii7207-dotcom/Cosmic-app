@@ -58,6 +58,15 @@ fun AssistantScreen(
     val prefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
     var showDisclaimer by remember { mutableStateOf(!prefs.getBoolean("disclaimer_accepted", false)) }
 
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greeting = remember(hour) {
+        when {
+            hour < 12 -> "Good morning"
+            hour < 18 -> "Good afternoon"
+            else      -> "Good evening"
+        }
+    }
+
     val onMicClick = {
         if (micPermission.status.isGranted) viewModel.toggleListening()
         else micPermission.launchPermissionRequest()
@@ -122,14 +131,6 @@ fun AssistantScreen(
 
                 // Big centered orb when conversation is empty/fresh
                 if (state.messages.size <= 1 && !state.isTyping) {
-                    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-                    val greeting = remember(hour) {
-                        when {
-                            hour < 12 -> "Good morning"
-                            hour < 18 -> "Good afternoon"
-                            else      -> "Good evening"
-                        }
-                    }
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
