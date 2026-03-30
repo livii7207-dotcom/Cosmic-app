@@ -39,7 +39,7 @@ import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NavigateNext
-import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Button
@@ -341,7 +341,7 @@ private fun DisconnectedContent(
                 ),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AISVioletLight)
             ) {
-                Icon(Icons.Default.PlayCircleOutline, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Try Demo Mode",

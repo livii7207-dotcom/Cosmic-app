@@ -438,7 +438,7 @@ private fun EngageAgentButton(onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.AutoAwesome, null, tint = AISBlue, modifier = Modifier.size(22.dp))
+            Icon(Icons.Default.Stars, null, tint = AISBlue, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 "Talk to ORION",
