@@ -41,7 +41,7 @@ fun DiagnosticsScreen(
             .fillMaxSize()
             .background(BackgroundDark)
     ) {
-        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AISTopBar(
                 title = "Full Scan",
                 subtitle = state.scanResult?.let {
