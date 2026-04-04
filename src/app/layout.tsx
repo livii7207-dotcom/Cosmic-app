@@ -9,11 +9,16 @@ export const metadata: Metadata = {
     "cam model studio", "webcam model", "chaturbate studio",
     "stripchat studio", "cam model daily pay", "XCamModels",
   ],
+  metadataBase: new URL("https://xcammodels.com"),
+  alternates: {
+    canonical: "https://xcammodels.com",
+  },
   openGraph: {
     title: "XCamModels — Professional Cam Model Studio",
     description: "Daily payouts. Real support. Work on top cam sites.",
     type: "website",
     siteName: "XCamModels",
+    url: "https://xcammodels.com",
   },
 };
 
