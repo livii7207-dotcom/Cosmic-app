@@ -8,6 +8,7 @@ import Team from "@/components/Team";
 import Blog from "@/components/Blog";
 import ApplicationForm from "@/components/ApplicationForm";
 import Footer from "@/components/Footer";
+import ChatBox from "@/components/ChatBox";
 
 export default function Home() {
   return (
@@ -24,6 +25,7 @@ export default function Home() {
         <ApplicationForm />
       </main>
       <Footer />
+      <ChatBox />
     </>
   );
 }
