@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: ["claude/xcammodels-site-tMvA0"]
+    branches: ["claude/xcammodels-site-tMvA0", "claude/new-session-DHVTL"]
 
 permissions:
   contents: read
