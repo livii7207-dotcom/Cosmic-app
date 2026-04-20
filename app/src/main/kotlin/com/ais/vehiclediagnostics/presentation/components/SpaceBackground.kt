@@ -76,17 +76,17 @@ fun SpaceBackground(modifier: Modifier = Modifier) {
         stars.forEach { star ->
             val cycle = ((twinkle + star.phase) % 1f)
             val brightness = (0.5f + 0.5f * sin(cycle * 2 * PI.toFloat())).coerceIn(0f, 1f)
-            val alpha = brightness * 0.75f
+            val alpha = 0.35f + brightness * 0.65f
             drawCircle(
                 color = Color.White.copy(alpha = alpha),
-                radius = star.radius * (0.7f + brightness * 0.5f),
+                radius = star.radius * (0.8f + brightness * 0.4f),
                 center = Offset(star.x * w, star.y * h)
             )
-            // Tiny soft halo on brighter stars
-            if (star.radius > 1.1f && brightness > 0.7f) {
+            // Soft glow halo on brighter/larger stars
+            if (star.radius > 1.0f && brightness > 0.6f) {
                 drawCircle(
-                    color = Color.White.copy(alpha = alpha * 0.25f),
-                    radius = star.radius * 3f,
+                    color = Color.White.copy(alpha = alpha * 0.3f),
+                    radius = star.radius * 3.5f,
                     center = Offset(star.x * w, star.y * h)
                 )
             }

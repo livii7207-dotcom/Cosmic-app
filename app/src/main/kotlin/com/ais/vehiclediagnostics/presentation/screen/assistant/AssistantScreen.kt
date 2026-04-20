@@ -130,8 +130,8 @@ fun AssistantScreen(
                     }
                 }
 
-                // Big centered orb only when no messages yet
-                if (state.messages.isEmpty() && !state.isTyping) {
+                // Orb shown centered when no conversation yet
+                if (state.messages.size <= 1 && !state.isTyping) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -139,30 +139,9 @@ fun AssistantScreen(
                             .padding(horizontal = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (orbState == OrbState.IDLE) {
-                            Text(
-                                greeting,
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "What's on your mind?",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
-                            )
-                            Spacer(Modifier.height(28.dp))
-                        }
-
-                        AIOrb(
-                            state = orbState,
-                            size = 160.dp,
-                            onClick = onMicClick
-                        )
+                        AIOrb(state = orbState, size = 160.dp, onClick = onMicClick)
 
                         Spacer(Modifier.height(12.dp))
-
                         Text(
                             text = when (orbState) {
                                 OrbState.LISTENING -> "Listening..."
@@ -174,16 +153,15 @@ fun AssistantScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = when (orbState) {
                                 OrbState.LISTENING -> Color(0xFFFF3355)
-                                OrbState.THINKING  -> AISBlueLight
-                                OrbState.SPEAKING  -> AISTeal
+                                OrbState.THINKING  -> Color(0xFFD8EEFF)
+                                OrbState.SPEAKING  -> Color(0xFF99C4E0)
                                 OrbState.ALERT     -> StatusCritical
-                                else               -> AISBlue
+                                else               -> Color(0xFFBBCCEE)
                             },
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 3.sp
                         )
 
-                        // Suggested questions shown upfront on empty state
                         if (orbState == OrbState.IDLE && state.suggestedQuestions.isNotEmpty()) {
                             Spacer(Modifier.height(28.dp))
                             Column(
@@ -195,22 +173,18 @@ fun AssistantScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(Color(0xFF071526))
+                                            .background(Color(0x990B1830))
                                             .border(
                                                 1.dp,
                                                 Brush.horizontalGradient(
-                                                    listOf(AISBlue.copy(0.35f), AISVioletLight.copy(0.25f))
+                                                    listOf(Color(0xFFBBCCEE).copy(0.3f), Color(0xFF99C4E0).copy(0.2f))
                                                 ),
                                                 RoundedCornerShape(14.dp)
                                             )
                                             .clickable { viewModel.sendMessage(q) }
                                             .padding(horizontal = 14.dp, vertical = 11.dp)
                                     ) {
-                                        Text(
-                                            q,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
-                                        )
+                                        Text(q, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                     }
                                 }
                             }
@@ -286,7 +260,7 @@ private fun MinimalHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF0B1830), Color(0xFF060D1A))))
+                .background(Brush.verticalGradient(listOf(Color(0xE00B1830), Color(0xD0060D1A))))
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -358,7 +332,7 @@ private fun LiveDiagnosticsStrip(metrics: Map<PID, LiveDataParameter>) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF040A14))
+            .background(Color(0xBB040A14))
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -636,7 +610,7 @@ private fun InputBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF060D1A), Color(0xFF04080F))))
+                .background(Brush.verticalGradient(listOf(Color(0xD8060D1A), Color(0xCC04080F))))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)

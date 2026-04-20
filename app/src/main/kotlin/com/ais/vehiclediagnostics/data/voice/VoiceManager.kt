@@ -55,39 +55,25 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Pick the best female English voice installed on the device.
-                    // Google TTS female voices use identifiers like sfg, tpc, iom, iol, f000, #female.
-                    val voices = tts.voices ?: emptySet()
-                    val englishVoices = voices.filter {
-                        !it.isNetworkConnectionRequired && it.locale.language == "en"
-                    }
-                    val knownFemale = listOf(
-                        "sfg", "tpc", "iom", "iol", "f000", "female", "woman",
-                        "google-en-us-x-sfg", "google-en-us-x-tpc"
-                    )
-                    val highQuality = listOf("wavenet", "neural", "enhanced", "premium", "high")
+                    // Score every English voice and pick the best female/quality one.
+                    // Do NOT filter by isNetworkConnectionRequired — that blocks downloaded premium voices.
+                    val allVoices = tts.voices?.toList() ?: emptyList()
+                    val femaleHints = listOf("sfg", "tpc", "iom", "iol", "f000", "female", "woman")
+                    val qualityHints = listOf("wavenet", "neural", "enhanced", "premium")
 
-                    val selectedVoice = englishVoices
-                        .sortedWith(compareBy(
-                            // 1. Known female voice name patterns
-                            { v -> if (knownFemale.any { v.name.contains(it, ignoreCase = true) }) 0 else 1 },
-                            // 2. High quality markers
-                            { v -> if (highQuality.any { v.name.contains(it, ignoreCase = true) }) 0 else 1 },
-                            // 3. US English preferred
-                            { if (it.locale == Locale.US) 0 else 1 },
-                            // 4. Lower latency
-                            { it.latency }
-                        ))
-                        .firstOrNull()
-                        // Fallback: any English voice with high quality
-                        ?: englishVoices.sortedWith(compareBy(
-                            { v -> if (highQuality.any { v.name.contains(it, ignoreCase = true) }) 0 else 1 },
-                            { if (it.locale == Locale.US) 0 else 1 },
-                            { it.latency }
-                        )).firstOrNull()
+                    val selectedVoice = allVoices
+                        .filter { it.locale.language == "en" }
+                        .maxByOrNull { v ->
+                            var score = 0
+                            if (femaleHints.any { v.name.contains(it, ignoreCase = true) }) score += 2000
+                            if (qualityHints.any { v.name.contains(it, ignoreCase = true) }) score += 1000
+                            if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 500
+                            if (!v.isNetworkConnectionRequired) score += 300
+                            if (v.locale == Locale.US) score += 200
+                            score - v.latency
+                        }
 
                     selectedVoice?.let { tts.voice = it }
-
                     tts.setPitch(1.1f)
                     tts.setSpeechRate(0.95f)
 
