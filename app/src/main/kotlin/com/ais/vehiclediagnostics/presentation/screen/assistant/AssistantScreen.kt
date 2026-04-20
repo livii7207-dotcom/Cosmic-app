@@ -74,7 +74,7 @@ fun AssistantScreen(
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
-            scope.launch { listState.animateScrollToItem(state.messages.size - 1) }
+            scope.launch { listState.animateScrollToItem(0) }
         }
     }
 
@@ -106,31 +106,32 @@ fun AssistantScreen(
             Box(modifier = Modifier.weight(1f)) {
                 LazyColumn(
                     state = listState,
+                    reverseLayout = true,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(state.messages, key = { it.timestamp }) { message ->
-                        val isLastAi = message.role == MessageRole.ASSISTANT &&
-                                message == state.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
-                        MessageBubble(
-                            message = message,
-                            showPlayButton = message.role == MessageRole.ASSISTANT,
-                            onPlay = { viewModel.speakMessage(message.content) },
-                            suggestedQuestions = if (isLastAi && !state.isTyping) state.suggestedQuestions else emptyList(),
-                            onSuggestSelect = { viewModel.sendMessage(it) }
-                        )
-                    }
+                    item { Spacer(Modifier.height(4.dp)) }
 
                     if (state.isTyping) {
                         item { TypingIndicator() }
                     }
 
-                    item { Spacer(Modifier.height(8.dp)) }
+                    items(state.messages.reversed(), key = { it.timestamp }) { message ->
+                        val isLatestAi = message.role == MessageRole.ASSISTANT &&
+                                message == state.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+                        MessageBubble(
+                            message = message,
+                            showPlayButton = message.role == MessageRole.ASSISTANT,
+                            onPlay = { viewModel.speakMessage(message.content) },
+                            suggestedQuestions = if (isLatestAi && !state.isTyping) state.suggestedQuestions else emptyList(),
+                            onSuggestSelect = { viewModel.sendMessage(it) }
+                        )
+                    }
                 }
 
-                // Big centered orb when conversation is empty/fresh
-                if (state.messages.size <= 1 && !state.isTyping) {
+                // Big centered orb only when no messages yet
+                if (state.messages.isEmpty() && !state.isTyping) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
