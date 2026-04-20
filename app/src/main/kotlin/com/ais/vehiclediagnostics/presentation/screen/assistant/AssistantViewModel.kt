@@ -13,6 +13,7 @@ import com.ais.vehiclediagnostics.data.voice.VoiceState
 import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
+import com.ais.vehiclediagnostics.data.vehicle.VinDecodeRepository
 import com.ais.vehiclediagnostics.presentation.components.OrbState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
@@ -47,8 +48,14 @@ class AssistantViewModel @Inject constructor(
     private val aiRepository: AIRepository,
     private val autonomousEngine: AutonomousAIEngine,
     private val voiceManager: VoiceManager,
-    private val obdRepository: OBDRepository
+    private val obdRepository: OBDRepository,
+    private val vinDecodeRepository: VinDecodeRepository
 ) : ViewModel() {
+
+    companion object {
+        // Standard VIN: 17 chars, no I / O / Q
+        private val VIN_REGEX = Regex("(?<![A-Z0-9])([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])", RegexOption.IGNORE_CASE)
+    }
 
     private val _uiState = MutableStateFlow(AssistantUiState())
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
@@ -122,9 +129,25 @@ class AssistantViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            // Detect VIN in the message and decode it before calling the AI
+            val vinMatch = VIN_REGEX.find(text)
+            val detectedVin = vinMatch?.groupValues?.getOrNull(1)?.uppercase()
+            var messageForAI = text
+
+            if (detectedVin != null && _uiState.value.vehicleInfo.vin != detectedVin) {
+                val decoded = decodeVin(detectedVin)
+                if (decoded != null) {
+                    // Prefix the AI message with vehicle context so it answers vehicle-specifically
+                    messageForAI = "[Vehicle identified from VIN: ${decoded.displayName}" +
+                        (if (decoded.engineDisplacement.isNotEmpty()) ", ${decoded.engineDisplacement}L" else "") +
+                        (if (decoded.fuelType.isNotEmpty()) " ${decoded.fuelType}" else "") +
+                        "]\n\n$text"
+                }
+            }
+
             try {
                 aiRepository.chatStream(
-                    userMessage = text,
+                    userMessage = messageForAI,
                     conversationHistory = _uiState.value.messages.dropLast(1),
                     vehicleContext = _uiState.value.vehicleContext.ifEmpty {
                         buildContext(_uiState.value.vehicleInfo)
@@ -149,6 +172,29 @@ class AssistantViewModel @Inject constructor(
                 _uiState.update { it.copy(isTyping = false) }
             }
         }
+    }
+
+    private suspend fun decodeVin(vin: String): com.ais.vehiclediagnostics.domain.model.VehicleInfo? {
+        return vinDecodeRepository.decode(vin).fold(
+            onSuccess = { vehicleInfo ->
+                val context = buildContext(vehicleInfo)
+                val banner = buildString {
+                    append("**VIN Decoded** — ${vehicleInfo.displayName}")
+                    if (vehicleInfo.engineDisplacement.isNotEmpty()) append(" · ${vehicleInfo.engineDisplacement}L")
+                    if (vehicleInfo.fuelType.isNotEmpty()) append(" · ${vehicleInfo.fuelType}")
+                    append("\n\nVehicle profile loaded. Answering with your specific vehicle in mind:")
+                }
+                _uiState.update {
+                    it.copy(
+                        vehicleInfo = vehicleInfo,
+                        vehicleContext = context,
+                        messages = it.messages + ChatMessage(role = MessageRole.ASSISTANT, content = banner)
+                    )
+                }
+                vehicleInfo
+            },
+            onFailure = { null }
+        )
     }
 
     fun clearConversation() {
@@ -189,6 +235,8 @@ class AssistantViewModel @Inject constructor(
         return buildString {
             append("Vehicle: ${vehicleInfo.displayName}")
             if (vehicleInfo.hasVin) append(", VIN: ${vehicleInfo.vin}")
+            if (vehicleInfo.engineDisplacement.isNotEmpty()) append(", Engine: ${vehicleInfo.engineDisplacement}L")
+            if (vehicleInfo.fuelType.isNotEmpty()) append(", Fuel: ${vehicleInfo.fuelType}")
             append(", Protocol: ${vehicleInfo.protocol.description}")
         }
     }

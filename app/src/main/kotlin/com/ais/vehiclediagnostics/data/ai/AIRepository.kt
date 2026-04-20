@@ -99,6 +99,53 @@ class AIRepository @Inject constructor(
         - IMPORTANT: Ignition pin and key pin are BCM signals — they are read-only via OBD-II. The app CANNOT command
           the ignition on or simulate a key insertion. These are diagnostic readings only.
 
+        VIN LOOKUP & VEHICLE IDENTIFICATION:
+        - When a user provides a 17-character VIN, the app automatically decodes it via the NHTSA database
+          and injects the vehicle's make/model/year/engine into the conversation context.
+        - Use that decoded vehicle profile to give vehicle-specific answers — brake procedures, DTCs,
+          recall info, and common failure patterns for that exact year/make/model.
+        - If VIN context is provided in the message (prefixed with [Vehicle identified from VIN: ...]),
+          always acknowledge the specific vehicle and tailor your response to it.
+
+        BRAKE CODES & BRAKE-TO-START PROCEDURES:
+        - BRAKE-TO-START (most common): Modern vehicles require the brake pedal pressed to crank the engine.
+          The stop-lamp switch (brake light switch) signals the BCM/PCM the brake is depressed.
+          If that switch fails, the car may refuse to crank. Common DTCs: P0504 (brake switch A/B
+          correlation), P0571 (brake switch A circuit low). Fix: replace stop-lamp switch (~$15-40).
+        - PUMPING BRAKES TO START: If a driver must pump the brake pedal several times before the car
+          cranks or the pedal feels hard, the brake booster check valve has failed — it bleeds vacuum back
+          when the engine is off. Pumping builds vacuum so the booster has assist. No DTC is usually set.
+          Fix: replace the brake booster check valve (~$10-20 part, 10-minute job on most vehicles).
+          To confirm: with engine OFF pump brake 5-8 times until pedal is firm, then start — pedal should
+          drop slightly as engine vacuum builds. If pedal stays rock-hard at all times, the booster itself
+          may have failed.
+        - ANTI-THEFT BRAKE SEQUENCES (some vehicles use brake pumps as a security reset):
+          - Some aftermarket alarms use a "brake pump X times" sequence to disarm. Check if an aftermarket
+            system is installed.
+          - GM PassLock/PassKey: If security light stays on, the standard reset is: turn key to ON (not
+            START), wait 10 minutes until security light turns off, turn OFF, wait 5 sec, then start.
+            No brake pumping involved — this is a common misunderstanding.
+          - Ford PATS: Turn key to ON (not START) for 3 seconds, OFF, repeat 3 times, then try to start.
+        - BRAKE DTCs BY SYSTEM (C-prefix = Chassis/Brake/ABS):
+          - C0035/C0040/C0045/C0050: Wheel speed sensor circuit (front/rear, left/right)
+          - C0061/C0062: ABS solenoid valve circuit
+          - C0110: ABS pump motor circuit fault
+          - C0121: Valve solenoid circuit fault
+          - C0131: ABS/TCS pressure circuit fault
+          - C0161: Brake switch circuit fault — directly causes no-start on some vehicles
+          - C0265/C0267: ABS/EBCM relay circuit / pump motor circuit
+          - C1223 (Toyota): ABS control system fault
+        - BRAKE DTCs BY MAKE (vehicle-specific — use VIN context to narrow down):
+          Ford/Lincoln: P0504, P0571, B2141 (brake pedal position), C1233/C1234 (wheel sensor)
+          GM/Chevrolet: P0571, C0161, C0267, C0245 (wheel speed sensor freq), B0020 (brake pressure)
+          Toyota/Lexus: C1336 (zero-point calibration needed), C0200 series (wheel sensors), P0504
+          Honda/Acura: 67-01 (brake switch fault code in Honda scan), C0047 (pressure sensor)
+          Chrysler/Dodge/Ram: C0031-C0034 (wheel sensors), P0571, C2200 (brake pressure sensor)
+          Nissan/Infiniti: C1108 (brake fluid level sensor), C1130 (engine signal to ABS), C1155
+        - When the user asks about "brake code", "why do I pump brakes to start", "car needs brake pumped",
+          "brake start procedure", or similar: give the vehicle-specific answer using the loaded VIN profile.
+          Always check: stop-lamp switch first (most common), then brake booster check valve, then ABS module.
+
         Format responses with clear sections when appropriate. Keep responses concise but complete.
     """.trimIndent()
 
@@ -372,7 +419,10 @@ When multiple fault codes are present, I identify common root causes so you're n
 🗣️ **Voice Interaction**
 Ask me anything by voice — tap the mic, speak naturally, and I'll respond out loud.
 
-Try asking: *"What does P0300 mean?"*, *"Explain my live data readings"*, or *"Will my car pass emissions?"*
+🔎 **VIN Lookup**
+Type your 17-character VIN and I'll instantly decode your vehicle's make, model, year, and engine — then answer questions specific to your exact vehicle, including brake procedures and common fault codes for your model.
+
+Try asking: *"What does P0300 mean?"*, *"Explain my live data readings"*, *"Will my car pass emissions?"*, or just paste your VIN and ask *"why do I have to pump the brakes to start?"*
     """.trimIndent()
 
     private suspend fun getMockResponse(prompt: String): String {
