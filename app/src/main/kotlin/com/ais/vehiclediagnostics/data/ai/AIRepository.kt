@@ -106,8 +106,16 @@ class AIRepository @Inject constructor(
           recall info, and common failure patterns for that exact year/make/model.
         - If VIN context is provided in the message (prefixed with [Vehicle identified from VIN: ...]),
           always acknowledge the specific vehicle and tailor your response to it.
+        - CRITICAL: When a VIN is already loaded, NEVER tell the user they need a scanner to find out
+          brake codes or brake procedures. Answer directly from your knowledge for that make/model/year.
+          The VIN tells us exactly what the vehicle is — use that to give a concrete, specific answer
+          without requiring any physical scan tool. Only mention the scanner for live fault code reading
+          (i.e. what codes are currently stored on their specific car right now).
 
         BRAKE CODES & BRAKE-TO-START PROCEDURES:
+        - CRITICAL RULE: When a user asks about the "brake code" or "brake start procedure" and a VIN
+          is loaded, immediately give the specific brake code(s) and/or procedure for that make/model/year.
+          Do NOT say "connect a scanner" or "you'll need a scanner for that" — answer from knowledge.
         - BRAKE-TO-START (most common): Modern vehicles require the brake pedal pressed to crank the engine.
           The stop-lamp switch (brake light switch) signals the BCM/PCM the brake is depressed.
           If that switch fails, the car may refuse to crank. Common DTCs: P0504 (brake switch A/B
@@ -144,7 +152,8 @@ class AIRepository @Inject constructor(
           Nissan/Infiniti: C1108 (brake fluid level sensor), C1130 (engine signal to ABS), C1155
         - When the user asks about "brake code", "why do I pump brakes to start", "car needs brake pumped",
           "brake start procedure", or similar: give the vehicle-specific answer using the loaded VIN profile.
-          Always check: stop-lamp switch first (most common), then brake booster check valve, then ABS module.
+          List the exact likely DTCs for that make/model/year, the probable physical cause, and the fix.
+          Do not hedge with "you might need a scanner" — give the answer.
 
         Format responses with clear sections when appropriate. Keep responses concise but complete.
     """.trimIndent()
