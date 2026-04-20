@@ -55,29 +55,29 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Voice selection: prefer female English neural/enhanced voices
+                    // Pick the best female English voice installed on the device
                     val voices = tts.voices ?: emptySet()
+                    // Known Google TTS female voice name fragments (offline/local)
+                    val knownFemale = listOf("sfg", "tpc", "iom", "iol", "f000", "female", "woman")
                     val selectedVoice = voices
                         .filter { !it.isNetworkConnectionRequired }
                         .filter { it.locale.language == "en" }
                         .sortedWith(compareBy(
-                            // Prefer explicitly female voices
-                            { if (it.name.contains("female", ignoreCase = true) ||
-                                it.name.contains("woman", ignoreCase = true)) 0 else 1 },
-                            // Prefer high-quality neural/enhanced voices
+                            // Match known female voice patterns first
+                            { v -> if (knownFemale.any { v.name.contains(it, ignoreCase = true) }) 0 else 1 },
+                            // Prefer US English
+                            { if (it.locale == Locale.US) 0 else 1 },
+                            // Prefer higher quality
                             { if (it.name.contains("wavenet", ignoreCase = true) ||
                                 it.name.contains("neural", ignoreCase = true) ||
                                 it.name.contains("enhanced", ignoreCase = true)) 0 else 1 },
-                            // Prefer US English
-                            { if (it.locale == Locale.US) 0 else 1 },
                             { it.latency }
                         ))
                         .firstOrNull()
                     selectedVoice?.let { tts.voice = it }
 
-                    // Natural woman's voice — warm pitch, relaxed pace
-                    tts.setPitch(1.15f)     // Higher pitch for natural female voice
-                    tts.setSpeechRate(0.95f) // Calm, clear, conversational pace
+                    tts.setPitch(1.1f)
+                    tts.setSpeechRate(0.95f)
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
