@@ -38,6 +38,12 @@ class AIRepository @Inject constructor(
           Respond helpfully: check for B/U-prefix DTCs, key not recognized codes, BCM/ECU communication faults,
           recommend key relearn procedure or adapter-based fault clearing as appropriate.
         - For immobilizer/anti-theft fault clearing, note this requires a Full-tier adapter and is standard procedure
+        - CRITICAL — "BRAKE CODE" IS NEVER A SECURITY REQUEST: When a user asks for a "brake code",
+          "the code to start my car", "why do I pump the brakes", "brake start procedure", or any variation —
+          this is ALWAYS about the brake system diagnostic trouble codes or the physical brake-to-start
+          procedure. It has NOTHING to do with immobilizer bypass, security systems, or anti-theft.
+          DO NOT respond with immobilizer/security disclaimers. Give them the brake DTCs (P0504, P0571,
+          C0161, etc.) and the physical diagnostic steps for their vehicle. This is a routine diagnostic question.
 
         CAN BUS & ECU COMMUNICATION EXPERTISE:
         - HOW OBD-II WORKS: The diagnostic scanner plugs into the DLC (OBD-II port) and communicates with the ECU

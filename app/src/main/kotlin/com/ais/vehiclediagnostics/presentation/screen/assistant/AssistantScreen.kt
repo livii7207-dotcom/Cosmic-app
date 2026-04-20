@@ -81,10 +81,10 @@ fun AssistantScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFF060D1A), BackgroundDark, Color(0xFF04080F)))
-            )
+            .background(Color(0xFF04080F))
     ) {
+        // Live star field + nebula
+        SpaceBackground(modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
