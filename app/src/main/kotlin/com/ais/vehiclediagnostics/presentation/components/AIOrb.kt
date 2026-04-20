@@ -2,7 +2,6 @@ package com.ais.vehiclediagnostics.presentation.components
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,10 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,23 +32,6 @@ enum class OrbState {
     LISTENING    // Mic active — red pulse, fast
 }
 
-// ── Tilt / scale constants for the orbital ring ───────────────────────────────
-private const val RING_TILT_DEG = 22f
-private const val RING_Y_SCALE  = 0.32f
-
-// Pre-compute screen-space position of an orbital point (same transform as the ring).
-// angDeg: angle around the orbit (0 = right, 90 = bottom-in-transform-space = "in front")
-// ringR:  orbit radius in the transform's x-axis
-// Returns: (dx, dy) relative to the canvas centre, already in screen-space.
-private fun orbitalScreenOffset(angDeg: Float, ringR: Float): Offset {
-    val angRad = angDeg.toDouble() * PI / 180.0
-    val rawX   = cos(angRad).toFloat() * ringR
-    val rawY   = sin(angRad).toFloat() * ringR * RING_Y_SCALE    // y-scale
-    val tiltR  = RING_TILT_DEG.toDouble() * PI / 180.0
-    val screenX = (rawX * cos(tiltR) - rawY * sin(tiltR)).toFloat()
-    val screenY = (rawX * sin(tiltR) + rawY * cos(tiltR)).toFloat()
-    return Offset(screenX, screenY)
-}
 
 // ── AIOrb ─────────────────────────────────────────────────────────────────────
 @Composable
@@ -111,14 +91,6 @@ fun AIOrb(
     val plasmaT by t.animateFloat(0f, 1f,
         infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), "plasma")
 
-    // ── Orbital ring highlight sweep ───────────────────────────────────────────
-    val ringHL by t.animateFloat(0f, 360f,
-        infiniteRepeatable(tween(3500, easing = LinearEasing), RepeatMode.Restart), "ringHL")
-
-    // ── Particle orbit ─────────────────────────────────────────────────────────
-    val partPhase by t.animateFloat(0f, 360f,
-        infiniteRepeatable(tween(7000, easing = LinearEasing), RepeatMode.Restart), "part")
-
     // ── State colour mapping ───────────────────────────────────────────────────
     val orbColor = when (state) {
         OrbState.IDLE      -> AISBlue
@@ -127,14 +99,6 @@ fun AIOrb(
         OrbState.ALERT     -> StatusCritical
         OrbState.SUCCESS   -> StatusGood
         OrbState.LISTENING -> Color(0xFFFF3355)
-    }
-    val ringColor = when (state) {
-        OrbState.IDLE      -> AISVioletLight
-        OrbState.THINKING  -> NeonBlue
-        OrbState.SPEAKING  -> AISTeal
-        OrbState.ALERT     -> Color(0xFFFF8C69)
-        OrbState.SUCCESS   -> Color(0xFF69FFAB)
-        OrbState.LISTENING -> Color(0xFFFF6680)
     }
 
     // ── Layout ─────────────────────────────────────────────────────────────────
@@ -151,10 +115,8 @@ fun AIOrb(
             val cy = this.size.height / 2f
             val c  = Offset(cx, cy)
             val baseR  = size.toPx() / 2f
-            val ringR  = baseR * 1.55f
-            val strokeW = (baseR * 0.085f).coerceAtLeast(3f)
 
-            // Ambient volumetric glow (Design Bible §2.4.3)
+            // Ambient volumetric glow
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(orbColor.copy(alpha = 0.16f), Color.Transparent),
@@ -163,7 +125,7 @@ fun AIOrb(
                 radius = baseR * 2.6f, center = c
             )
 
-            // Expanding aura ring (Design Bible §1.5.3 Shockwave / Breathing)
+            // Expanding aura ring
             drawCircle(
                 color = orbColor.copy(alpha = auraAlpha * 0.45f),
                 radius = baseR * auraScale, center = c,
@@ -176,8 +138,7 @@ fun AIOrb(
                 style = Stroke(width = 1.5f)
             )
 
-            // Chromatic aberration fringe — Design Bible §3.5.5, orb-chromatic-amount 0.025
-            // Cyan channel offset left-up, magenta channel offset right-down
+            // Chromatic aberration fringe
             val caR = baseR + 2f
             drawCircle(
                 color = Color(0xFF00FFFF).copy(alpha = 0.11f),
@@ -189,28 +150,6 @@ fun AIOrb(
                 radius = caR, center = Offset(cx + 1.8f, cy + 0.9f),
                 style = Stroke(width = 3f)
             )
-
-            // ── Back half of orbital ring (0° → 180°, behind sphere) ──────────
-            withTransform({
-                rotate(degrees = RING_TILT_DEG, pivot = c)
-                scale(scaleX = 1f, scaleY = RING_Y_SCALE, pivot = c)
-            }) {
-                val tl = Offset(cx - ringR, cy - ringR)
-                val sz = Size(ringR * 2f, ringR * 2f)
-                drawArc(color = ringColor.copy(alpha = 0.07f),   0f, 180f, false, tl, sz, style = Stroke(width = strokeW * 2.5f, cap = StrokeCap.Round))
-                drawArc(color = ringColor.copy(alpha = 0.18f),   0f, 180f, false, tl, sz, style = Stroke(width = strokeW,         cap = StrokeCap.Round))
-            }
-
-            // ── Back particles (angDeg 0–180 = back half of orbit) ────────────
-            // Drawn in screen-space so they stay perfect circles.
-            for (i in 0 until 6) {
-                val angDeg = (partPhase + i * 60f) % 360f
-                if (angDeg < 180f) {          // back half
-                    val off = orbitalScreenOffset(angDeg, ringR)
-                    val pos = Offset(cx + off.x, cy + off.y)
-                    drawCircle(color = ringColor.copy(alpha = 0.10f), radius = 1.3f, center = pos)
-                }
-            }
         }
 
         // ══════════════════════════════════════════════════════════════════════
@@ -297,54 +236,6 @@ fun AIOrb(
             }
         }
 
-        // ══════════════════════════════════════════════════════════════════════
-        // LAYER 3  —  Front ring arc · Front particles
-        // ══════════════════════════════════════════════════════════════════════
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val cx = this.size.width  / 2f
-            val cy = this.size.height / 2f
-            val c  = Offset(cx, cy)
-            val baseR  = size.toPx() / 2f
-            val ringR  = baseR * 1.55f
-            val strokeW = (baseR * 0.085f).coerceAtLeast(3f)
-
-            // ── Front half of orbital ring (180° → 360°, in front of sphere) ──
-            withTransform({
-                rotate(degrees = RING_TILT_DEG, pivot = c)
-                scale(scaleX = 1f, scaleY = RING_Y_SCALE, pivot = c)
-            }) {
-                val tl = Offset(cx - ringR, cy - ringR)
-                val sz = Size(ringR * 2f, ringR * 2f)
-                // Glow pass
-                drawArc(color = ringColor.copy(alpha = 0.22f), 180f, 180f, false, tl, sz, style = Stroke(width = strokeW * 2.8f, cap = StrokeCap.Round))
-                // Bright arc
-                drawArc(color = ringColor.copy(alpha = 0.85f), 180f, 180f, false, tl, sz, style = Stroke(width = strokeW,        cap = StrokeCap.Round))
-                // Travelling specular highlight
-                val spotStart = 185f + ringHL % 180f
-                drawArc(color = Color.White.copy(alpha = 0.72f), spotStart, 28f, false, tl, sz, style = Stroke(width = strokeW * 0.55f, cap = StrokeCap.Round))
-            }
-
-            // ── Front particles (angDeg 180–360 = front half) ────────────────
-            // Screen-space circles for consistent size regardless of transform.
-            for (i in 0 until 6) {
-                val angDeg = (partPhase + i * 60f) % 360f
-                if (angDeg >= 180f) {         // front half
-                    val off = orbitalScreenOffset(angDeg, ringR)
-                    val pos = Offset(cx + off.x, cy + off.y)
-
-                    // Depth factor: 1.0 at angDeg=270 (directly in front), 0 at 180/360
-                    val angRad = angDeg.toDouble() * PI / 180.0
-                    val depth  = (-sin(angRad)).toFloat().coerceIn(0f, 1f)
-                    val alpha  = 0.28f + 0.52f * depth
-                    val pSize  = 1.4f + 2.6f * depth
-
-                    // Soft glow halo
-                    drawCircle(color = ringColor.copy(alpha = alpha * 0.32f), radius = pSize * 2.8f, center = pos)
-                    // Particle core
-                    drawCircle(color = ringColor.copy(alpha = alpha),          radius = pSize,        center = pos)
-                }
-            }
-        }
     }
 }
 

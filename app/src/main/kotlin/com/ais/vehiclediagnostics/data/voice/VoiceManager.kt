@@ -55,17 +55,13 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Voice selection: prefer zh-CN (Chinese) accent voices, fall back to any English
+                    // Pick the best natural English female voice available offline
                     val voices = tts.voices ?: emptySet()
                     val selectedVoice = voices
-                        .filter { !it.isNetworkConnectionRequired }
+                        .filter { !it.isNetworkConnectionRequired && it.locale.language == "en" }
                         .sortedWith(compareBy(
-                            // Prefer Chinese-locale English voices for the accent
-                            { if (it.locale.language == "zh" ||
-                                it.locale.country == "CN" ||
-                                it.name.contains("zh", ignoreCase = true) ||
-                                it.name.contains("cmn", ignoreCase = true)) 0 else 1 },
-                            // Among English voices, prefer neural/enhanced quality
+                            { if (it.name.contains("female", ignoreCase = true) ||
+                                it.name.contains("woman", ignoreCase = true)) 0 else 1 },
                             { if (it.name.contains("wavenet", ignoreCase = true) ||
                                 it.name.contains("neural", ignoreCase = true) ||
                                 it.name.contains("enhanced", ignoreCase = true)) 0 else 1 },
@@ -74,9 +70,8 @@ class VoiceManager @Inject constructor(
                         .firstOrNull()
                     selectedVoice?.let { tts.voice = it }
 
-                    // Natural, conversational voice — faster and less robotic
-                    tts.setPitch(0.85f)      // Deeper, more authoritative tone
-                    tts.setSpeechRate(1.25f) // Confident, energetic pace
+                    tts.setPitch(1.05f)     // Slightly feminine, fully natural
+                    tts.setSpeechRate(1.0f) // Normal conversational pace
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
