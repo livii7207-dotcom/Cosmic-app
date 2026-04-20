@@ -9,15 +9,12 @@
     <!-- Head backing blob (slightly larger than head) -->
     <path android:fillColor="#FFFFFF"
         android:pathData="M54,66 m-32,0 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/>
-    <!-- Left ear backing -->
+    <!-- Left ear backing (cat triangle) -->
     <path android:fillColor="#FFFFFF"
-        android:pathData="M42,32 m-13,0 a13,13 0 1,1 26,0 a13,13 0 1,1 -26,0 Z"/>
-    <!-- Right ear backing -->
+        android:pathData="M27,48 L42,14 L57,48 Z"/>
+    <!-- Right ear backing (cat triangle) -->
     <path android:fillColor="#FFFFFF"
-        android:pathData="M66,32 m-13,0 a13,13 0 1,1 26,0 a13,13 0 1,1 -26,0 Z"/>
-    <!-- Bridge between ears and head (fills the gap) -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M29,48 Q29,18 54,18 Q79,18 79,48 Z"/>
+        android:pathData="M51,48 L66,14 L81,48 Z"/>
 
     <!-- ===== CHARACTER ART on top of sticker ===== -->
 
@@ -32,19 +29,19 @@
     <path android:fillColor="#1A1A1A"
         android:pathData="M13,52 Q13,47 54,47 Q95,47 95,52 L95,57 Q95,62 54,62 Q13,62 13,57 Z"/>
 
-    <!-- EARS drawn ON TOP of beanie -->
-    <!-- Left ear -->
+    <!-- EARS drawn ON TOP of beanie — pointed cat ears -->
+    <!-- Left ear (cat triangle) -->
     <path android:fillColor="#FFFFFF"
-        android:pathData="M42,32 m-10,0 a10,10 0 1,1 20,0 a10,10 0 1,1 -20,0 Z"/>
-    <!-- Right ear -->
+        android:pathData="M30,48 L42,18 L54,48 Z"/>
+    <!-- Right ear (cat triangle) -->
     <path android:fillColor="#FFFFFF"
-        android:pathData="M66,32 m-10,0 a10,10 0 1,1 20,0 a10,10 0 1,1 -20,0 Z"/>
+        android:pathData="M54,48 L66,18 L78,48 Z"/>
     <!-- Inner ear pink left -->
     <path android:fillColor="#FF99BB"
-        android:pathData="M42,32 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z"/>
+        android:pathData="M33,46 L42,24 L51,46 Z"/>
     <!-- Inner ear pink right -->
     <path android:fillColor="#FF99BB"
-        android:pathData="M66,32 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z"/>
+        android:pathData="M57,46 L66,24 L75,46 Z"/>
 
     <!-- BOW on right ear -->
     <path android:fillColor="#DD0033"

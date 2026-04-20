@@ -176,20 +176,33 @@ private fun DrawScope.drawHelloKittyRobber(cx: Float, cy: Float, u: Float, step:
         cornerRadius = CornerRadius(0.11f * u)
     )
 
-    // ── EARS — drawn ON TOP of beanie so they show through the hat ───
-    // Key fix: ears at ±0.68*u (on TOP of head, not sides) and
-    // centered ABOVE the head edge so they clearly sit on top, not on sides
-    val earR  = 0.40f * u
-    val earLx = cx - 0.68f * u
-    val earRx = cx + 0.68f * u
-    val earY  = headCy - headRy - earR * 0.50f   // center above head top
-    drawCircle(white, earR, Offset(earLx, earY))
-    drawCircle(white, earR, Offset(earRx, earY))
-    drawCircle(pink,  earR * 0.50f, Offset(earLx, earY))
-    drawCircle(pink,  earR * 0.50f, Offset(earRx, earY))
+    // ── EARS — pointed cat-ear triangles ────────────────────────────
+    val earLx    = cx - 0.62f * u
+    val earRx    = cx + 0.62f * u
+    val earHalfW = 0.38f * u
+    val earBaseY = headCy - headRy + 0.18f * u
+    val earTipY  = headCy - headRy - 0.72f * u
 
-    // ── BOW (on right ear, sits on top) ─────────────────────────────
-    drawBow(earRx + 0.08f * u, earY - 0.10f * u, 0.40f * u, red)
+    val leftEar = Path().apply {
+        moveTo(earLx - earHalfW, earBaseY); lineTo(earLx, earTipY); lineTo(earLx + earHalfW, earBaseY); close()
+    }
+    drawPath(leftEar, white)
+    val leftInnerEar = Path().apply {
+        moveTo(earLx - earHalfW * 0.55f, earBaseY - 0.06f * u); lineTo(earLx, earTipY + 0.18f * u); lineTo(earLx + earHalfW * 0.55f, earBaseY - 0.06f * u); close()
+    }
+    drawPath(leftInnerEar, pink)
+
+    val rightEar = Path().apply {
+        moveTo(earRx - earHalfW, earBaseY); lineTo(earRx, earTipY); lineTo(earRx + earHalfW, earBaseY); close()
+    }
+    drawPath(rightEar, white)
+    val rightInnerEar = Path().apply {
+        moveTo(earRx - earHalfW * 0.55f, earBaseY - 0.06f * u); lineTo(earRx, earTipY + 0.18f * u); lineTo(earRx + earHalfW * 0.55f, earBaseY - 0.06f * u); close()
+    }
+    drawPath(rightInnerEar, pink)
+
+    // ── BOW (near tip of right ear) ──────────────────────────────────
+    drawBow(earRx + 0.10f * u, earTipY + 0.20f * u, 0.36f * u, red)
 
     // ── BURGLAR MASK ────────────────────────────────────────────────
     val maskH = 0.52f * u

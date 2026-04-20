@@ -119,22 +119,22 @@ fun AIOrb(
     val partPhase by t.animateFloat(0f, 360f,
         infiniteRepeatable(tween(7000, easing = LinearEasing), RepeatMode.Restart), "part")
 
-    // ── State colour mapping ───────────────────────────────────────────────────
+    // ── State colour mapping — cool silver/white palette ──────────────────────
     val orbColor = when (state) {
-        OrbState.IDLE      -> AISBlue
-        OrbState.THINKING  -> AISBlueLight
-        OrbState.SPEAKING  -> AISTeal
-        OrbState.ALERT     -> StatusCritical
-        OrbState.SUCCESS   -> StatusGood
-        OrbState.LISTENING -> Color(0xFFFF3355)
+        OrbState.IDLE      -> Color(0xFFBBCCEE)
+        OrbState.THINKING  -> Color(0xFFD8EEFF)
+        OrbState.SPEAKING  -> Color(0xFF99C4E0)
+        OrbState.ALERT     -> Color(0xFFDD6666)
+        OrbState.SUCCESS   -> Color(0xFF66DDAA)
+        OrbState.LISTENING -> Color(0xFFDD4466)
     }
     val ringColor = when (state) {
-        OrbState.IDLE      -> AISVioletLight
-        OrbState.THINKING  -> NeonBlue
-        OrbState.SPEAKING  -> AISTeal
-        OrbState.ALERT     -> Color(0xFFFF8C69)
-        OrbState.SUCCESS   -> Color(0xFF69FFAB)
-        OrbState.LISTENING -> Color(0xFFFF6680)
+        OrbState.IDLE      -> Color(0xFF7799BB)
+        OrbState.THINKING  -> Color(0xFF99BBDD)
+        OrbState.SPEAKING  -> Color(0xFF88AABB)
+        OrbState.ALERT     -> Color(0xFFBB7777)
+        OrbState.SUCCESS   -> Color(0xFF77BBAA)
+        OrbState.LISTENING -> Color(0xFFBB5577)
     }
 
     // ── Layout ─────────────────────────────────────────────────────────────────
@@ -176,16 +176,15 @@ fun AIOrb(
                 style = Stroke(width = 1.5f)
             )
 
-            // Chromatic aberration fringe — Design Bible §3.5.5, orb-chromatic-amount 0.025
-            // Cyan channel offset left-up, magenta channel offset right-down
+            // Subtle chromatic fringe
             val caR = baseR + 2f
             drawCircle(
-                color = Color(0xFF00FFFF).copy(alpha = 0.11f),
+                color = Color(0xFF00FFFF).copy(alpha = 0.04f),
                 radius = caR, center = Offset(cx - 1.8f, cy - 0.9f),
                 style = Stroke(width = 3f)
             )
             drawCircle(
-                color = Color(0xFFFF00FF).copy(alpha = 0.07f),
+                color = Color(0xFFFF00FF).copy(alpha = 0.03f),
                 radius = caR, center = Offset(cx + 1.8f, cy + 0.9f),
                 style = Stroke(width = 3f)
             )
@@ -364,12 +363,12 @@ fun FloatingAIOrb(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = when (state) {
-                    OrbState.IDLE      -> AISBlue
-                    OrbState.THINKING  -> AISBlueLight
-                    OrbState.SPEAKING  -> AISTeal
-                    OrbState.ALERT     -> StatusCritical
-                    OrbState.SUCCESS   -> StatusGood
-                    OrbState.LISTENING -> Color(0xFFFF3355)
+                    OrbState.IDLE      -> Color(0xFFBBCCEE)
+                    OrbState.THINKING  -> Color(0xFFD8EEFF)
+                    OrbState.SPEAKING  -> Color(0xFF99C4E0)
+                    OrbState.ALERT     -> Color(0xFFDD6666)
+                    OrbState.SUCCESS   -> Color(0xFF66DDAA)
+                    OrbState.LISTENING -> Color(0xFFDD4466)
                 },
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 10.sp
