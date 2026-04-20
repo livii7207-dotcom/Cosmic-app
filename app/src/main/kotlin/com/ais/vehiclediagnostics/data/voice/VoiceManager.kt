@@ -55,28 +55,29 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Voice selection: prefer zh-CN (Chinese) accent voices, fall back to any English
+                    // Voice selection: prefer female English neural/enhanced voices
                     val voices = tts.voices ?: emptySet()
                     val selectedVoice = voices
                         .filter { !it.isNetworkConnectionRequired }
+                        .filter { it.locale.language == "en" }
                         .sortedWith(compareBy(
-                            // Prefer Chinese-locale English voices for the accent
-                            { if (it.locale.language == "zh" ||
-                                it.locale.country == "CN" ||
-                                it.name.contains("zh", ignoreCase = true) ||
-                                it.name.contains("cmn", ignoreCase = true)) 0 else 1 },
-                            // Among English voices, prefer neural/enhanced quality
+                            // Prefer explicitly female voices
+                            { if (it.name.contains("female", ignoreCase = true) ||
+                                it.name.contains("woman", ignoreCase = true)) 0 else 1 },
+                            // Prefer high-quality neural/enhanced voices
                             { if (it.name.contains("wavenet", ignoreCase = true) ||
                                 it.name.contains("neural", ignoreCase = true) ||
                                 it.name.contains("enhanced", ignoreCase = true)) 0 else 1 },
+                            // Prefer US English
+                            { if (it.locale == Locale.US) 0 else 1 },
                             { it.latency }
                         ))
                         .firstOrNull()
                     selectedVoice?.let { tts.voice = it }
 
-                    // Natural, conversational voice — faster and less robotic
-                    tts.setPitch(0.85f)      // Deeper, more authoritative tone
-                    tts.setSpeechRate(1.25f) // Confident, energetic pace
+                    // Natural woman's voice — warm pitch, relaxed pace
+                    tts.setPitch(1.15f)     // Higher pitch for natural female voice
+                    tts.setSpeechRate(0.95f) // Calm, clear, conversational pace
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
