@@ -1,10 +1,13 @@
 package com.ais.vehiclediagnostics.presentation.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,18 +19,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.*
-import kotlin.math.*
-import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /**
- * FloatingSuggestions: Renders large, stationary suggestion cards positioned around the Orb
- * Cards are positioned at fixed cardinal directions (top, bottom, left, right) and change
- * suggestions periodically while maintaining their positions.
+ * FloatingSuggestions: Renders suggestion cards in a grid layout above the Orb
+ * Cards are organized in a 2x2 grid and change suggestions periodically.
  */
 @Composable
 fun FloatingSuggestions(
@@ -50,53 +49,38 @@ fun FloatingSuggestions(
         )
     }
 
-    // Currently displayed suggestions (4 cards at cardinal positions)
+    // Currently displayed suggestions (4 cards in 2x2 grid)
     var displayedSuggestions by remember { mutableStateOf(suggestions.take(4)) }
     
-    // Infinite transition for subtle floating animation
-    val t = rememberInfiniteTransition(label = "floating")
-
-    // Gentle floating animation (vertical bob only, no movement)
-    val floatY by t.animateFloat(
-        initialValue = 0f,
-        targetValue = 20f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "float_y"
-    )
-
-    // Suggestion cycling: change suggestions every 5 seconds
+    // Suggestion cycling: change suggestions every 6 seconds
     LaunchedEffect(Unit) {
         while (true) {
-            delay(5000)
+            delay(6000)
             // Randomly select a new subset of suggestions
             val newSuggestions = suggestionPool.shuffled().take(4)
             displayedSuggestions = newSuggestions
         }
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        // Define cardinal positions around the Orb
-        val positions = listOf(
-            Triple(0, -220, "TOP"),      // Top
-            Triple(0, 220, "BOTTOM"),    // Bottom
-            Triple(-220, 0, "LEFT"),     // Left
-            Triple(220, 0, "RIGHT")      // Right
-        )
-
-        displayedSuggestions.forEachIndexed { index, label ->
-            if (index < positions.size) {
-                val (baseX, baseY, _) = positions[index]
-                
-                // Apply gentle vertical bobbing
-                val offsetY = baseY + floatY * (if (index % 2 == 0) 1f else -1f)
-
-                StaticFloatingCard(
-                    label = label,
-                    onClick = { onSelect(label) },
-                    modifier = Modifier.offset { IntOffset(baseX, offsetY.toInt()) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Grid of suggestion cards
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 200.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(displayedSuggestions.size) { index ->
+                SuggestionGridCard(
+                    label = displayedSuggestions[index],
+                    onClick = { onSelect(displayedSuggestions[index]) }
                 )
             }
         }
@@ -104,53 +88,62 @@ fun FloatingSuggestions(
 }
 
 /**
- * StaticFloatingCard: Large, stationary suggestion card with gentle vertical bobbing
+ * SuggestionGridCard: Individual suggestion card for grid layout
  */
 @Composable
-fun StaticFloatingCard(
+fun SuggestionGridCard(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val t = rememberInfiniteTransition(label = "card_glow")
+    
+    val glowAlpha by t.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_pulse"
+    )
+
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.12f),
-                        Color.White.copy(alpha = 0.04f)
+                        Color.White.copy(alpha = 0.10f),
+                        Color.White.copy(alpha = 0.02f)
                     ),
-                    radius = 120f
+                    radius = 100f
                 )
             )
             .border(
                 2.dp,
                 Brush.linearGradient(
                     listOf(
-                        AISBlue.copy(alpha = 0.6f),
-                        AISBlue.copy(alpha = 0.2f)
+                        AISBlue.copy(alpha = glowAlpha),
+                        AISBlue.copy(alpha = glowAlpha * 0.4f)
                     )
                 ),
-                RoundedCornerShape(20.dp)
+                RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(vertical = 14.dp, horizontal = 12.dp)
+            .heightIn(min = 60.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.titleMedium,
-                color = AISBlue.copy(alpha = 0.95f),
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-                fontSize = 16.sp
-            )
-        }
+        Text(
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = AISBlue.copy(alpha = 0.95f),
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.5.sp,
+            fontSize = 13.sp,
+            maxLines = 2
+        )
     }
 }
 

@@ -67,12 +67,30 @@ fun AssistantScreen(
         TopBanner()
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 3: Central Orb + Floating Suggestions (The Core Experience)
+        // LAYER 3: Suggestion Cards Grid (Above Orb)
+        // ──────────────────────────────────────────────────────────────────────
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = 80.dp)
+        ) {
+            FloatingSuggestions(
+                suggestions = state.floatingSuggestions,
+                onSelect = { suggestion ->
+                    viewModel.selectFloatingSuggestion(suggestion)
+                },
+                orbSize = 160
+            )
+        }
+
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 3.5: Central Orb (The Core Experience)
         // ──────────────────────────────────────────────────────────────────────
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 80.dp, bottom = 120.dp),
+                .padding(top = 280.dp, bottom = 120.dp),
             contentAlignment = Alignment.Center
         ) {
             // Central Orb (The Power Source)
@@ -80,15 +98,6 @@ fun AssistantScreen(
                 state = orbState,
                 size = 160.dp,
                 onClick = onMicClick
-            )
-
-            // Floating Suggestions (Satellites Around Orb)
-            FloatingSuggestions(
-                suggestions = state.floatingSuggestions,
-                onSelect = { suggestion ->
-                    viewModel.selectFloatingSuggestion(suggestion)
-                },
-                orbSize = 160
             )
         }
 

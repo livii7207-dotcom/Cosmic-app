@@ -104,8 +104,8 @@ fun InputBar(
             ) {
                 if (text.isEmpty()) {
                     Text(
-                        "Ask ORION...",
-                        color = TextDim,
+                        if (isLoading) "ORION is thinking..." else "Ask ORION...",
+                        color = if (isLoading) AISBlue.copy(alpha = 0.6f) else TextDim,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
