@@ -2,7 +2,11 @@ package com.ais.vehiclediagnostics.presentation.screen.assistant
 
 import android.Manifest
 import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -123,6 +127,30 @@ fun AssistantScreen(
                             suggestedQuestions = if (isLatestAi && !state.isTyping) state.suggestedQuestions else emptyList(),
                             onSuggestSelect = { viewModel.sendMessage(it) }
                         )
+                    }
+                }
+
+                // Orbital idle state: orb in center, command words orbiting it
+                if (state.messages.size <= 1 && !state.isTyping) {
+                    val orbitalCommands = remember(state.suggestedQuestions) {
+                        state.suggestedQuestions.take(4).map { q ->
+                            q to when {
+                                q.contains("check engine", ignoreCase = true) -> "CHECK ENGINE"
+                                q.contains("fault",        ignoreCase = true) -> "FAULT CODES"
+                                q.contains("safe",         ignoreCase = true) -> "SAFE TO DRIVE"
+                                q.contains("drive cycle",  ignoreCase = true) -> "DRIVE CYCLE"
+                                q.contains("coolant",      ignoreCase = true) -> "COOLANT"
+                                else -> q.take(14).uppercase()
+                            }
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        FloatingOrbitalSuggestions(
+                            commands = orbitalCommands,
+                            orbitRadius = 148f,
+                            onSelect = { viewModel.sendMessage(it) }
+                        )
+                        AIOrb(state = orbState, size = 110.dp, onClick = onMicClick)
                     }
                 }
 
@@ -736,6 +764,71 @@ private fun InputBar(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+// ── Orbital idle suggestions ─────────────────────────────────────────────────────
+
+@Composable
+private fun FloatingOrbitalSuggestions(
+    commands: List<Pair<String, String>>,
+    orbitRadius: Float = 148f,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val t = rememberInfiniteTransition(label = "orbit")
+    val orbitAngle by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(26000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbAngle"
+    )
+    val radiusWave by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(7000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radWave"
+    )
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        commands.forEachIndexed { i, (fullPrompt, label) ->
+            val basePhase = 360.0 / commands.size * i
+            val angle = (orbitAngle + basePhase) % 360.0
+            val rad = Math.toRadians(angle)
+            val wobble = 1.0 + 0.07 * sin(radiusWave.toDouble() * 2.0 * PI + i * 1.2)
+            val r = orbitRadius * wobble
+            val xOff = (cos(rad) * r).toFloat().dp
+            val yOff = (sin(rad) * r).toFloat().dp
+            val depth = ((sin(rad).toFloat() + 1f) / 2f)
+            val alpha = (0.45f + 0.50f * depth).coerceIn(0f, 1f)
+            val scale = 0.82f + 0.22f * depth
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(x = xOff, y = yOff)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onSelect(fullPrompt) }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = (10f + 3f * scale).sp,
+                        letterSpacing = 1.5.sp
+                    ),
+                    color = AISBlue.copy(alpha = alpha),
+                    fontWeight = if (depth > 0.7f) FontWeight.Bold else FontWeight.Medium
+                )
             }
         }
     }

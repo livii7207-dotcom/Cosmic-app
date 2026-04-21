@@ -55,27 +55,40 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Score every English voice and pick the best female/quality one.
-                    // Do NOT filter by isNetworkConnectionRequired — that blocks downloaded premium voices.
                     val allVoices = tts.voices?.toList() ?: emptyList()
-                    val femaleHints = listOf("sfg", "tpc", "iom", "iol", "f000", "female", "woman")
-                    val qualityHints = listOf("wavenet", "neural", "enhanced", "premium")
+                    val englishVoices = allVoices.filter { it.locale.language == "en" }
 
-                    val selectedVoice = allVoices
-                        .filter { it.locale.language == "en" }
-                        .maxByOrNull { v ->
+                    // Try known Google female voice name prefixes in priority order.
+                    // en-us-x-sfg is Google's standard high-quality female US voice.
+                    val femalePatterns = listOf(
+                        "en-us-x-sfg", "en-us-x-tpc", "en-us-x-iom", "en-us-x-iol",
+                        "wavenet-f", "wavenet-g", "neural2-f", "neural2-g",
+                        "f000", "female", "woman", "sfg", "tpc"
+                    )
+                    val qualityPatterns = listOf("wavenet", "neural", "enhanced", "premium")
+
+                    var selectedVoice: android.speech.tts.Voice? = null
+                    for (pattern in femalePatterns) {
+                        selectedVoice = englishVoices.firstOrNull {
+                            it.name.contains(pattern, ignoreCase = true)
+                        }
+                        if (selectedVoice != null) break
+                    }
+                    if (selectedVoice == null) {
+                        selectedVoice = englishVoices.maxByOrNull { v ->
                             var score = 0
-                            if (femaleHints.any { v.name.contains(it, ignoreCase = true) }) score += 2000
-                            if (qualityHints.any { v.name.contains(it, ignoreCase = true) }) score += 1000
+                            if (qualityPatterns.any { v.name.contains(it, ignoreCase = true) }) score += 1000
                             if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 500
                             if (!v.isNetworkConnectionRequired) score += 300
                             if (v.locale == Locale.US) score += 200
                             score - v.latency
                         }
+                    }
 
                     selectedVoice?.let { tts.voice = it }
-                    tts.setPitch(1.1f)
-                    tts.setSpeechRate(0.95f)
+                    // 1.2f pitch produces a naturally feminine tone on any TTS engine
+                    tts.setPitch(1.2f)
+                    tts.setSpeechRate(0.88f)
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
