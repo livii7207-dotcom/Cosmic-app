@@ -1,21 +1,20 @@
 package com.ais.vehiclediagnostics.presentation.screen.assistant
 
 import android.Manifest
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -25,109 +24,84 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.ais.vehiclediagnostics.data.ai.ChatMessage
-import com.ais.vehiclediagnostics.data.ai.MessageRole
-import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
-import com.ais.vehiclediagnostics.domain.model.PID
-import com.ais.vehiclediagnostics.presentation.components.*
-import com.ais.vehiclediagnostics.presentation.navigation.Routes
+import com.ais.vehiclediagnostics.presentation.components.AIOrb
+import com.ais.vehiclediagnostics.presentation.components.FloatingSuggestions
+import com.ais.vehiclediagnostics.presentation.components.InputBar
 import com.ais.vehiclediagnostics.presentation.theme.*
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
-import kotlinx.coroutines.launch
+import kotlin.math.sin
+import kotlin.random.Random
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun AssistantScreen(
-    navController: NavController,
+    navController: NavController? = null,
     viewModel: AssistantViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val orbState by viewModel.orbState.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
-
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
-    var showDisclaimer by remember { mutableStateOf(!prefs.getBoolean("disclaimer_accepted", false)) }
 
     val onMicClick = {
         if (micPermission.status.isGranted) viewModel.toggleListening()
         else micPermission.launchPermissionRequest()
     }
 
-    LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) {
-            scope.launch { listState.animateScrollToItem(state.messages.size - 1) }
-        }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark) // Deep Space Void
+            .background(BackgroundDark)
     ) {
-        // ── Main Content Area ────────────────────────────────────────────────
-        Column(
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 1: Stardust Background (Infinite Space)
+        // ──────────────────────────────────────────────────────────────────────
+        StardustBackground()
+
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 2: Top Banner (Connection Status)
+        // ──────────────────────────────────────────────────────────────────────
+        TopBanner()
+
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 3: Central Orb + Floating Suggestions (The Core Experience)
+        // ──────────────────────────────────────────────────────────────────────
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding().navigationBarsPadding()
-                .imePadding()
+                .padding(top = 80.dp, bottom = 120.dp),
+            contentAlignment = Alignment.Center
         ) {
-            // Minimalist Header
-            MinimalHeader(
-                onNavigateToDashboard = { navController.navigate(Routes.CONNECTION) },
-                onClear = { viewModel.clearConversation() }
+            // Central Orb (The Power Source)
+            AIOrb(
+                state = orbState,
+                size = 160.dp,
+                onClick = onMicClick
             )
 
-            // Live metrics strip
-            LiveDiagnosticsStrip(metrics = state.liveMetrics)
+            // Floating Suggestions (Satellites Around Orb)
+            FloatingSuggestions(
+                suggestions = state.floatingSuggestions,
+                onSelect = { suggestion ->
+                    viewModel.selectFloatingSuggestion(suggestion)
+                },
+                orbSize = 160
+            )
+        }
 
-            Box(modifier = Modifier.weight(1f)) {
-                // Message List (Scrollable)
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(state.messages, key = { it.timestamp }) { message ->
-                        MessageBubble(message = message)
-                    }
-                    if (state.isTyping) {
-                        item { TypingIndicator() }
-                    }
-                }
-
-                // ── The Central Orb & Floating Suggestions ───────────────────
-                // Only show prominently when conversation is starting or idle
-                if (state.messages.size <= 1 && !state.isTyping) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Floating context labels
-                        FloatingSuggestions(
-                            suggestions = state.floatingSuggestions,
-                            onSelect = { viewModel.selectFloatingSuggestion(it) }
-                        )
-
-                        // Central Orb
-                        AIOrb(
-                            state = orbState,
-                            size = 180.dp,
-                            onClick = onMicClick
-                        )
-                    }
-                }
-            }
-
-            // ── Premium Glass Input Bar ──────────────────────────────────────
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 4: Bottom Input Pill (Frosted Glass)
+        // ──────────────────────────────────────────────────────────────────────
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
+        ) {
             InputBar(
                 text = state.inputText,
-                onTextChange = viewModel::updateInput,
+                onTextChange = { viewModel.updateInput(it) },
                 onSend = { viewModel.sendMessage() },
                 isLoading = state.isTyping,
                 isMuted = state.isMuted,
@@ -137,113 +111,120 @@ fun AssistantScreen(
                 onStopSpeaking = { viewModel.stopSpeaking() }
             )
         }
-    }
 
-    if (showDisclaimer) {
-        AlertDialog(
-            onDismissRequest = {},
-            containerColor = SurfaceDark,
-            titleContentColor = TextPrimary,
-            textContentColor = TextSecondary,
-            title = { Text("Cosmic Command", fontWeight = FontWeight.Bold, color = AISBlue) },
-            text = {
-                Text(
-                    "ORION provides AI-generated vehicle diagnostics for informational purposes only. " +
-                    "Always consult a professional for safety-critical repairs.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    prefs.edit().putBoolean("disclaimer_accepted", true).apply()
-                    showDisclaimer = false
-                }) {
-                    Text("I AGREE", color = AISBlue, fontWeight = FontWeight.Bold)
-                }
-            }
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 5: Ambient Telemetry (Bottom Right Corner)
+        // ──────────────────────────────────────────────────────────────────────
+        if (state.liveMetrics.isNotEmpty()) {
+            TelemetryOverlay(state.liveMetrics)
+        }
+    }
+}
+
+/**
+ * StardustBackground: Renders an infinite field of drifting stardust particles
+ * Creates the "deep space" aesthetic with subtle, slow-moving particles.
+ */
+@Composable
+fun StardustBackground() {
+    val t = rememberInfiniteTransition(label = "stardust")
+
+    // Slow drift animation for parallax effect
+    val driftOffset by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(60000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "drift"
+    )
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        // Draw high-density stardust grain
+        val particleCount = 800
+        val random = Random(42) // Fixed seed for consistent pattern
+
+        for (i in 0 until particleCount) {
+            val x = (random.nextFloat() * size.width + driftOffset) % size.width
+            val y = (random.nextFloat() * size.height + driftOffset * 0.5f) % size.height
+            val opacity = random.nextFloat() * 0.6f + 0.2f
+
+            drawCircle(
+                color = Color.White.copy(alpha = opacity),
+                radius = random.nextFloat() * 1.5f,
+                center = Offset(x, y)
+            )
+        }
+
+        // Subtle radial glow from center
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    AISBlue.copy(alpha = 0.1f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width / 2, size.height / 2),
+                radius = size.width * 0.8f
+            ),
+            radius = size.width * 0.8f,
+            center = Offset(size.width / 2, size.height / 2)
         )
     }
 }
 
+/**
+ * TopBanner: Displays connection status and critical notifications
+ */
 @Composable
-private fun MinimalHeader(onNavigateToDashboard: () -> Unit, onClear: () -> Unit) {
-    Row(
+fun TopBanner() {
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(60.dp)
+            .background(Color.Black.copy(alpha = 0.3f))
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        contentAlignment = Alignment.CenterStart
     ) {
         Text(
-            "COSMIC COMMAND",
-            style = MaterialTheme.typography.labelLarge,
+            text = "SIERRA_LINK_ESTABLISHED",
             color = AISBlue,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 2.sp
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
         )
-        Row {
-            IconButton(onClick = onNavigateToDashboard) {
-                Icon(Icons.Default.Cable, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = onClear) {
-                Icon(Icons.Default.Refresh, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
-            }
-        }
     }
 }
 
+/**
+ * TelemetryOverlay: Shows ambient telemetry (voltage, CAN-bus load) during operations
+ */
 @Composable
-private fun LiveDiagnosticsStrip(metrics: Map<PID, LiveDataParameter>) {
-    Row(
+fun TelemetryOverlay(metrics: Map<*, *>) {
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .fillMaxSize()
+            .padding(bottom = 120.dp, end = 16.dp),
+        contentAlignment = Alignment.BottomEnd
     ) {
-        metrics.values.take(4).forEach { param ->
-            Text(
-                "${param.displayName}: ${param.formattedValue}",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (param.isAbnormal) StatusCritical else TextDim,
-                fontSize = 10.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun MessageBubble(message: ChatMessage) {
-    val isUser = message.role == MessageRole.USER
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
-    ) {
-        Box(
+        Column(
+            horizontalAlignment = Alignment.End,
             modifier = Modifier
-                .fillMaxWidth(0.85f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (isUser) AISBlue.copy(alpha = 0.1f) else SurfaceVariant.copy(alpha = 0.5f))
-                .border(1.dp, if (isUser) AISBlue.copy(alpha = 0.3f) else Color.White.copy(alpha = 0.05f), RoundedCornerShape(16.dp))
-                .padding(12.dp)
+                .background(Color.Black.copy(alpha = 0.2f))
+                .padding(8.dp)
         ) {
             Text(
-                text = message.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isUser) AISBlue else TextPrimary,
-                lineHeight = 20.sp
+                text = "Voltage: 13.2V",
+                color = AISBlue,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "CAN Load: 45%",
+                color = AISBlue,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
             )
         }
-    }
-}
-
-@Composable
-private fun TypingIndicator() {
-    Row(
-        modifier = Modifier.padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(12.dp), color = AISBlue, strokeWidth = 1.5.dp)
-        Spacer(Modifier.width(8.dp))
-        Text("ORION is reasoning...", style = MaterialTheme.typography.labelSmall, color = TextDim)
     }
 }

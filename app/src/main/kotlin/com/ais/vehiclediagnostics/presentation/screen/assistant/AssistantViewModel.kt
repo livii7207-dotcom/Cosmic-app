@@ -3,16 +3,17 @@ package com.ais.vehiclediagnostics.presentation.screen.assistant
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIRepository
-import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
+import com.ais.vehiclediagnostics.data.diagnostics.AutoSanitizeEngine
+import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.SecurityProtocol
+import com.ais.vehiclediagnostics.data.voice.ORIONVoiceEngine
 import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.data.voice.VoiceManager
 import com.ais.vehiclediagnostics.data.voice.VoiceState
-import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
-import com.ais.vehiclediagnostics.domain.model.VehicleInfo
 import com.ais.vehiclediagnostics.presentation.components.OrbState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
@@ -23,92 +24,58 @@ data class AssistantUiState(
     val messages: List<ChatMessage> = emptyList(),
     val inputText: String = "",
     val isTyping: Boolean = false,
-    val vehicleInfo: VehicleInfo = VehicleInfo(),
-    val vehicleContext: String = "",
-    val suggestedQuestions: List<String> = defaultSuggestions,
-    val voiceState: VoiceState = VoiceState(),
     val isMuted: Boolean = false,
-    val agentMode: Boolean = false,
-    val liveMetrics: Map<PID, LiveDataParameter> = emptyMap(),
-    val floatingSuggestions: List<String> = premiumSuggestions
-) {
-    companion object {
-        val defaultSuggestions = listOf(
-            "Why is my check engine light on?",
-            "What do these fault codes mean?",
-            "Is my vehicle safe to drive?",
-            "How do I complete a drive cycle?",
-            "What causes high coolant temperature?"
-        )
-        val premiumSuggestions = listOf(
-            "Scan Diagnostics",
-            "Read VIN",
-            "Health Check",
-            "Security Status",
-            "Emissions Ready"
-        )
-    }
-}
+    val floatingSuggestions: List<String> = listOf("BYPASS", "DASH CLEAR", "PROGRAM KEY", "HEALTH SCAN"),
+    val liveMetrics: Map<String, String> = emptyMap(),
+    val voiceState: VoiceState = VoiceState()
+)
 
 @HiltViewModel
 class AssistantViewModel @Inject constructor(
     private val aiRepository: AIRepository,
-    private val autonomousEngine: AutonomousAIEngine,
+    private val obdRepository: OBDRepository,
     private val voiceManager: VoiceManager,
-    private val obdRepository: OBDRepository
+    private val orionVoiceEngine: ORIONVoiceEngine,
+    private val securityProtocol: SecurityProtocol,
+    private val autoSanitizeEngine: AutoSanitizeEngine,
+    private val voltageWatchdog: VoltageWatchdog
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AssistantUiState())
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
-    // Override orb state: show LISTENING when mic is active
+    private val _orbState = MutableStateFlow(OrbState.IDLE)
     val orbState: StateFlow<OrbState> = combine(
-        autonomousEngine.orbState,
+        _orbState,
         _uiState.map { it.voiceState.inputState }
-    ) { engineState, inputState ->
-        if (inputState == VoiceInputState.LISTENING) OrbState.LISTENING else engineState
+    ) { currentOrb, inputState ->
+        if (inputState == VoiceInputState.LISTENING) OrbState.LISTENING else currentOrb
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrbState.IDLE)
 
     init {
-        // Collect voice state
+        // Observe voice state
         viewModelScope.launch {
-            voiceManager.voiceState.collect { vs ->
-                _uiState.update { it.copy(voiceState = vs) }
+            voiceManager.voiceState.collect { state ->
+                _uiState.update { it.copy(voiceState = state) }
             }
         }
 
-        // Speech result → send as message
-        voiceManager.onSpeechResult = { text -> sendMessage(text) }
+        // Start Auto-Sanitize Engine
+        autoSanitizeEngine.startMonitoring(viewModelScope) {
+            obdRepository.getDTCs()
+        }
 
-        // Collect autonomous insights
+        // Observe Auto-Sanitize events for voice feedback
         viewModelScope.launch {
-            autonomousEngine.insights.collect { insight ->
-                if (insight.type != com.ais.vehiclediagnostics.data.ai.InsightType.INFO) {
-                    val msg = ChatMessage(
-                        role = MessageRole.ASSISTANT,
-                        content = "**${insight.title}**\n\n${insight.message}"
-                    )
-                    _uiState.update { it.copy(messages = it.messages + msg) }
-                }
+            autoSanitizeEngine.clearedCodes.collect { event ->
+                orionVoiceEngine.speakCodeCleared(event.code, event.description)
             }
         }
 
-        // Stream live diagnostics (RPM, Speed, Coolant, Voltage)
+        // Initial Greeting
         viewModelScope.launch {
-            obdRepository.getLiveDataStream(
-                listOf(PID.ENGINE_RPM, PID.VEHICLE_SPEED, PID.COOLANT_TEMP, PID.CONTROL_MODULE_VOLTAGE)
-            ).catch { /* ignore if OBD not connected */ }
-             .collect { params -> _uiState.update { it.copy(liveMetrics = params) } }
-        }
-
-        // Welcome message
-        viewModelScope.launch {
-            val welcome = ChatMessage(
-                role = MessageRole.ASSISTANT,
-                content = "Hey! I'm your Cosmic AI assistant, powered by ORION — actively monitoring your vehicle.\n\n" +
-                        "Ask me anything about your vehicle's condition, diagnostic codes, or what any reading means."
-            )
-            _uiState.update { it.copy(messages = listOf(welcome)) }
+            orionVoiceEngine.setUserName("Joshua") // Personalize for the user
+            orionVoiceEngine.speakConnectionStatus("Sierra", true)
         }
     }
 
@@ -116,104 +83,105 @@ class AssistantViewModel @Inject constructor(
         _uiState.update { it.copy(inputText = text) }
     }
 
-    fun sendMessage(text: String = _uiState.value.inputText) {
+    fun sendMessage() {
+        val text = _uiState.value.inputText
         if (text.isBlank()) return
 
-        val userMsg = ChatMessage(role = MessageRole.USER, content = text)
-        _uiState.update {
-            it.copy(
-                messages = it.messages + userMsg,
-                inputText = "",
-                isTyping = true,
-                suggestedQuestions = emptyList()
-            )
-        }
+        _uiState.update { it.copy(inputText = "", isTyping = true) }
+        _orbState.value = OrbState.PROCESSING
 
         viewModelScope.launch {
-            try {
-                aiRepository.chatStream(
-                    userMessage = text,
-                    conversationHistory = _uiState.value.messages.dropLast(1),
-                    vehicleContext = _uiState.value.vehicleContext.ifEmpty {
-                        buildContext(_uiState.value.vehicleInfo)
-                    },
-                    agentMode = _uiState.value.agentMode
-                ).collect { response ->
-                    val assistantMsg = ChatMessage(role = MessageRole.ASSISTANT, content = response)
-                    _uiState.update {
-                        it.copy(messages = it.messages + assistantMsg, isTyping = false)
-                    }
-                    if (!_uiState.value.isMuted) {
-                        voiceManager.speak(response)
-                    }
-                }
-            } catch (e: Exception) {
-                val errMsg = ChatMessage(
-                    role = MessageRole.ASSISTANT,
-                    content = "Something went wrong. Please try again.\n\nError: ${e.message}"
-                )
-                _uiState.update { it.copy(messages = it.messages + errMsg) }
-            } finally {
+            aiRepository.sendMessage(text).onSuccess { response ->
                 _uiState.update { it.copy(isTyping = false) }
+                _orbState.value = OrbState.IDLE
+                // Note: ORION voice is handled contextually by the engine or repository
+            }.onFailure {
+                _uiState.update { it.copy(isTyping = false) }
+                _orbState.value = OrbState.IDLE
             }
         }
     }
 
-    fun clearConversation() {
-        _uiState.update {
-            it.copy(
-                messages = emptyList(),
-                suggestedQuestions = AssistantUiState.defaultSuggestions,
-                floatingSuggestions = AssistantUiState.premiumSuggestions
-            )
-        }
-    }
-
     fun selectFloatingSuggestion(suggestion: String) {
-        val prompt = when (suggestion.lowercase()) {
-            "scan diagnostics" -> "Please scan my vehicle for diagnostic trouble codes and explain what you find."
-            "read vin" -> "Can you read and display my vehicle's VIN?"
-            "health check" -> "Perform a comprehensive health check on my vehicle and tell me if everything is normal."
-            "security status" -> "What is the current security and immobilizer status of my vehicle?"
-            "emissions ready" -> "Is my vehicle ready for an emissions test? Check the readiness monitors."
-            else -> suggestion
+        viewModelScope.launch {
+            when (suggestion) {
+                "BYPASS" -> performBypass()
+                "DASH CLEAR" -> performDashClear()
+                "PROGRAM KEY" -> performKeyProgram()
+                "HEALTH SCAN" -> performHealthScan()
+            }
         }
-        sendMessage(prompt)
     }
 
-    fun toggleMute() {
-        val nowMuted = !_uiState.value.isMuted
-        _uiState.update { it.copy(isMuted = nowMuted) }
-        if (nowMuted) voiceManager.stopSpeaking()
+    private suspend fun performBypass() {
+        _orbState.value = OrbState.THINKING
+        if (!voltageWatchdog.isOperationSafe()) {
+            val status = voltageWatchdog.watchdogStatus.value
+            orionVoiceEngine.speakBatteryWarning(status.batteryVoltage)
+            _orbState.value = OrbState.IDLE
+            return
+        }
+
+        _orbState.value = OrbState.PROCESSING
+        securityProtocol.performSeedKeyBypass().onSuccess {
+            _orbState.value = OrbState.SUCCESS
+            orionVoiceEngine.speakOperationResult("bypass", true)
+            securityProtocol.maintainImmobilizerBypass()
+        }.onFailure {
+            _orbState.value = OrbState.ERROR
+            orionVoiceEngine.speakOperationResult("bypass", false)
+        }
     }
 
-    fun toggleAgentMode() {
-        _uiState.update { it.copy(agentMode = !it.agentMode) }
+    private suspend fun performDashClear() {
+        _orbState.value = OrbState.PROCESSING
+        autoSanitizeEngine.totalDashClear().onSuccess {
+            _orbState.value = OrbState.SUCCESS
+            orionVoiceEngine.speakOperationResult("dash_clear", true)
+        }.onFailure {
+            _orbState.value = OrbState.ERROR
+            orionVoiceEngine.speakOperationResult("dash_clear", false)
+        }
+    }
+
+    private suspend fun performKeyProgram() {
+        _orbState.value = OrbState.THINKING
+        orionVoiceEngine.speakKeyProgrammingInstruction()
+        
+        _orbState.value = OrbState.PROCESSING
+        securityProtocol.extractSecurityPIN().onSuccess { pin ->
+            securityProtocol.addNewTransponder(pin).onSuccess {
+                _orbState.value = OrbState.SUCCESS
+                orionVoiceEngine.speakOperationResult("key_program", true)
+            }.onFailure {
+                _orbState.value = OrbState.ERROR
+                orionVoiceEngine.speakOperationResult("key_program", false)
+            }
+        }.onFailure {
+            _orbState.value = OrbState.ERROR
+            orionVoiceEngine.speakOperationResult("key_program", false)
+        }
+    }
+
+    private suspend fun performHealthScan() {
+        _orbState.value = OrbState.PROCESSING
+        obdRepository.getDTCs()
+        _orbState.value = OrbState.IDLE
     }
 
     fun toggleListening() {
         voiceManager.toggleListening()
     }
 
+    fun toggleMute() {
+        _uiState.update { it.copy(isMuted = !it.isMuted) }
+    }
+
     fun stopSpeaking() {
         voiceManager.stopSpeaking()
     }
 
-    fun speakMessage(text: String) {
-        if (!_uiState.value.isMuted) voiceManager.speak(text)
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        voiceManager.stopSpeaking()
-        voiceManager.stopListening()
-    }
-
-    private fun buildContext(vehicleInfo: VehicleInfo): String {
-        return buildString {
-            append("Vehicle: ${vehicleInfo.displayName}")
-            if (vehicleInfo.hasVin) append(", VIN: ${vehicleInfo.vin}")
-            append(", Protocol: ${vehicleInfo.protocol.description}")
-        }
+    fun clearConversation() {
+        _uiState.update { it.copy(messages = emptyList()) }
     }
 }
