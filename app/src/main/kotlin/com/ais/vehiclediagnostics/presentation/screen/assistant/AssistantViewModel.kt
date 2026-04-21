@@ -100,8 +100,8 @@ class AssistantViewModel @Inject constructor(
                     _uiState.update { state ->
                         state.copy(
                             messages = state.messages + listOf(
-                                ChatMessage(text, MessageRole.USER),
-                                ChatMessage(response, MessageRole.ASSISTANT)
+                                ChatMessage(MessageRole.USER, text),
+                                ChatMessage(MessageRole.ASSISTANT, response)
                             )
                         )
                     }
