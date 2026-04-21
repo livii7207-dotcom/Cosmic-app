@@ -14,7 +14,8 @@ data class AdapterCapability(
     val supportsFastLiveData: Boolean = false,
     val maxProtocol: OBDProtocol = OBDProtocol.AUTO,
     val adapterName: String = "Unknown",
-    val firmwareVersion: String = ""
+    val firmwareVersion: String = "",
+    val isLikelyClone: Boolean = false
 )
 
 enum class OBDProtocol(val code: String, val description: String) {

@@ -15,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,6 +56,7 @@ class UsbOBDManager @Inject constructor(
     private var currentDevice: UsbDevice? = null
 
     private var receiverRegistered = false
+    private val commandMutex = Mutex()
 
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -170,43 +173,45 @@ class UsbOBDManager @Inject constructor(
 
     suspend fun sendCommand(command: OBDCommand, timeoutMs: Int = 2000): OBDResponse =
         withContext(Dispatchers.IO) {
-            try {
-                val conn = usbConnection ?: return@withContext OBDResponse(
-                    "NOT CONNECTED", command, true, "USB not connected"
-                )
-                val outEp = writeEndpoint ?: return@withContext OBDResponse(
-                    "NO ENDPOINT", command, true, "No write endpoint"
-                )
-                val inEp = readEndpoint ?: return@withContext OBDResponse(
-                    "NO ENDPOINT", command, true, "No read endpoint"
-                )
+            commandMutex.withLock {
+                try {
+                    val conn = usbConnection ?: return@withLock OBDResponse(
+                        "NOT CONNECTED", command, true, "USB not connected"
+                    )
+                    val outEp = writeEndpoint ?: return@withLock OBDResponse(
+                        "NO ENDPOINT", command, true, "No write endpoint"
+                    )
+                    val inEp = readEndpoint ?: return@withLock OBDResponse(
+                        "NO ENDPOINT", command, true, "No read endpoint"
+                    )
 
-                val cmdBytes = "${command.command}\r".toByteArray()
-                conn.bulkTransfer(outEp, cmdBytes, cmdBytes.size, timeoutMs)
+                    val cmdBytes = "${command.command}\r".toByteArray()
+                    conn.bulkTransfer(outEp, cmdBytes, cmdBytes.size, timeoutMs)
 
-                val buffer = ByteArray(4096)
-                val sb = StringBuilder()
-                val startTime = System.currentTimeMillis()
+                    val buffer = ByteArray(4096)
+                    val sb = StringBuilder()
+                    val startTime = System.currentTimeMillis()
 
-                while (System.currentTimeMillis() - startTime < timeoutMs) {
-                    val received = conn.bulkTransfer(inEp, buffer, buffer.size, 100)
-                    if (received > 0) {
-                        val chunk = String(buffer, 0, received)
-                        sb.append(chunk)
-                        if (chunk.contains('>')) break
-                    } else {
-                        delay(10)
+                    while (System.currentTimeMillis() - startTime < timeoutMs) {
+                        val received = conn.bulkTransfer(inEp, buffer, buffer.size, 100)
+                        if (received > 0) {
+                            val chunk = String(buffer, 0, received)
+                            sb.append(chunk)
+                            if (chunk.contains('>')) break
+                        } else {
+                            delay(10)
+                        }
                     }
-                }
 
-                val raw = sb.toString().trim()
-                OBDResponse(
-                    raw = raw,
-                    command = command,
-                    isError = raw.contains("ERROR") || raw.contains("UNABLE")
-                )
-            } catch (e: Exception) {
-                OBDResponse("ERROR: ${e.message}", command, true, e.message ?: "Unknown error")
+                    val raw = sb.toString().trim()
+                    OBDResponse(
+                        raw = raw,
+                        command = command,
+                        isError = raw.contains("ERROR") || raw.contains("UNABLE")
+                    )
+                } catch (e: Exception) {
+                    OBDResponse("ERROR: ${e.message}", command, true, e.message ?: "Unknown error")
+                }
             }
         }
 

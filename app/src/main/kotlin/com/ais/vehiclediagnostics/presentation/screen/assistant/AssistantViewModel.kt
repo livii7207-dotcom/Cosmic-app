@@ -151,12 +151,26 @@ class AssistantViewModel @Inject constructor(
             if (detectedVin != null && _uiState.value.vehicleInfo.vin != detectedVin) {
                 val decoded = decodeVin(detectedVin)
                 if (decoded != null) {
-                    // Prefix the AI message with vehicle context so it answers vehicle-specifically
                     messageForAI = "[Vehicle identified from VIN: ${decoded.displayName}" +
                         (if (decoded.engineDisplacement.isNotEmpty()) ", ${decoded.engineDisplacement}L" else "") +
                         (if (decoded.fuelType.isNotEmpty()) " ${decoded.fuelType}" else "") +
-                        "]\n\n$text"
+                        "]\n\n$messageForAI"
                 }
+            }
+
+            // Prepend live sensor readings so ORION always knows current vehicle state
+            val metrics = _uiState.value.liveMetrics
+            if (metrics.isNotEmpty()) {
+                val livePrefix = buildString {
+                    append("[Live OBD:")
+                    metrics[PID.ENGINE_RPM]?.let             { append(" RPM: ${it.formattedValue},") }
+                    metrics[PID.COOLANT_TEMP]?.let           { append(" Coolant: ${it.formattedValue}${it.unit},") }
+                    metrics[PID.CONTROL_MODULE_VOLTAGE]?.let { append(" Battery: ${it.formattedValue}${it.unit},") }
+                    metrics[PID.VEHICLE_SPEED]?.let          { append(" Speed: ${it.formattedValue}${it.unit},") }
+                    if (endsWith(",")) deleteCharAt(length - 1)
+                    append("]")
+                }
+                messageForAI = "$livePrefix\n\n$messageForAI"
             }
 
             try {

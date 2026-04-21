@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
@@ -36,6 +38,8 @@ class BluetoothOBDManager @Inject constructor(
 
     var lastConnectedDevice: BluetoothDevice? = null
         private set
+
+    private val commandMutex = Mutex()
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -125,6 +129,9 @@ class BluetoothOBDManager @Inject constructor(
             else -> OBDProtocol.AUTO
         }
 
+        // Real ELM327 v1.5 chips were discontinued; any adapter claiming v1.5 today is a clone.
+        val isLikelyClone = adapterName == "ELM327 v1.5"
+
         return AdapterCapability(
             tier = tier,
             supportsIsoTp = tier != AdapterTier.BASIC || protocol == OBDProtocol.ISO_15765_4_CAN_11BIT_500K,
@@ -133,7 +140,8 @@ class BluetoothOBDManager @Inject constructor(
             supportsFastLiveData = tier == AdapterTier.FULL,
             maxProtocol = protocol,
             adapterName = adapterName,
-            firmwareVersion = deviceInfo
+            firmwareVersion = deviceInfo,
+            isLikelyClone = isLikelyClone
         )
     }
 
@@ -152,31 +160,33 @@ class BluetoothOBDManager @Inject constructor(
 
     private suspend fun sendRawCommand(command: String, timeoutMs: Long = 2000): String =
         withContext(Dispatchers.IO) {
-            try {
-                val out = outputStream ?: return@withContext "NOT CONNECTED"
-                val inp = inputStream ?: return@withContext "NOT CONNECTED"
+            commandMutex.withLock {
+                try {
+                    val out = outputStream ?: return@withLock "NOT CONNECTED"
+                    val inp = inputStream ?: return@withLock "NOT CONNECTED"
 
-                val cmdBytes = "$command\r".toByteArray()
-                out.write(cmdBytes)
-                out.flush()
+                    val cmdBytes = "$command\r".toByteArray()
+                    out.write(cmdBytes)
+                    out.flush()
 
-                val buffer = StringBuilder()
-                val startTime = System.currentTimeMillis()
+                    val buffer = StringBuilder()
+                    val startTime = System.currentTimeMillis()
 
-                while (System.currentTimeMillis() - startTime < timeoutMs) {
-                    if (inp.available() > 0) {
-                        val byte = inp.read()
-                        if (byte == -1) break
-                        val char = byte.toChar()
-                        buffer.append(char)
-                        if (char == '>') break // ELM327 prompt
-                    } else {
-                        delay(10)
+                    while (System.currentTimeMillis() - startTime < timeoutMs) {
+                        if (inp.available() > 0) {
+                            val byte = inp.read()
+                            if (byte == -1) break
+                            val char = byte.toChar()
+                            buffer.append(char)
+                            if (char == '>') break // ELM327 prompt
+                        } else {
+                            delay(10)
+                        }
                     }
+                    buffer.toString().trim()
+                } catch (e: IOException) {
+                    "ERROR: ${e.message}"
                 }
-                buffer.toString().trim()
-            } catch (e: IOException) {
-                "ERROR: ${e.message}"
             }
         }
 

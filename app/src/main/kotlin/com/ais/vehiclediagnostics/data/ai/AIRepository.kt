@@ -1,7 +1,11 @@
 package com.ais.vehiclediagnostics.data.ai
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.domain.model.*
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.delay
@@ -10,7 +14,8 @@ import javax.inject.Singleton
 
 @Singleton
 class AIRepository @Inject constructor(
-    private val apiService: GeminiApiService
+    private val apiService: GeminiApiService,
+    @ApplicationContext private val context: Context
 ) {
     private val systemPrompt = """
         You are ORION (Onboard Real-time Intelligence & Optimization Network) — the AI brain of the Cosmic
@@ -331,6 +336,12 @@ class AIRepository @Inject constructor(
             emit(getMockResponse(userMessage))
             return@flow
         }
+
+        if (!isNetworkAvailable()) {
+            emit("No internet — OBD diagnostics still work locally. Ask me again when you're connected.")
+            return@flow
+        }
+
         try {
             // Keep last 40 messages (20 exchanges) — enough context without bloating tokens
             val trimmedHistory = if (conversationHistory.size > 40)
@@ -407,6 +418,12 @@ class AIRepository @Inject constructor(
                     .lastOrNull { !it.text.isNullOrBlank() }?.text
                ?: parts.lastOrNull()?.text
                ?: "Unable to generate explanation."
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun isCapabilityQuery(message: String): Boolean {

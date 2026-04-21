@@ -661,6 +661,17 @@ private fun ConnectedContent(
                 )
             }
 
+            if (capability.isLikelyClone) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Counterfeit adapter detected — some advanced commands may fail",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StatusWarning,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+            }
+
             HorizontalDivider(
                 color = DividerColor,
                 modifier = Modifier.padding(top = 16.dp, bottom = 14.dp)

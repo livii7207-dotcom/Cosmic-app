@@ -2,6 +2,9 @@ package com.ais.vehiclediagnostics.data.voice
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -43,6 +46,17 @@ class VoiceManager @Inject constructor(
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        .setOnAudioFocusChangeListener { }
+        .build()
 
     init {
         initTTS()
@@ -99,10 +113,12 @@ class VoiceManager @Inject constructor(
                         }
                         override fun onDone(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+                            audioManager.abandonAudioFocusRequest(audioFocusRequest)
                             onSpeakingComplete?.invoke()
                         }
                         override fun onError(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+                            audioManager.abandonAudioFocusRequest(audioFocusRequest)
                         }
                     })
                 }
@@ -188,6 +204,8 @@ class VoiceManager @Inject constructor(
     fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
         if (!ttsReady) return
 
+        audioManager.requestAudioFocus(audioFocusRequest)
+
         // Clean markdown before speaking
         val cleaned = text
             .replace(Regex("\\*\\*(.*?)\\*\\*"), "$1")
@@ -208,6 +226,7 @@ class VoiceManager @Inject constructor(
     fun stopSpeaking() {
         textToSpeech?.stop()
         _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+        audioManager.abandonAudioFocusRequest(audioFocusRequest)
     }
 
     fun toggleListening() {
