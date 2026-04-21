@@ -70,9 +70,9 @@ class VoiceManager @Inject constructor(
                         .firstOrNull()
                     selectedVoice?.let { tts.voice = it }
 
-                    // ORION voice profile: Cute, feminine, and natural adult woman
-                    tts.setPitch(1.10f)      // Slightly higher pitch for a cute, feminine feel
-                    tts.setSpeechRate(1.00f) // Natural conversational pace
+                    // ORION voice profile: Natural, clear, and professional
+                    tts.setPitch(1.05f)      // Natural pitch for clarity
+                    tts.setSpeechRate(0.95f) // Slightly slower for clarity and professionalism
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
