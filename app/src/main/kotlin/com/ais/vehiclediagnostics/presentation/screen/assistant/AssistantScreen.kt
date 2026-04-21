@@ -115,7 +115,7 @@ fun AssistantScreen(
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 4: Central Orb (The Core Experience)
+        // LAYER 4: Central Orb (The Core Experience) - Responsive
         // ──────────────────────────────────────────────────────────────────────
         if (!showChatHistory) {
             Box(
@@ -124,17 +124,22 @@ fun AssistantScreen(
                     .padding(top = 56.dp, bottom = 120.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Central Orb (The Power Source)
+                // Responsive Orb sizing based on available space
+                val orbSize = remember {
+                    minOf(160.dp, 200.dp) // Adaptive sizing
+                }
+
                 AIOrb(
                     state = orbState,
-                    size = 160.dp,
-                    onClick = onMicClick
+                    size = orbSize,
+                    onClick = onMicClick,
+                    modifier = Modifier.scale(1f)
                 )
             }
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 5: Bottom Input Pill (Frosted Glass)
+        // LAYER 5: Bottom Input Pill (Frosted Glass) - Responsive
         // ──────────────────────────────────────────────────────────────────────
         Box(
             modifier = Modifier
@@ -142,7 +147,7 @@ fun AssistantScreen(
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(bottom = 16.dp)
+                .padding(bottom = 16.dp, start = 12.dp, end = 12.dp)
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { _, dragAmount ->
                         if (dragAmount < -50 && state.messages.isNotEmpty()) {

@@ -106,79 +106,132 @@ fun AIOrb(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(size * 1.5f)
+            .size(size)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        // ── Ring-based Orb with Transparent Center ──────────────────────────────
+        // ── Glowing Energy Ring with Floating Particles ──────────────────────────
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.toPx() * 0.75f, size.toPx() * 0.75f)
+            val center = Offset(size.toPx() / 2f, size.toPx() / 2f)
             val outerR = size.toPx() / 2f
-            val innerR = outerR * 0.4f  // Transparent center
-            val ringWidth = outerR * 0.25f
+            val innerR = outerR * 0.35f
 
-            // Outer glow (subtle)
+            // ── LAYER 1: Deep dark center (almost black) ──────────────────────
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primaryColor.copy(alpha = 0.15f), Color.Transparent),
-                    center = center,
-                    radius = outerR * 1.3f
-                ),
-                radius = outerR * 1.3f,
+                color = BackgroundDark.copy(alpha = 0.95f),
+                radius = innerR * 0.95f,
                 center = center
             )
 
-            // Main ring with gradient
+            // ── LAYER 2: Outer glow aura (subtle radial gradient) ──────────────
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.25f),
+                        primaryColor.copy(alpha = 0.1f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = outerR * 1.5f
+                ),
+                radius = outerR * 1.5f,
+                center = center
+            )
+
+            // ── LAYER 3: Main glowing ring (thick stroke with gradient) ────────
+            val ringStrokeWidth = outerR * 0.15f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         primaryColor.copy(alpha = 0.9f),
-                        secondaryColor.copy(alpha = 0.7f),
-                        primaryColor.copy(alpha = 0.5f)
+                        primaryColor.copy(alpha = 0.6f),
+                        primaryColor.copy(alpha = 0.3f)
                     ),
                     center = center,
                     radius = outerR
                 ),
                 radius = outerR,
-                center = center
+                center = center,
+                style = Stroke(width = ringStrokeWidth, cap = StrokeCap.Round)
             )
 
-            // Inner transparent ring (cutout)
+            // ── LAYER 4: Inner ring glow (subtle inner edge) ──────────────────
             drawCircle(
-                color = BackgroundDark,
-                radius = innerR,
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.4f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = innerR * 1.3f
+                ),
+                radius = innerR * 1.3f,
                 center = center
             )
 
-            // Rotating particle ring for visual interest
+            // ── LAYER 5: Rotating particle ring (energy particles) ────────────
             rotate(rotation, pivot = center) {
-                for (i in 0..16) {
-                    val angle = (i * 22.5f) * PI.toFloat() / 180f
-                    val px = center.x + (outerR * 0.85f) * cos(angle)
-                    val py = center.y + (outerR * 0.85f) * sin(angle)
+                val particleCount = 24
+                for (i in 0 until particleCount) {
+                    val angle = (i * 360f / particleCount) * PI.toFloat() / 180f
+                    val px = center.x + (outerR * 0.9f) * cos(angle)
+                    val py = center.y + (outerR * 0.9f) * sin(angle)
+
+                    // Particle glow
                     drawCircle(
-                        color = primaryColor.copy(alpha = 0.8f),
-                        radius = 3f,
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                primaryColor.copy(alpha = 0.8f),
+                                primaryColor.copy(alpha = 0.4f),
+                                Color.Transparent
+                            ),
+                            center = Offset(px, py),
+                            radius = 8f
+                        ),
+                        radius = 8f,
+                        center = Offset(px, py)
+                    )
+
+                    // Particle core
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.9f),
+                        radius = 2.5f,
                         center = Offset(px, py)
                     )
                 }
             }
 
-            // Pulsing inner ring
-            val pulseScale = 0.95f + (breathScale - 0.98f) * 5f
+            // ── LAYER 6: Pulsing inner energy (breathing effect) ─────────────
+            val pulseAlpha = 0.2f + (breathScale - 0.98f) * 10f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryColor.copy(alpha = 0.3f * pulseScale),
+                        primaryColor.copy(alpha = pulseAlpha),
                         Color.Transparent
                     ),
                     center = center,
-                    radius = innerR * 1.2f
+                    radius = innerR * 1.5f
                 ),
-                radius = innerR * 1.2f,
+                radius = innerR * 1.5f,
                 center = center
             )
 
-            // Success state: Matrix face
+            // ── LAYER 7: Swirling plasma highlights ────────────────────────────
+            rotate(-rotation * 1.2f, pivot = center) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.3f),
+                            Color.Transparent
+                        ),
+                        center = Offset(center.x + outerR * 0.4f, center.y - outerR * 0.2f),
+                        radius = outerR * 0.4f
+                    ),
+                    radius = outerR * 0.4f,
+                    center = Offset(center.x + outerR * 0.4f, center.y - outerR * 0.2f)
+                )
+            }
+
+            // ── LAYER 8: Success state - Matrix face ──────────────────────────
             if (state == OrbState.SUCCESS) {
                 val eyeR = outerR * 0.08f
                 val eyeY = center.y - outerR * 0.15f
