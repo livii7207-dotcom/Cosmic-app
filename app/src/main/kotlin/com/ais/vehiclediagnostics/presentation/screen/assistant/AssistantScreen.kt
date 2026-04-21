@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -99,8 +100,11 @@ fun AssistantScreen(
                 onClear = { viewModel.clearConversation() }
             )
 
-            // ── Live diagnostics strip ────────────────────────────────────────
-            LiveDiagnosticsStrip(metrics = state.liveMetrics)
+            // ── Live metrics cards ────────────────────────────────────────────
+            LiveMetricsCards(
+                metrics = state.liveMetrics,
+                onConnectClick = { navController.navigate(Routes.CONNECTION) }
+            )
 
             // ── Messages + centered orb ───────────────────────────────────────
             Box(modifier = Modifier.weight(1f)) {
@@ -323,58 +327,119 @@ private fun MinimalHeader(
     }
 }
 
-// ── Live diagnostics strip ──────────────────────────────────────────────────────
+// ── Live metrics cards ──────────────────────────────────────────────────────────
 
 @Composable
-private fun LiveDiagnosticsStrip(metrics: Map<PID, LiveDataParameter>) {
-    val hasData = metrics.isNotEmpty()
+private fun LiveMetricsCards(
+    metrics: Map<PID, LiveDataParameter>,
+    onConnectClick: () -> Unit
+) {
+    if (metrics.isEmpty()) {
+        OBDConnectionBanner(onClick = onConnectClick)
+    } else {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val ordered = listOfNotNull(
+                metrics[PID.CONTROL_MODULE_VOLTAGE],
+                metrics[PID.COOLANT_TEMP],
+                metrics[PID.ENGINE_RPM],
+                metrics[PID.VEHICLE_SPEED]
+            )
+            items(ordered, key = { it.pid.name }) { param ->
+                MetricCard(param = param)
+            }
+        }
+    }
+}
 
+@Composable
+private fun MetricCard(param: LiveDataParameter) {
+    val isAbnormal = param.pid.isAbnormal(param.value)
+    val statusColor = if (isAbnormal) Color(0xFFFFB800) else StatusGood
+
+    val icon = when (param.pid) {
+        PID.CONTROL_MODULE_VOLTAGE -> Icons.Default.BatteryFull
+        PID.COOLANT_TEMP           -> Icons.Default.Thermostat
+        PID.ENGINE_RPM             -> Icons.Default.Speed
+        PID.VEHICLE_SPEED          -> Icons.Default.DirectionsCar
+        else                       -> Icons.Default.Analytics
+    }
+
+    Column(
+        modifier = Modifier
+            .width(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Brush.linearGradient(listOf(Color(0xBB071526), Color(0x990A1830))))
+            .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, null, tint = statusColor, modifier = Modifier.size(12.dp))
+            Text(
+                param.displayName,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                fontSize = 8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            "${param.formattedValue} ${param.unit}",
+            style = MaterialTheme.typography.titleSmall,
+            color = statusColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun OBDConnectionBanner(onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xBB040A14))
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x1FFFB800))
+            .border(1.dp, Color(0x4DFFB800), RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Live indicator dot
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(if (hasData) StatusGood else TextDim)
+        Icon(
+            Icons.Default.BluetoothSearching, null,
+            tint = Color(0xFFFFB800),
+            modifier = Modifier.size(18.dp)
         )
-
-        if (hasData) {
-            val rpm = metrics[PID.ENGINE_RPM]
-            val speed = metrics[PID.VEHICLE_SPEED]
-            val coolant = metrics[PID.COOLANT_TEMP]
-            val voltage = metrics[PID.CONTROL_MODULE_VOLTAGE]
-
-            listOfNotNull(
-                rpm?.let { "RPM  ${it.formattedValue}" },
-                speed?.let { "${it.formattedValue} km/h" },
-                coolant?.let { "${it.formattedValue}°C" },
-                voltage?.let { "${it.formattedValue}V" }
-            ).forEachIndexed { i, label ->
-                if (i > 0) {
-                    Text("·", color = TextDim, style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    fontSize = 11.sp
-                )
-            }
-        } else {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                "Monitoring vehicle — connect OBD adapter for live data",
+                "No OBD Adapter Connected",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFFFFB800),
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Tap to connect for live diagnostics",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextDim,
-                fontSize = 11.sp
+                fontSize = 10.sp
             )
         }
+        Icon(
+            Icons.Default.NavigateNext, null,
+            tint = Color(0xFFFFB800).copy(alpha = 0.6f),
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 

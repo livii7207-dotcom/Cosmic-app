@@ -60,13 +60,25 @@ class AssistantViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AssistantUiState())
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
-    // Override orb state: show LISTENING when mic is active
+    // Override orb state: LISTENING > vehicle ALERT > engine state
     val orbState: StateFlow<OrbState> = combine(
         autonomousEngine.orbState,
-        _uiState.map { it.voiceState.inputState }
-    ) { engineState, inputState ->
-        if (inputState == VoiceInputState.LISTENING) OrbState.LISTENING else engineState
+        _uiState
+    ) { engineState, uiState ->
+        when {
+            uiState.voiceState.inputState == VoiceInputState.LISTENING -> OrbState.LISTENING
+            isMetricsCritical(uiState.liveMetrics) -> OrbState.ALERT
+            else -> engineState
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrbState.IDLE)
+
+    private fun isMetricsCritical(metrics: Map<PID, LiveDataParameter>): Boolean {
+        if (metrics.isEmpty()) return false
+        val coolant = metrics[PID.COOLANT_TEMP]?.value
+        val voltage = metrics[PID.CONTROL_MODULE_VOLTAGE]?.value
+        return (coolant != null && coolant > 110.0) ||
+               (voltage != null && (voltage < 11.5 || voltage > 15.5))
+    }
 
     init {
         // Collect voice state
