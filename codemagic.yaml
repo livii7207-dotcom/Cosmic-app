@@ -9,7 +9,6 @@ workflows:
       vars:
         AI_API_KEY: "PLACEHOLDER_KEY" # Should be set in Codemagic environment variables
       java: 17
-      android_sdk: 34
     triggering:
       events:
         - push
