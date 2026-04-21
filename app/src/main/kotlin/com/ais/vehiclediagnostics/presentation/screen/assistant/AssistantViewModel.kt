@@ -239,6 +239,23 @@ class AssistantViewModel @Inject constructor(
         if (!_uiState.value.isMuted) voiceManager.speak(text)
     }
 
+    fun onMetricCardTapped(pid: PID) {
+        val param = _uiState.value.liveMetrics[pid] ?: return
+        val prompt = when (pid) {
+            PID.CONTROL_MODULE_VOLTAGE ->
+                "My battery voltage is reading ${param.formattedValue} ${param.unit}. Run a quick electrical system diagnostic for me."
+            PID.COOLANT_TEMP ->
+                "Coolant temperature is ${param.formattedValue}${param.unit}. Is that in a healthy range and what should I watch for?"
+            PID.ENGINE_RPM ->
+                "Engine RPM is at ${param.formattedValue} right now. What does that tell you about current conditions?"
+            PID.VEHICLE_SPEED ->
+                "I'm travelling at ${param.formattedValue} ${param.unit}. Any performance or efficiency insights?"
+            else ->
+                "Tell me about my ${pid.displayName} reading of ${param.formattedValue} ${param.unit}."
+        }
+        sendMessage(prompt)
+    }
+
     override fun onCleared() {
         super.onCleared()
         voiceManager.stopSpeaking()

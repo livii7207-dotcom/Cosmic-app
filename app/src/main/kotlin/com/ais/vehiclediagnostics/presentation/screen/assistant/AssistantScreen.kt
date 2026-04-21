@@ -59,15 +59,6 @@ fun AssistantScreen(
     val prefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
     var showDisclaimer by remember { mutableStateOf(!prefs.getBoolean("disclaimer_accepted", false)) }
 
-    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-    val greeting = remember(hour) {
-        when {
-            hour < 12 -> "Good morning"
-            hour < 18 -> "Good afternoon"
-            else      -> "Good evening"
-        }
-    }
-
     val onMicClick = {
         if (micPermission.status.isGranted) viewModel.toggleListening()
         else micPermission.launchPermissionRequest()
@@ -82,7 +73,7 @@ fun AssistantScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF04080F))
+            .background(BackgroundDark)
     ) {
         // Live star field + nebula
         SpaceBackground(modifier = Modifier.matchParentSize())
@@ -103,7 +94,8 @@ fun AssistantScreen(
             // ── Live metrics cards ────────────────────────────────────────────
             LiveMetricsCards(
                 metrics = state.liveMetrics,
-                onConnectClick = { navController.navigate(Routes.CONNECTION) }
+                onConnectClick = { navController.navigate(Routes.CONNECTION) },
+                onCardClick = { pid -> viewModel.onMetricCardTapped(pid) }
             )
 
             // ── Messages + centered orb ───────────────────────────────────────
@@ -134,67 +126,6 @@ fun AssistantScreen(
                     }
                 }
 
-                // Orb shown centered when no conversation yet
-                if (state.messages.size <= 1 && !state.isTyping) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(bottom = 24.dp)
-                            .padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        AIOrb(state = orbState, size = 160.dp, onClick = onMicClick)
-
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = when (orbState) {
-                                OrbState.LISTENING -> "Listening..."
-                                OrbState.THINKING  -> "Thinking..."
-                                OrbState.SPEAKING  -> "Speaking..."
-                                OrbState.ALERT     -> "Alert detected"
-                                else               -> "ORION"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = when (orbState) {
-                                OrbState.LISTENING -> Color(0xFFFF3355)
-                                OrbState.THINKING  -> Color(0xFFD8EEFF)
-                                OrbState.SPEAKING  -> Color(0xFF99C4E0)
-                                OrbState.ALERT     -> StatusCritical
-                                else               -> Color(0xFFBBCCEE)
-                            },
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 3.sp
-                        )
-
-                        if (orbState == OrbState.IDLE && state.suggestedQuestions.isNotEmpty()) {
-                            Spacer(Modifier.height(28.dp))
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                state.suggestedQuestions.take(3).forEach { q ->
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(Color(0x990B1830))
-                                            .border(
-                                                1.dp,
-                                                Brush.horizontalGradient(
-                                                    listOf(Color(0xFFBBCCEE).copy(0.3f), Color(0xFF99C4E0).copy(0.2f))
-                                                ),
-                                                RoundedCornerShape(14.dp)
-                                            )
-                                            .clickable { viewModel.sendMessage(q) }
-                                            .padding(horizontal = 14.dp, vertical = 11.dp)
-                                    ) {
-                                        Text(q, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // ── Input bar ─────────────────────────────────────────────────────
@@ -208,7 +139,8 @@ fun AssistantScreen(
                 onToggleMute = { viewModel.toggleMute() },
                 voiceInputState = state.voiceState.inputState,
                 isSpeaking = state.voiceState.isSpeaking,
-                onStopSpeaking = { viewModel.stopSpeaking() }
+                onStopSpeaking = { viewModel.stopSpeaking() },
+                orbState = orbState
             )
         }
     }
@@ -332,7 +264,8 @@ private fun MinimalHeader(
 @Composable
 private fun LiveMetricsCards(
     metrics: Map<PID, LiveDataParameter>,
-    onConnectClick: () -> Unit
+    onConnectClick: () -> Unit,
+    onCardClick: (PID) -> Unit
 ) {
     if (metrics.isEmpty()) {
         OBDConnectionBanner(onClick = onConnectClick)
@@ -349,16 +282,16 @@ private fun LiveMetricsCards(
                 metrics[PID.VEHICLE_SPEED]
             )
             items(ordered, key = { it.pid.name }) { param ->
-                MetricCard(param = param)
+                MetricCard(param = param, onClick = { onCardClick(param.pid) })
             }
         }
     }
 }
 
 @Composable
-private fun MetricCard(param: LiveDataParameter) {
+private fun MetricCard(param: LiveDataParameter, onClick: () -> Unit) {
     val isAbnormal = param.pid.isAbnormal(param.value)
-    val statusColor = if (isAbnormal) Color(0xFFFFB800) else StatusGood
+    val statusColor = if (isAbnormal) StatusWarning else StatusGood
 
     val icon = when (param.pid) {
         PID.CONTROL_MODULE_VOLTAGE -> Icons.Default.BatteryFull
@@ -374,6 +307,7 @@ private fun MetricCard(param: LiveDataParameter) {
             .clip(RoundedCornerShape(14.dp))
             .background(Brush.linearGradient(listOf(Color(0xBB071526), Color(0x990A1830))))
             .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Row(
@@ -651,9 +585,22 @@ private fun InputBar(
     onToggleMute: () -> Unit,
     voiceInputState: VoiceInputState,
     isSpeaking: Boolean,
-    onStopSpeaking: () -> Unit
+    onStopSpeaking: () -> Unit,
+    orbState: OrbState
 ) {
     val isListening = voiceInputState == VoiceInputState.LISTENING
+
+    // Animate the input border/glow to reflect the orb's current state
+    val activeBorderColor by animateColorAsState(
+        targetValue = when {
+            isListening -> Color(0xFFFF3355)
+            isSpeaking || isLoading -> AISBlue
+            orbState == OrbState.ALERT -> StatusCritical
+            text.isNotBlank() -> AISBlue.copy(alpha = 0.7f)
+            else -> BorderColor
+        },
+        label = "inputBorder"
+    )
 
     Column {
         Box(
@@ -664,8 +611,8 @@ private fun InputBar(
                     Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            AISVioletLight.copy(0.3f),
-                            AISBlue.copy(0.4f),
+                            activeBorderColor.copy(alpha = 0.4f),
+                            activeBorderColor.copy(alpha = 0.6f),
                             Color.Transparent
                         )
                     )
@@ -675,7 +622,7 @@ private fun InputBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xD8060D1A), Color(0xCC04080F))))
+                .background(Brush.verticalGradient(listOf(Color(0xE0060D1A), Color(0xD0030305))))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -720,8 +667,8 @@ private fun InputBar(
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AISBlue.copy(0.8f),
-                    unfocusedBorderColor = BorderColor,
+                    focusedBorderColor = activeBorderColor,
+                    unfocusedBorderColor = activeBorderColor,
                     focusedContainerColor = Color(0xFF0B1628),
                     unfocusedContainerColor = CardBackground,
                     focusedTextColor = TextPrimary,
