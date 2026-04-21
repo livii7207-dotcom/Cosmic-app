@@ -16,8 +16,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -361,16 +359,13 @@ private fun DisconnectedContent(
                     )
 
                     AISCard(modifier = Modifier.fillMaxWidth()) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth(),
-                            userScrollEnabled = false
-                        ) {
-                            items(pairedDevices, key = { it.address }) { device ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            pairedDevices.forEachIndexed { index, device ->
                                 BluetoothDeviceRow(
                                     device = device,
                                     onClick = { onDeviceClick(device) }
                                 )
-                                if (device != pairedDevices.last()) {
+                                if (index < pairedDevices.lastIndex) {
                                     HorizontalDivider(
                                         color = DividerColor,
                                         thickness = 1.dp,
