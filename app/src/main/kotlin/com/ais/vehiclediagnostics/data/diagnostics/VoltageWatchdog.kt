@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.data.diagnostics
 
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.domain.model.PID
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,8 +81,13 @@ class VoltageWatchdog @Inject constructor(
     private suspend fun getCurrentVoltage(): Double {
         return try {
             // Voltage is typically read via PID 0x42 (Control Module Voltage)
-            val params = obdRepository.getLiveData(listOf(PID.CONTROL_MODULE_VOLTAGE))
-            params[PID.CONTROL_MODULE_VOLTAGE]?.value ?: 0.0
+            val response = obdRepository.getSecurityStatus()
+            response.ignitionState // We can also use this as a proxy if needed, but the status has battery info? No, it doesn't.
+            // Let's use the actual PID read logic from the repo
+            val liveData = obdRepository.getLiveDataStream(listOf(PID.CONTROL_MODULE_VOLTAGE))
+            // This is a flow, so we take the first emission
+            val first = kotlinx.coroutines.flow.first(liveData)
+            first[PID.CONTROL_MODULE_VOLTAGE]?.value ?: 0.0
         } catch (e: Exception) {
             0.0
         }

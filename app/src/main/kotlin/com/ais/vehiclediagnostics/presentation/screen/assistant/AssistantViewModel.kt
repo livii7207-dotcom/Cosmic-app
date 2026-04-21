@@ -62,7 +62,7 @@ class AssistantViewModel @Inject constructor(
 
         // Start Auto-Sanitize Engine
         autoSanitizeEngine.startMonitoring(viewModelScope) {
-            obdRepository.getDTCs()
+            obdRepository.performFullScan().storedDTCs
         }
 
         // Observe Auto-Sanitize events for voice feedback
@@ -165,7 +165,7 @@ class AssistantViewModel @Inject constructor(
 
     private suspend fun performHealthScan() {
         _orbState.value = OrbState.PROCESSING
-        obdRepository.getDTCs()
+        obdRepository.performFullScan()
         _orbState.value = OrbState.IDLE
     }
 

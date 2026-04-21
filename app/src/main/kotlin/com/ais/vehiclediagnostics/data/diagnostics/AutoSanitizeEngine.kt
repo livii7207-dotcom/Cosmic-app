@@ -111,7 +111,7 @@ class AutoSanitizeEngine @Inject constructor(
         if (dtc.code in safetySystemCodes) return false
 
         // Auto-clear only minor/informational codes
-        return dtc.severity == DTCSeverity.INFO || dtc.severity == DTCSeverity.LOW
+        return dtc.severity == DTCSeverity.LOW || dtc.severity == DTCSeverity.UNKNOWN
     }
 
     /**

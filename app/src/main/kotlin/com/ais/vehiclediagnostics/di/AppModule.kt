@@ -5,7 +5,10 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.ai.GeminiApiService
+import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.OBDConnection
 import com.ais.vehiclediagnostics.data.voice.VoiceManager
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -20,7 +23,13 @@ import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
-object AppModule {
+abstract class AppModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindOBDConnection(obdRepository: OBDRepository): OBDConnection
+
+    companion object {
 
     @Provides
     @Singleton
@@ -67,5 +76,6 @@ object AppModule {
     @Singleton
     fun provideVoiceManager(@ApplicationContext context: Context): VoiceManager {
         return VoiceManager(context)
+    }
     }
 }

@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.data.obd
 
+import com.ais.vehiclediagnostics.data.security.OBDConnection
 import com.ais.vehiclediagnostics.domain.model.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -11,7 +12,12 @@ import javax.inject.Singleton
 @Singleton
 class OBDRepository @Inject constructor(
     private val obdManager: ActiveOBDManager
-) {
+) : OBDConnection {
+    
+    override suspend fun sendCommand(command: String): String {
+        val response = obdManager.sendCommand(OBDCommand.Raw(command), 5000)
+        return response.cleanResponse
+    }
 
     suspend fun fetchVehicleInfo(): VehicleInfo {
         val vinResponse = obdManager.sendCommand(OBDCommand.RequestVIN, 5000)
