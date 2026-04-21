@@ -2,62 +2,59 @@ package com.ais.vehiclediagnostics.presentation.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ── Design Bible canonical tokens (Section 32.1) ─────────────────────────────
-// color-anchor-bg:      #030305
-// color-surface-muted:  #1A1C1F
-// color-electric-cyan:  #00E5FF
-// color-violet-pulse:   #7A4CFF
-// color-neon-blue:      #3AD1FF
-// color-amber-warning:  #FFB84D
-// color-alert-critical: #FF4D4D
+// ── Cosmic Command "Deep Space Gold" Theme ─────────────────────────────
+// color-anchor-bg:      #00050a (Deep midnight navy)
+// color-primary-accent: #FFD700 (Gold)
+// color-secondary:      #FF8C00 (Dark Orange)
+// color-surface:        #050A14 (Near-black navy)
 
 // ── Primary brand palette ──────────────────────────────────────────────────────
-val AISBlue        = Color(0xFF00E5FF)  // Electric Cyan  — primary identity accent
-val AISBlueDark    = Color(0xFF009DB5)  // Darker cyan
-val AISBlueLight   = Color(0xFF7DF0FF)  // Pale cyan
-val AISTeal        = Color(0xFF00D4B8)  // Teal
-val NeonBlue       = Color(0xFF3AD1FF)  // Neon Blue accent
-val AISViolet      = Color(0xFF7A4CFF)  // Violet Pulse   — secondary identity accent
-val AISVioletLight = Color(0xFFA78BFA)  // Soft violet
-val AISVioletDark  = Color(0xFF4C1D95)  // Near-indigo
+val AISBlue        = Color(0xFFFFD700)  // Gold - Primary accent
+val AISBlueDark    = Color(0xFFB8860B)  // Dark Goldenrod
+val AISBlueLight   = Color(0xFFFFFACD)  // Lemon Chiffon
+val AISTeal        = Color(0xFFFFA500)  // Orange
+val NeonBlue       = Color(0xFFFF8C00)  // Dark Orange accent
+val AISViolet      = Color(0xFFFF4500)  // Orange Red
+val AISVioletLight = Color(0xFFFFE4B5)  // Moccasin
+val AISVioletDark  = Color(0xFF8B4513)  // Saddle Brown
 
 // ── Backgrounds — interstellar dark ───────────────────────────────────────────
-val BackgroundDark         = Color(0xFF030305)  // Anchor BG   — near-black space
-val SurfaceDark            = Color(0xFF09111F)  // Deep navy
-val SurfaceVariant         = Color(0xFF1A1C1F)  // Surface Muted
-val CardBackground         = Color(0xFF0D1628)  // Card navy
-val CardBackgroundElevated = Color(0xFF112040)  // Elevated card
+val BackgroundDark         = Color(0xFF00050A)  // Void State - Deep midnight navy
+val SurfaceDark            = Color(0xFF050A14)  // Deep navy
+val SurfaceVariant         = Color(0xFF0A1428)  // Surface Muted
+val CardBackground         = Color(0xFF0A1428)  // Card navy
+val CardBackgroundElevated = Color(0xFF142850)  // Elevated card
 
 // ── Status / alert scale ──────────────────────────────────────────────────────
-val StatusGood        = Color(0xFF00E676)
+val StatusGood        = Color(0xFF00FF7F)
 val StatusGoodDim     = Color(0xFF003320)
-val StatusWarning     = Color(0xFFFFB84D)  // Amber Warning
+val StatusWarning     = Color(0xFFFFD700)  // Gold
 val StatusWarningDim  = Color(0xFF3D2F00)
-val StatusCritical    = Color(0xFFFF4D4D)  // Alert Critical
+val StatusCritical    = Color(0xFFFF4500)  // Orange Red
 val StatusCriticalDim = Color(0xFF3D0000)
-val StatusInfo        = Color(0xFF00E5FF)
+val StatusInfo        = Color(0xFFFFD700)
 val StatusUnknown     = Color(0xFF546E7A)
 
 // ── Text ──────────────────────────────────────────────────────────────────────
-val TextPrimary   = Color(0xFFEEF2FF)
-val TextSecondary = Color(0xFF94A3B8)
-val TextDim       = Color(0xFF475569)
-val TextOnAccent  = Color(0xFF030305)
+val TextPrimary   = Color(0xFFF8F8FF) // Ghost White
+val TextSecondary = Color(0xFFB0C4DE) // Light Steel Blue
+val TextDim       = Color(0xFF708090) // Slate Gray
+val TextOnAccent  = Color(0xFF00050A)
 
 // ── Gauge / chart ─────────────────────────────────────────────────────────────
-val GaugeRed    = Color(0xFFFF4D4D)
+val GaugeRed    = Color(0xFFFF4500)
 val GaugeOrange = Color(0xFFFF8C00)
-val GaugeYellow = Color(0xFFFFB84D)
-val GaugeGreen  = Color(0xFF00E676)
-val GaugeBlue   = Color(0xFF00E5FF)
+val GaugeYellow = Color(0xFFFFD700)
+val GaugeGreen  = Color(0xFF00FF7F)
+val GaugeBlue   = Color(0xFFFFD700)
 
 // ── Glow borders (neon edge language) ────────────────────────────────────────
-val GlowBlue   = Color(0xFF1A6FD4)
-val GlowViolet = Color(0xFF6D28D9)
+val GlowBlue   = Color(0xFFB8860B)
+val GlowViolet = Color(0xFF8B4513)
 val GlowRed    = Color(0xFFBF1010)
-val GlowCyan   = Color(0xFF0E7490)
-val GlowGreen  = Color(0xFF065F3C)
+val GlowCyan   = Color(0xFFDAA520)
+val GlowGreen  = Color(0xFF2E8B57)
 
 // ── Structural ────────────────────────────────────────────────────────────────
-val DividerColor = Color(0xFF0F2040)
-val BorderColor  = Color(0xFF1E3A5F)
+val DividerColor = Color(0xFF0A1428)
+val BorderColor  = Color(0xFF142850)

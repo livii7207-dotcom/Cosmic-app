@@ -70,8 +70,8 @@ class VoiceManager @Inject constructor(
                         .firstOrNull()
                     selectedVoice?.let { tts.voice = it }
 
-                    tts.setPitch(1.05f)     // Slightly feminine, fully natural
-                    tts.setSpeechRate(1.0f) // Normal conversational pace
+                    tts.setPitch(1.15f)     // Clearly feminine, soft and natural
+                    tts.setSpeechRate(1.05f) // Slightly faster, more energetic/intelligent pace
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)

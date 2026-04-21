@@ -29,7 +29,8 @@ data class AssistantUiState(
     val voiceState: VoiceState = VoiceState(),
     val isMuted: Boolean = false,
     val agentMode: Boolean = false,
-    val liveMetrics: Map<PID, LiveDataParameter> = emptyMap()
+    val liveMetrics: Map<PID, LiveDataParameter> = emptyMap(),
+    val floatingSuggestions: List<String> = premiumSuggestions
 ) {
     companion object {
         val defaultSuggestions = listOf(
@@ -38,6 +39,13 @@ data class AssistantUiState(
             "Is my vehicle safe to drive?",
             "How do I complete a drive cycle?",
             "What causes high coolant temperature?"
+        )
+        val premiumSuggestions = listOf(
+            "Scan Diagnostics",
+            "Read VIN",
+            "Health Check",
+            "Security Status",
+            "Emissions Ready"
         )
     }
 }
@@ -153,8 +161,24 @@ class AssistantViewModel @Inject constructor(
 
     fun clearConversation() {
         _uiState.update {
-            it.copy(messages = emptyList(), suggestedQuestions = AssistantUiState.defaultSuggestions)
+            it.copy(
+                messages = emptyList(),
+                suggestedQuestions = AssistantUiState.defaultSuggestions,
+                floatingSuggestions = AssistantUiState.premiumSuggestions
+            )
         }
+    }
+
+    fun selectFloatingSuggestion(suggestion: String) {
+        val prompt = when (suggestion.lowercase()) {
+            "scan diagnostics" -> "Please scan my vehicle for diagnostic trouble codes and explain what you find."
+            "read vin" -> "Can you read and display my vehicle's VIN?"
+            "health check" -> "Perform a comprehensive health check on my vehicle and tell me if everything is normal."
+            "security status" -> "What is the current security and immobilizer status of my vehicle?"
+            "emissions ready" -> "Is my vehicle ready for an emissions test? Check the readiness monitors."
+            else -> suggestion
+        }
+        sendMessage(prompt)
     }
 
     fun toggleMute() {
