@@ -85,8 +85,8 @@ fun ConnectionScreen(
 
     LaunchedEffect(screenState.uiState) {
         if (screenState.uiState is ConnectionUiState.Connected) {
-            navController.navigate("dashboard") {
-                popUpTo("connection") { inclusive = true }
+            navController.navigate("assistant") {
+                popUpTo("connection") { inclusive = false }
             }
         }
     }
@@ -157,8 +157,9 @@ fun ConnectionScreen(
                         ConnectedContent(
                             capability = uiState.capability,
                             onContinue = {
-                                navController.navigate("dashboard") {
-                                    popUpTo("connection") { inclusive = true }
+                                navController.navigate("assistant") {
+                                    popUpTo("connection") { inclusive = false }
+                                    launchSingleTop = true
                                 }
                             }
                         )

@@ -91,6 +91,9 @@ class AssistantViewModel @Inject constructor(
         // Speech result → send as message
         voiceManager.onSpeechResult = { text -> sendMessage(text) }
 
+        // Start autonomous monitoring engine
+        autonomousEngine.startMonitoring(viewModelScope, _uiState.value.vehicleInfo)
+
         // Collect autonomous insights
         viewModelScope.launch {
             autonomousEngine.insights.collect { insight ->

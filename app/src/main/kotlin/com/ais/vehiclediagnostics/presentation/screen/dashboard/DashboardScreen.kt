@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -35,6 +34,7 @@ import com.ais.vehiclediagnostics.domain.model.VehicleInfo
 import com.ais.vehiclediagnostics.presentation.components.AIOrb
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.OrbState
+import com.ais.vehiclediagnostics.presentation.components.SpaceBackground
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.theme.*
 
@@ -101,16 +101,9 @@ fun DashboardScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF060D1A),
-                        BackgroundDark,
-                        Color(0xFF04080F)
-                    )
-                )
-            )
+            .background(BackgroundDark)
     ) {
+        SpaceBackground(modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -152,24 +145,7 @@ fun DashboardScreen(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
-
-            // ── Engage Agent button ───────────────────────────────────────────
-            EngageAgentButton(onClick = { navController.navigate("assistant") })
-
-            Spacer(Modifier.height(12.dp))
-
-            // ── Tagline ───────────────────────────────────────────────────────
-            Text(
-                text = "Cosmic Auto Intelligence",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 15.sp
-                ),
-                color = AISBlue.copy(alpha = 0.75f)
-            )
-
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
 
             // ── Orbital orb hero ──────────────────────────────────────────────
             val orbState = when {
@@ -179,10 +155,22 @@ fun DashboardScreen(
             }
             AIOrb(
                 state = orbState,
-                size = 72.dp
+                size = 110.dp
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
+
+            // ── Tagline ───────────────────────────────────────────────────────
+            Text(
+                text = "Cosmic Auto Intelligence",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 13.sp
+                ),
+                color = AISBlue.copy(alpha = 0.65f)
+            )
+
+            Spacer(Modifier.height(16.dp))
 
             // ── AI insight strip ──────────────────────────────────────────────
             if (uiState.aiSummary.isNotEmpty()) {
@@ -190,7 +178,7 @@ fun DashboardScreen(
                 Spacer(Modifier.height(16.dp))
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -403,49 +391,6 @@ private fun FeatureTileCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = tile.glowColor.copy(alpha = 0.85f),
                 fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-// ── Engage Agent button ───────────────────────────────────────────────────────
-
-@Composable
-private fun EngageAgentButton(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .padding(horizontal = 24.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(50.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        AISVioletDark.copy(alpha = 0.85f),
-                        Color(0xFF0B2558).copy(alpha = 0.9f),
-                        AISVioletDark.copy(alpha = 0.85f)
-                    )
-                )
-            )
-            .border(
-                width = 2.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(AISBlue.copy(alpha = 0.9f), AISVioletLight, AISBlue.copy(alpha = 0.9f))
-                ),
-                shape = RoundedCornerShape(50.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Stars, null, tint = AISBlue, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "Talk to ORION",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
             )
         }
     }

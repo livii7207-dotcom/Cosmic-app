@@ -46,30 +46,30 @@ fun SpaceBackground(modifier: Modifier = Modifier) {
         val n1y = h * (0.20f + cos(nebulaDrift * 2 * PI.toFloat()) * 0.03f)
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0x1A6040CC), Color(0x08402090), Color.Transparent),
+                listOf(Color(0x427A4CFF), Color(0x22402090), Color.Transparent),
                 center = Offset(n1x, n1y), radius = w * 0.65f
             ),
             radius = w * 0.65f, center = Offset(n1x, n1y)
         )
 
-        // ── Nebula 2 — deep blue right-center ────────────────────────────
+        // ── Nebula 2 — electric cyan right-center ────────────────────────
         val n2x = w * (0.82f + cos(nebulaDrift * 2 * PI.toFloat()) * 0.04f)
         val n2y = h * (0.50f + sin(nebulaDrift * 2 * PI.toFloat()) * 0.05f)
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0x14004488), Color(0x08002255), Color.Transparent),
+                listOf(Color(0x3800E5FF), Color(0x1800A8CC), Color.Transparent),
                 center = Offset(n2x, n2y), radius = w * 0.55f
             ),
             radius = w * 0.55f, center = Offset(n2x, n2y)
         )
 
-        // ── Nebula 3 — teal hint bottom ────────────────────────────────
+        // ── Nebula 3 — deep cyan bottom-center ─────────────────────────
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0x0C003344), Color.Transparent),
-                center = Offset(w * 0.5f, h * 0.85f), radius = w * 0.5f
+                listOf(Color(0x2C0099BB), Color(0x14004488), Color.Transparent),
+                center = Offset(w * 0.5f, h * 0.85f), radius = w * 0.55f
             ),
-            radius = w * 0.5f, center = Offset(w * 0.5f, h * 0.85f)
+            radius = w * 0.55f, center = Offset(w * 0.5f, h * 0.85f)
         )
 
         // ── Stars ──────────────────────────────────────────────────────
