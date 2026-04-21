@@ -257,16 +257,22 @@ class SecurityProtocol @Inject constructor(
         // Extract hex bytes from OBD response
         val hexPattern = Regex("[0-9A-Fa-f]{2}")
         val matches = hexPattern.findAll(response)
-        return matches.map { it.value.toInt(16).toByte() }.toByteArray()
+        val byteList = matches.map { it.value.toInt(16).toByte() }.toList()
+        val byteArray = ByteArray(byteList.size)
+        byteList.forEachIndexed { index, byte -> byteArray[index] = byte }
+        return byteArray
     }
 
     private fun calculateKeyFromSeed(seed: ByteArray): ByteArray {
         // Simplified seed-key algorithm (XOR with magic constant)
         // Real implementation would use OEM-specific algorithms (GM, Ford, Stellantis, etc.)
         val magicKey = byteArrayOf(0x12, 0x34, 0x56, 0x78)
-        return seed.mapIndexed { index, byte ->
+        val byteList = seed.mapIndexed { index, byte ->
             (byte.toInt() xor magicKey[index % magicKey.size].toInt()).toByte()
-        }.toByteArray()
+        }
+        val byteArray = ByteArray(byteList.size)
+        byteList.forEachIndexed { index, byte -> byteArray[index] = byte }
+        return byteArray
     }
 
     private fun extractHexFromResponse(response: String): String {

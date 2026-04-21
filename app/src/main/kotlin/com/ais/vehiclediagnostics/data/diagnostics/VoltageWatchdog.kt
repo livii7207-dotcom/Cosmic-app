@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.data.diagnostics
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.domain.model.PID
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,7 +87,7 @@ class VoltageWatchdog @Inject constructor(
             // Let's use the actual PID read logic from the repo
             val liveData = obdRepository.getLiveDataStream(listOf(PID.CONTROL_MODULE_VOLTAGE))
             // This is a flow, so we take the first emission
-            val dataMap = kotlinx.coroutines.flow.first(liveData)
+            val dataMap = liveData.first()
             dataMap[PID.CONTROL_MODULE_VOLTAGE]?.value ?: 0.0
         } catch (e: Exception) {
             0.0
