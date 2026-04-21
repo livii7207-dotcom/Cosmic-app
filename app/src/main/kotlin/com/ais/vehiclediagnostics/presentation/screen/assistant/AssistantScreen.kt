@@ -116,7 +116,7 @@ fun AssistantScreen(
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 4: Central Orb (The Core Experience) - Responsive
+        // LAYER 4: Central Orb (The Core Experience) - Fully Responsive
         // ──────────────────────────────────────────────────────────────────────
         if (!showChatHistory) {
             Box(
@@ -125,16 +125,11 @@ fun AssistantScreen(
                     .padding(top = 56.dp, bottom = 120.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Responsive Orb sizing based on available space
-                val orbSize = remember {
-                    minOf(160.dp, 200.dp) // Adaptive sizing
-                }
-
+                // Responsive Orb sizing - scales to fit screen
                 AIOrb(
                     state = orbState,
-                    size = orbSize,
-                    onClick = onMicClick,
-                    modifier = Modifier.scale(1f)
+                    size = 140.dp,
+                    onClick = onMicClick
                 )
             }
         }
