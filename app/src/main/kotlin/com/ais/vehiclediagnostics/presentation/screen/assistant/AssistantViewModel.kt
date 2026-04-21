@@ -72,10 +72,32 @@ class AssistantViewModel @Inject constructor(
             }
         }
 
-        // Initial Greeting
+        // Initial Greeting with Status Report
         viewModelScope.launch {
-            orionVoiceEngine.setUserName("Joshua") // Personalize for the user
-            orionVoiceEngine.speakConnectionStatus("Sierra", true)
+            orionVoiceEngine.setUserName("Joshua")
+            
+            val initialMessage = "Welcome to ORION. I'm your vehicle diagnostics AI assistant.\n\n" +
+                "**Current Capabilities:**\n" +
+                "• Real-time OBD-II diagnostics and fault code analysis\n" +
+                "• Live vehicle data monitoring and interpretation\n" +
+                "• Immobilizer bypass and security code procedures\n" +
+                "• Dashboard clearing and module diagnostics\n" +
+                "• Key programming and transponder management\n" +
+                "• Battery and electrical system analysis\n" +
+                "• CAN-bus communication diagnostics\n\n" +
+                "**To get started:**\n" +
+                "1. Connect an OBD-II adapter via Bluetooth\n" +
+                "2. Ask me about your vehicle's status\n" +
+                "3. I'll provide real-time diagnostics and guidance\n\n" +
+                "What would you like to know about your vehicle?"
+            
+            _uiState.update { state ->
+                state.copy(
+                    messages = listOf(
+                        ChatMessage(MessageRole.ASSISTANT, initialMessage)
+                    )
+                )
+            }
         }
     }
 
