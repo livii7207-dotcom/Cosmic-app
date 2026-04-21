@@ -31,7 +31,8 @@ data class GeminiContent(
 )
 
 data class GeminiPart(
-    val text: String
+    val text: String? = null,
+    val thought: Boolean? = null
 )
 
 data class GeminiGenerationConfig(

@@ -131,7 +131,7 @@ fun AssistantScreen(
                 }
 
                 // Orbital idle state: orb in center, command words orbiting it
-                if (state.messages.size <= 1 && !state.isTyping) {
+                if (state.messages.isEmpty() && !state.isTyping) {
                     val orbitalCommands = remember(state.suggestedQuestions) {
                         state.suggestedQuestions.take(4).map { q ->
                             q to when {

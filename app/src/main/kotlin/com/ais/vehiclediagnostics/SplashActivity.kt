@@ -5,8 +5,8 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -26,7 +26,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -44,6 +43,7 @@ import kotlinx.coroutines.delay
 class SplashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
             AISTheme {
                 SplashScreen {
@@ -58,17 +58,17 @@ class SplashActivity : ComponentActivity() {
 @Composable
 private fun SplashScreen(onFinished: () -> Unit) {
     LaunchedEffect(Unit) {
-        delay(3200)
+        delay(3000)
         onFinished()
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "dance")
+    val infiniteTransition = rememberInfiniteTransition(label = "orion")
 
     val sway by infiniteTransition.animateFloat(
         initialValue = -1f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(550, easing = FastOutSlowInEasing),
+            animation = tween(2200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "sway"
@@ -78,33 +78,23 @@ private fun SplashScreen(onFinished: () -> Unit) {
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(275, easing = FastOutSlowInEasing),
+            animation = tween(1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "bounce"
     )
 
-    val step by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(550, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "step"
-    )
-
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF080C10)),
+            .background(Color(0xFF030305)),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = size.width / 2f + sway * 28f
-            val cy = size.height / 2f - bounce * 18f - size.height * 0.05f
-            val u = size.width / 8.5f
-            drawHelloKittyRobber(cx, cy, u, step)
+            val cx = size.width / 2f + sway * 18f
+            val cy = size.height / 2f - bounce * 12f - size.height * 0.06f
+            val u  = size.width / 6.5f
+            drawOrionCharacter(cx, cy, u)
         }
 
         Column(
@@ -115,14 +105,14 @@ private fun SplashScreen(onFinished: () -> Unit) {
         ) {
             Text(
                 text = "COSMIC",
-                color = Color(0xFF48CAE4),
+                color = Color(0xFF00E5FF),
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 6.sp
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Vehicle Diagnostics",
+                text = "Powered by ORION",
                 color = Color(0x99FFFFFF),
                 fontSize = 13.sp
             )
@@ -130,208 +120,246 @@ private fun SplashScreen(onFinished: () -> Unit) {
     }
 }
 
-private fun DrawScope.drawHelloKittyRobber(cx: Float, cy: Float, u: Float, step: Float) {
-    val white = Color.White
-    val black = Color.Black
-    val pink = Color(0xFFFF99BB)
-    val darkGray = Color(0xFF1C1C1C)
-    val red = Color(0xFFDD0033)
-    val bagColor = Color(0xFF2D2D2D)
-    val whiskerColor = Color(0xFFAAAAAA)
-    val lineStroke = (u * 0.045f).coerceAtLeast(1.5f)
+// ── ORION character: southern blonde woman, cowboy hat, headlight top ──────────
 
-    // Hello Kitty: nearly circular head (wide/flat = rat-like, round = correct)
-    val headRx = 1.30f * u
-    val headRy = 1.30f * u
-    val headCy = cy
+private fun DrawScope.drawOrionCharacter(cx: Float, cy: Float, u: Float) {
+    val skin       = Color(0xFFF5C9A0)
+    val hairGold   = Color(0xFFFFD54F)
+    val hairShadow = Color(0xFFFFAB00)
+    val hatBrown   = Color(0xFF8D5524)
+    val hatDark    = Color(0xFF6D3A1A)
+    val hatBand    = Color(0xFF3D1E08)
+    val chromeDark = Color(0xFF90A4AE)
+    val chrome     = Color(0xFFCFD8DC)
+    val lensAmber  = Color(0xFFFFF176)
+    val eyeDark    = Color(0xFF1A0A00)
+    val irisGreen  = Color(0xFF7CB342)
+    val lipColor   = Color(0xFFE91E63)
+    val lsw        = (u * 0.042f).coerceAtLeast(1.5f)
 
-    val swingT = if (step < 0.5f) step * 2f else (1f - step) * 2f
+    val fRx = 0.90f * u
+    val fRy = 1.05f * u
 
-    // ── HEAD ────────────────────────────────────────────────────────
-    // Draw head FIRST so ears (drawn later) sit on top of it
-    drawOval(
-        color = white,
-        topLeft = Offset(cx - headRx, headCy - headRy),
-        size = Size(headRx * 2f, headRy * 2f)
-    )
-
-    // ── BEANIE HAT (drawn before ears so ears poke through) ─────────
-    val beanieColor = Color(0xFF2A2A2A)
-    val beanieBrimColor = Color(0xFF1A1A1A)
-    val brimY = headCy - 0.54f * u
-    val beanieDome = Path().apply {
-        moveTo(cx - headRx * 1.06f, brimY)
+    // ── BACK HAIR (drawn first — behind everything) ──────────────────
+    val hairL = Path().apply {
+        moveTo(cx - 0.65f * u, cy - 0.75f * u)
         cubicTo(
-            cx - headRx * 1.06f, headCy - headRy * 1.60f,
-            cx + headRx * 1.06f, headCy - headRy * 1.60f,
-            cx + headRx * 1.06f, brimY
+            cx - 1.55f * u, cy - 0.20f * u,
+            cx - 1.80f * u, cy + 1.00f * u,
+            cx - 1.45f * u, cy + 2.45f * u
+        )
+        cubicTo(
+            cx - 1.20f * u, cy + 2.85f * u,
+            cx - 0.75f * u, cy + 2.95f * u,
+            cx - 0.45f * u, cy + 2.60f * u
+        )
+        cubicTo(
+            cx - 0.56f * u, cy + 1.72f * u,
+            cx - 0.62f * u, cy + 0.65f * u,
+            cx - 0.78f * u, cy + 0.04f * u
         )
         close()
     }
-    drawPath(beanieDome, beanieColor)
-    drawRoundRect(
-        color = beanieBrimColor,
-        topLeft = Offset(cx - headRx * 1.17f, brimY - 0.09f * u),
-        size = Size(headRx * 2.34f, 0.28f * u),
-        cornerRadius = CornerRadius(0.11f * u)
-    )
+    drawPath(hairL, hairGold)
 
-    // ── EARS — pointed cat-ear triangles ────────────────────────────
-    val earLx    = cx - 0.62f * u
-    val earRx    = cx + 0.62f * u
-    val earHalfW = 0.38f * u
-    val earBaseY = headCy - headRy + 0.18f * u
-    val earTipY  = headCy - headRy - 0.72f * u
-
-    val leftEar = Path().apply {
-        moveTo(earLx - earHalfW, earBaseY); lineTo(earLx, earTipY); lineTo(earLx + earHalfW, earBaseY); close()
+    val hairR = Path().apply {
+        moveTo(cx + 0.65f * u, cy - 0.75f * u)
+        cubicTo(
+            cx + 1.55f * u, cy - 0.20f * u,
+            cx + 1.80f * u, cy + 1.00f * u,
+            cx + 1.45f * u, cy + 2.45f * u
+        )
+        cubicTo(
+            cx + 1.20f * u, cy + 2.85f * u,
+            cx + 0.75f * u, cy + 2.95f * u,
+            cx + 0.45f * u, cy + 2.60f * u
+        )
+        cubicTo(
+            cx + 0.56f * u, cy + 1.72f * u,
+            cx + 0.62f * u, cy + 0.65f * u,
+            cx + 0.78f * u, cy + 0.04f * u
+        )
+        close()
     }
-    drawPath(leftEar, white)
-    val leftInnerEar = Path().apply {
-        moveTo(earLx - earHalfW * 0.55f, earBaseY - 0.06f * u); lineTo(earLx, earTipY + 0.18f * u); lineTo(earLx + earHalfW * 0.55f, earBaseY - 0.06f * u); close()
+    drawPath(hairR, hairGold)
+
+    // Hair depth lines
+    drawLine(hairShadow.copy(alpha = 0.38f),
+        Offset(cx - 1.28f * u, cy + 0.25f * u), Offset(cx - 1.00f * u, cy + 2.15f * u),
+        lsw, StrokeCap.Round)
+    drawLine(hairShadow.copy(alpha = 0.38f),
+        Offset(cx + 1.28f * u, cy + 0.25f * u), Offset(cx + 1.00f * u, cy + 2.15f * u),
+        lsw, StrokeCap.Round)
+
+    // ── FACE ────────────────────────────────────────────────────────
+    drawOval(skin,
+        topLeft = Offset(cx - fRx, cy - fRy),
+        size = Size(fRx * 2f, fRy * 2f))
+
+    // Subtle jaw shading
+    drawOval(skin.copy(alpha = 0.30f),
+        topLeft = Offset(cx - fRx * 0.80f, cy + fRy * 0.35f),
+        size = Size(fRx * 1.60f, fRy * 0.70f))
+
+    // ── COWBOY HAT ──────────────────────────────────────────────────
+    val brimY = cy - fRy + 0.06f * u
+
+    // Crown
+    val crown = Path().apply {
+        moveTo(cx - 0.82f * u, brimY)
+        lineTo(cx - 0.72f * u, brimY - 1.38f * u)
+        cubicTo(
+            cx - 0.50f * u, brimY - 1.55f * u,
+            cx + 0.50f * u, brimY - 1.55f * u,
+            cx + 0.72f * u, brimY - 1.38f * u
+        )
+        lineTo(cx + 0.82f * u, brimY)
+        close()
     }
-    drawPath(leftInnerEar, pink)
+    drawPath(crown, hatBrown)
 
-    val rightEar = Path().apply {
-        moveTo(earRx - earHalfW, earBaseY); lineTo(earRx, earTipY); lineTo(earRx + earHalfW, earBaseY); close()
+    // Classic cowboy hat dip (pinch crease at top)
+    val dip = Path().apply {
+        moveTo(cx - 0.50f * u, brimY - 1.38f * u)
+        cubicTo(
+            cx - 0.18f * u, brimY - 1.62f * u,
+            cx + 0.18f * u, brimY - 1.62f * u,
+            cx + 0.50f * u, brimY - 1.38f * u
+        )
     }
-    drawPath(rightEar, white)
-    val rightInnerEar = Path().apply {
-        moveTo(earRx - earHalfW * 0.55f, earBaseY - 0.06f * u); lineTo(earRx, earTipY + 0.18f * u); lineTo(earRx + earHalfW * 0.55f, earBaseY - 0.06f * u); close()
+    drawPath(dip, hatDark.copy(alpha = 0.55f), style = Stroke(width = lsw))
+
+    // Hat band
+    drawRect(hatBand,
+        topLeft = Offset(cx - 0.84f * u, brimY - 0.42f * u),
+        size = Size(1.68f * u, 0.26f * u))
+
+    // Brim underside (dark oval, wider)
+    drawOval(hatDark,
+        topLeft = Offset(cx - 1.62f * u, brimY - 0.22f * u),
+        size = Size(3.24f * u, 0.46f * u))
+    // Brim top face (lighter)
+    drawOval(hatBrown,
+        topLeft = Offset(cx - 1.55f * u, brimY - 0.16f * u),
+        size = Size(3.10f * u, 0.34f * u))
+
+    // ── BANGS — blonde hair at forehead under hat ───────────────────
+    val bangs = Path().apply {
+        moveTo(cx - fRx * 0.92f, cy - fRy * 0.64f)
+        cubicTo(
+            cx - 0.44f * u, cy - fRy * 1.10f,
+            cx + 0.44f * u, cy - fRy * 1.10f,
+            cx + fRx * 0.92f, cy - fRy * 0.64f
+        )
+        cubicTo(
+            cx + 0.56f * u, cy - fRy * 0.48f,
+            cx + 0.20f * u, cy - fRy * 0.42f,
+            cx, cy - fRy * 0.44f
+        )
+        cubicTo(
+            cx - 0.20f * u, cy - fRy * 0.42f,
+            cx - 0.56f * u, cy - fRy * 0.48f,
+            cx - fRx * 0.92f, cy - fRy * 0.64f
+        )
+        close()
     }
-    drawPath(rightInnerEar, pink)
+    drawPath(bangs, hairGold)
 
-    // ── BOW (near tip of right ear) ──────────────────────────────────
-    drawBow(earRx + 0.10f * u, earTipY + 0.20f * u, 0.36f * u, red)
+    // ── EYES ────────────────────────────────────────────────────────
+    val eLx = cx - 0.36f * u
+    val eRx = cx + 0.36f * u
+    val eY  = cy - 0.10f * u
+    val eW  = 0.24f * u
+    val eH  = 0.15f * u
 
-    // ── BURGLAR MASK ────────────────────────────────────────────────
-    val maskH = 0.52f * u
-    val maskW = headRx * 1.84f
-    val maskCy = headCy + 0.04f * u
-    drawRoundRect(
-        color = black,
-        topLeft = Offset(cx - maskW / 2f, maskCy - maskH / 2f),
-        size = Size(maskW, maskH),
-        cornerRadius = CornerRadius(maskH * 0.45f)
-    )
-
-    // Eye holes
-    val eyeR = 0.17f * u
-    val eyeLx = cx - 0.50f * u
-    val eyeRx = cx + 0.50f * u
-    drawCircle(white, eyeR, Offset(eyeLx, maskCy))
-    drawCircle(white, eyeR, Offset(eyeRx, maskCy))
-    drawCircle(black, eyeR * 0.55f, Offset(eyeLx, maskCy))
-    drawCircle(black, eyeR * 0.55f, Offset(eyeRx, maskCy))
+    drawOval(Color.White,
+        topLeft = Offset(eLx - eW, eY - eH), size = Size(eW * 2f, eH * 2f))
+    drawOval(Color.White,
+        topLeft = Offset(eRx - eW, eY - eH), size = Size(eW * 2f, eH * 2f))
+    drawCircle(irisGreen, eW * 0.72f, Offset(eLx, eY))
+    drawCircle(irisGreen, eW * 0.72f, Offset(eRx, eY))
+    drawCircle(eyeDark, eW * 0.46f, Offset(eLx, eY))
+    drawCircle(eyeDark, eW * 0.46f, Offset(eRx, eY))
     // Shine
-    drawCircle(white, eyeR * 0.28f, Offset(eyeLx + eyeR * 0.3f, maskCy - eyeR * 0.3f))
-    drawCircle(white, eyeR * 0.28f, Offset(eyeRx + eyeR * 0.3f, maskCy - eyeR * 0.3f))
+    drawCircle(Color.White, eW * 0.20f, Offset(eLx + eW * 0.26f, eY - eH * 0.40f))
+    drawCircle(Color.White, eW * 0.20f, Offset(eRx + eW * 0.26f, eY - eH * 0.40f))
+    // Upper lash line
+    drawLine(eyeDark,
+        Offset(eLx - eW, eY - eH * 0.72f), Offset(eLx + eW * 1.12f, eY - eH * 0.82f),
+        lsw, StrokeCap.Round)
+    drawLine(eyeDark,
+        Offset(eRx - eW * 1.12f, eY - eH * 0.82f), Offset(eRx + eW, eY - eH * 0.72f),
+        lsw, StrokeCap.Round)
 
     // ── NOSE ────────────────────────────────────────────────────────
-    drawOval(
-        color = pink,
-        topLeft = Offset(cx - 0.13f * u, headCy + 0.50f * u),
-        size = Size(0.26f * u, 0.17f * u)
-    )
+    drawCircle(Color(0xFFD4956A), 0.055f * u, Offset(cx - 0.09f * u, cy + 0.30f * u))
+    drawCircle(Color(0xFFD4956A), 0.055f * u, Offset(cx + 0.09f * u, cy + 0.30f * u))
 
-    // ── WHISKERS (3 per side, short horizontal lines) ────────────────
-    val wX0 = 0.15f * u
-    val wX1 = 1.22f * u
-    val wY  = headCy + 0.52f * u
-    drawLine(whiskerColor, Offset(cx - wX0, wY - 0.11f * u), Offset(cx - wX1, wY - 0.24f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx - wX0, wY),              Offset(cx - wX1, wY),              lineStroke)
-    drawLine(whiskerColor, Offset(cx - wX0, wY + 0.11f * u), Offset(cx - wX1, wY + 0.24f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx + wX0, wY - 0.11f * u), Offset(cx + wX1, wY - 0.24f * u), lineStroke)
-    drawLine(whiskerColor, Offset(cx + wX0, wY),              Offset(cx + wX1, wY),              lineStroke)
-    drawLine(whiskerColor, Offset(cx + wX0, wY + 0.11f * u), Offset(cx + wX1, wY + 0.24f * u), lineStroke)
-
-    // ── BODY (striped shirt) ────────────────────────────────────────
-    val bodyTop = headCy + headRy * 0.82f
-    val bodyH = 2.4f * u
-    val bodyBottom = bodyTop + bodyH
-    val bodyLeft = cx - 1.0f * u
-    val bodyW = 2.0f * u
-    val stripes = 5
-    val sh = bodyH / stripes
-    for (i in 0 until stripes) {
-        drawRect(
-            color = if (i % 2 == 0) white else black,
-            topLeft = Offset(bodyLeft, bodyTop + i * sh),
-            size = Size(bodyW, sh)
+    // ── LIPS ────────────────────────────────────────────────────────
+    val lips = Path().apply {
+        moveTo(cx - 0.22f * u, cy + 0.58f * u)
+        cubicTo(
+            cx - 0.10f * u, cy + 0.47f * u,
+            cx + 0.10f * u, cy + 0.47f * u,
+            cx + 0.22f * u, cy + 0.58f * u
         )
-    }
-
-    // ── ARMS ────────────────────────────────────────────────────────
-    val armW = 0.42f * u
-    val armLen = 1.25f * u
-    val armY = bodyTop + 0.55f * u
-    val armSwing = (swingT - 0.5f) * 0.5f * u
-
-    // Left arm (striped)
-    val laY = armY + armSwing
-    drawRect(white, topLeft = Offset(bodyLeft - armLen, laY), size = Size(armLen, armW))
-    drawRect(black, topLeft = Offset(bodyLeft - armLen, laY), size = Size(armLen, armW * 0.3f))
-    drawRect(black, topLeft = Offset(bodyLeft - armLen, laY + armW * 0.65f), size = Size(armLen, armW * 0.3f))
-
-    // Right arm (striped, holding bag)
-    val raX = cx + 1.0f * u
-    val raY = armY - armSwing
-    drawRect(white, topLeft = Offset(raX, raY), size = Size(armLen, armW))
-    drawRect(black, topLeft = Offset(raX, raY), size = Size(armLen, armW * 0.3f))
-    drawRect(black, topLeft = Offset(raX, raY + armW * 0.65f), size = Size(armLen, armW * 0.3f))
-
-    // ── SWAG BAG ────────────────────────────────────────────────────
-    val bagCx = raX + armLen + 0.55f * u
-    val bagCy = raY + armW / 2f + 0.75f * u
-    val bagR = 0.7f * u
-    drawCircle(bagColor, bagR, Offset(bagCx, bagCy))
-    drawCircle(Color(0xFF3A3A3A), 0.18f * u, Offset(bagCx, bagCy - bagR + 0.08f * u))
-
-    // Dollar sign
-    val dStroke = (u * 0.055f).coerceAtLeast(2f)
-    val arcSize = Size(0.38f * u, 0.26f * u)
-    drawLine(white, Offset(bagCx, bagCy - 0.42f * u), Offset(bagCx, bagCy + 0.42f * u), dStroke, StrokeCap.Round)
-    drawArc(white, 0f, -180f, false,
-        topLeft = Offset(bagCx - 0.19f * u, bagCy - 0.40f * u), size = arcSize,
-        style = Stroke(width = dStroke))
-    drawArc(white, 180f, -180f, false,
-        topLeft = Offset(bagCx - 0.19f * u, bagCy + 0.10f * u), size = arcSize,
-        style = Stroke(width = dStroke))
-
-    // ── LEGS ────────────────────────────────────────────────────────
-    val legW = 0.6f * u
-    val legH = 1.7f * u
-    val legSwing = (swingT - 0.5f) * 0.35f * u
-
-    val llX = bodyLeft + 0.15f * u + legSwing
-    drawRect(darkGray, topLeft = Offset(llX, bodyBottom), size = Size(legW, legH))
-    drawOval(black,
-        topLeft = Offset(llX - 0.12f * u, bodyBottom + legH - 0.22f * u),
-        size = Size(legW + 0.38f * u, 0.46f * u))
-
-    val rlX = cx + 0.25f * u - legSwing
-    drawRect(darkGray, topLeft = Offset(rlX, bodyBottom), size = Size(legW, legH))
-    drawOval(black,
-        topLeft = Offset(rlX - 0.12f * u, bodyBottom + legH - 0.22f * u),
-        size = Size(legW + 0.38f * u, 0.46f * u))
-}
-
-private fun DrawScope.drawBow(cx: Float, cy: Float, size: Float, color: Color) {
-    val leftWing = Path().apply {
-        moveTo(cx, cy)
-        cubicTo(cx - size * 0.4f, cy - size * 0.9f, cx - size * 1.4f, cy - size * 0.4f, cx - size * 1.2f, cy)
-        cubicTo(cx - size * 1.4f, cy + size * 0.4f, cx - size * 0.4f, cy + size * 0.7f, cx, cy)
+        cubicTo(
+            cx + 0.14f * u, cy + 0.72f * u,
+            cx - 0.14f * u, cy + 0.72f * u,
+            cx - 0.22f * u, cy + 0.58f * u
+        )
         close()
     }
-    drawPath(leftWing, color)
+    drawPath(lips, lipColor)
 
-    val rightWing = Path().apply {
-        moveTo(cx, cy)
-        cubicTo(cx + size * 0.4f, cy - size * 0.9f, cx + size * 1.4f, cy - size * 0.4f, cx + size * 1.2f, cy)
-        cubicTo(cx + size * 1.4f, cy + size * 0.4f, cx + size * 0.4f, cy + size * 0.7f, cx, cy)
-        close()
-    }
-    drawPath(rightWing, color)
+    // ── NECK ────────────────────────────────────────────────────────
+    drawRect(skin.copy(alpha = 0.88f),
+        topLeft = Offset(cx - 0.20f * u, cy + fRy - 0.14f * u),
+        size = Size(0.40f * u, 0.44f * u))
 
-    drawCircle(Color(0xFFFF2255), size * 0.22f, Offset(cx, cy))
+    // ── HEADLIGHT BIKINI TOP ─────────────────────────────────────────
+    val chY  = cy + fRy + 0.36f * u
+    val hlW  = 0.70f * u
+    val hlH  = 0.44f * u
+    val gap  = 0.10f * u
+    val hlLx = cx - gap / 2f - hlW
+    val hlRx = cx + gap / 2f
+
+    // Outer glow halo (behind everything)
+    drawOval(Color(0x38FFE57F),
+        topLeft = Offset(hlLx - 0.16f * u, chY - 0.14f * u),
+        size = Size(hlW + 0.32f * u, hlH + 0.28f * u))
+    drawOval(Color(0x38FFE57F),
+        topLeft = Offset(hlRx - 0.16f * u, chY - 0.14f * u),
+        size = Size(hlW + 0.32f * u, hlH + 0.28f * u))
+
+    // Chrome outer bezel
+    drawOval(chromeDark,
+        topLeft = Offset(hlLx - 0.09f * u, chY - 0.09f * u),
+        size = Size(hlW + 0.18f * u, hlH + 0.18f * u))
+    drawOval(chromeDark,
+        topLeft = Offset(hlRx - 0.09f * u, chY - 0.09f * u),
+        size = Size(hlW + 0.18f * u, hlH + 0.18f * u))
+
+    // Amber lens
+    drawOval(lensAmber, topLeft = Offset(hlLx, chY), size = Size(hlW, hlH))
+    drawOval(lensAmber, topLeft = Offset(hlRx, chY), size = Size(hlW, hlH))
+
+    // Inner white reflector (the actual bulb)
+    drawOval(Color.White,
+        topLeft = Offset(hlLx + hlW * 0.22f, chY + hlH * 0.19f),
+        size = Size(hlW * 0.52f, hlH * 0.56f))
+    drawOval(Color.White,
+        topLeft = Offset(hlRx + hlW * 0.22f, chY + hlH * 0.19f),
+        size = Size(hlW * 0.52f, hlH * 0.56f))
+
+    // Chrome inner ring outline
+    drawOval(chrome.copy(alpha = 0.65f),
+        topLeft = Offset(hlLx + 0.04f * u, chY + 0.04f * u),
+        size = Size(hlW - 0.08f * u, hlH - 0.08f * u),
+        style = Stroke(width = lsw * 0.55f))
+    drawOval(chrome.copy(alpha = 0.65f),
+        topLeft = Offset(hlRx + 0.04f * u, chY + 0.04f * u),
+        size = Size(hlW - 0.08f * u, hlH - 0.08f * u),
+        style = Stroke(width = lsw * 0.55f))
 }

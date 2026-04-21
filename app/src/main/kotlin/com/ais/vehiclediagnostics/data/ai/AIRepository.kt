@@ -371,8 +371,11 @@ class AIRepository @Inject constructor(
             val response = callWithRetry {
                 apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
             }
-            val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                ?: "No response received."
+            val parts = response.candidates?.firstOrNull()?.content?.parts ?: emptyList()
+            val text = parts.filter { it.thought != true }
+                           .lastOrNull { !it.text.isNullOrBlank() }?.text
+                       ?: parts.lastOrNull()?.text
+                       ?: "No response received."
             emit(text)
         } catch (e: Exception) {
             val msg = when {
@@ -399,8 +402,11 @@ class AIRepository @Inject constructor(
         val response = callWithRetry {
             apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
         }
-        return response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-            ?: "Unable to generate explanation."
+        val parts = response.candidates?.firstOrNull()?.content?.parts ?: emptyList()
+        return parts.filter { it.thought != true }
+                    .lastOrNull { !it.text.isNullOrBlank() }?.text
+               ?: parts.lastOrNull()?.text
+               ?: "Unable to generate explanation."
     }
 
     private fun isCapabilityQuery(message: String): Boolean {
