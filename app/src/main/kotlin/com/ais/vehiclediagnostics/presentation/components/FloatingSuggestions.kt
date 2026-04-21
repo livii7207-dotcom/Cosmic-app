@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -26,9 +25,9 @@ import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /**
- * FloatingSuggestions: Renders dynamically changing suggestion cards that float and drift
- * around the screen in a natural, organic motion pattern. Cards periodically change/rotate
- * from a pool of available suggestions.
+ * FloatingSuggestions: Renders large, stationary suggestion cards positioned around the Orb
+ * Cards are positioned at fixed cardinal directions (top, bottom, left, right) and change
+ * suggestions periodically while maintaining their positions.
  */
 @Composable
 fun FloatingSuggestions(
@@ -51,32 +50,21 @@ fun FloatingSuggestions(
         )
     }
 
-    // Currently displayed suggestions (subset of pool)
+    // Currently displayed suggestions (4 cards at cardinal positions)
     var displayedSuggestions by remember { mutableStateOf(suggestions.take(4)) }
     
-    // Infinite transition for continuous animation
+    // Infinite transition for subtle floating animation
     val t = rememberInfiniteTransition(label = "floating")
 
-    // Drifting animation for natural floating motion
-    val driftT by t.animateFloat(
+    // Gentle floating animation (vertical bob only, no movement)
+    val floatY by t.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
+        targetValue = 20f,
         animationSpec = infiniteRepeatable(
-            animation = tween(12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(3000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "drift"
-    )
-
-    // Rotation for subtle card spin
-    val rotationT by t.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(20000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotation"
+        label = "float_y"
     )
 
     // Suggestion cycling: change suggestions every 5 seconds
@@ -90,105 +78,79 @@ fun FloatingSuggestions(
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // Define cardinal positions around the Orb
+        val positions = listOf(
+            Triple(0, -220, "TOP"),      // Top
+            Triple(0, 220, "BOTTOM"),    // Bottom
+            Triple(-220, 0, "LEFT"),     // Left
+            Triple(220, 0, "RIGHT")      // Right
+        )
+
         displayedSuggestions.forEachIndexed { index, label ->
-            // Create unique floating paths for each card
-            val seed = label.hashCode()
-            val random = Random(seed)
-            
-            // Randomized floating path parameters
-            val baseAngle = (index * 90f) // Spread cards around
-            val floatRadius = 140f + random.nextFloat() * 40f // Vary distance from center
-            val floatSpeed = 8000 + random.nextInt(4000) // Vary animation speed
-            val wobbleAmount = 30f + random.nextFloat() * 20f // Vary wobble
-            
-            // Floating motion: smooth sine/cosine wave
-            val floatT by t.animateFloat(
-                initialValue = 0f,
-                targetValue = 2 * PI.toFloat(),
-                animationSpec = infiniteRepeatable(
-                    animation = tween(floatSpeed, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "float_$index"
-            )
+            if (index < positions.size) {
+                val (baseX, baseY, _) = positions[index]
+                
+                // Apply gentle vertical bobbing
+                val offsetY = baseY + floatY * (if (index % 2 == 0) 1f else -1f)
 
-            // Vertical bobbing motion
-            val bobT by t.animateFloat(
-                initialValue = 0f,
-                targetValue = 2 * PI.toFloat(),
-                animationSpec = infiniteRepeatable(
-                    animation = tween(3000 + index * 500, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "bob_$index"
-            )
-
-            // Calculate floating position
-            val angle = baseAngle * PI.toFloat() / 180f + floatT * 0.5f
-            val offsetX = (floatRadius * cos(angle) + wobbleAmount * sin(floatT)).toInt()
-            val offsetY = (floatRadius * sin(angle) + wobbleAmount * cos(floatT) + 40f * sin(bobT)).toInt()
-
-            // Calculate opacity based on position (fade at edges)
-            val distanceFromCenter = sqrt((offsetX * offsetX + offsetY * offsetY).toFloat())
-            val maxDistance = 250f
-            val opacity = (1f - (distanceFromCenter / maxDistance).coerceIn(0f, 1f) * 0.3f).coerceIn(0.6f, 1f)
-
-            FloatingCard(
-                label = label,
-                onClick = { onSelect(label) },
-                modifier = Modifier
-                    .offset { IntOffset(offsetX, offsetY) }
-                    .alpha(opacity),
-                rotation = (rotationT + index * 45f) % 360f
-            )
+                StaticFloatingCard(
+                    label = label,
+                    onClick = { onSelect(label) },
+                    modifier = Modifier.offset { IntOffset(baseX, offsetY.toInt()) }
+                )
+            }
         }
     }
 }
 
 /**
- * FloatingCard: Individual suggestion card with glassmorphism styling
+ * StaticFloatingCard: Large, stationary suggestion card with gentle vertical bobbing
  */
 @Composable
-fun FloatingCard(
+fun StaticFloatingCard(
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    rotation: Float = 0f
+    modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.02f)
+                        Color.White.copy(alpha = 0.12f),
+                        Color.White.copy(alpha = 0.04f)
                     ),
-                    radius = 100f
+                    radius = 120f
                 )
             )
             .border(
-                1.dp,
+                2.dp,
                 Brush.linearGradient(
                     listOf(
-                        AISBlue.copy(alpha = 0.4f),
-                        AISBlue.copy(alpha = 0.1f)
+                        AISBlue.copy(alpha = 0.6f),
+                        AISBlue.copy(alpha = 0.2f)
                     )
                 ),
-                RoundedCornerShape(16.dp)
+                RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label.uppercase(),
-            style = MaterialTheme.typography.labelMedium,
-            color = AISBlue.copy(alpha = 0.9f),
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            fontSize = 11.sp
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = label.uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                color = AISBlue.copy(alpha = 0.95f),
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                fontSize = 16.sp
+            )
+        }
     }
 }
 

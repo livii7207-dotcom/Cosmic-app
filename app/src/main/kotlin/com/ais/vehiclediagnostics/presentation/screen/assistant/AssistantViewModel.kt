@@ -91,12 +91,30 @@ class AssistantViewModel @Inject constructor(
         _orbState.value = OrbState.THINKING
 
         viewModelScope.launch {
-            aiRepository.sendMessage(text).onSuccess { response ->
+            try {
+                val result = aiRepository.sendMessage(text)
+                result.onSuccess { response ->
+                    _uiState.update { it.copy(isTyping = false) }
+                    _orbState.value = OrbState.SUCCESS
+                    // Add response to messages for display
+                    _uiState.update { state ->
+                        state.copy(
+                            messages = state.messages + listOf(
+                                ChatMessage(text, MessageRole.USER),
+                                ChatMessage(response, MessageRole.ASSISTANT)
+                            )
+                        )
+                    }
+                    _orbState.value = OrbState.IDLE
+                }.onFailure { error ->
+                    android.util.Log.e("AssistantVM", "Message send failed", error)
+                    _uiState.update { it.copy(isTyping = false) }
+                    _orbState.value = OrbState.ALERT
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("AssistantVM", "Exception in sendMessage", e)
                 _uiState.update { it.copy(isTyping = false) }
-                _orbState.value = OrbState.IDLE
-            }.onFailure {
-                _uiState.update { it.copy(isTyping = false) }
-                _orbState.value = OrbState.IDLE
+                _orbState.value = OrbState.ALERT
             }
         }
     }
