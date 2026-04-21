@@ -37,7 +37,6 @@ fun InputBar(
     isSpeaking: Boolean = false,
     onStopSpeaking: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val t = rememberInfiniteTransition(label = "input_glow")
     
     val glowAlpha by t.animateFloat(
@@ -89,7 +88,7 @@ fun InputBar(
                 enabled = !isLoading
             ) {
                 Icon(
-                    imageVector = if (isSpeaking) Icons.Default.Mic else Icons.Default.Mic,
+                    imageVector = Icons.Default.Mic,
                     contentDescription = "Voice input",
                     tint = if (isSpeaking) AISViolet else AISBlue,
                     modifier = Modifier.size(20.dp)
@@ -142,24 +141,24 @@ fun InputBar(
             }
 
             // Send button
+            val sendButtonBackground = if (isLoading || text.isEmpty()) {
+                Modifier.background(Color.Transparent)
+            } else {
+                Modifier.background(Brush.linearGradient(listOf(AISBlue, AISViolet)))
+            }
+
+            val sendButtonClickable = if (!isLoading && text.isNotEmpty()) {
+                Modifier.clickable(onClick = onSend)
+            } else {
+                Modifier
+            }
+
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (isLoading || text.isEmpty()) {
-                            Color.Transparent
-                        } else {
-                            Brush.linearGradient(listOf(AISBlue, AISViolet))
-                        }
-                    )
-                    .run {
-                        if (!isLoading && text.isNotEmpty()) {
-                            this.clickable(onClick = onSend)
-                        } else {
-                            this
-                        }
-                    },
+                    .then(sendButtonBackground)
+                    .then(sendButtonClickable),
                 contentAlignment = Alignment.Center
             ) {
                 if (isLoading) {
