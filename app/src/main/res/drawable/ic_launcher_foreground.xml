@@ -1,96 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    
+    <!-- Soft Cyan Outer Glow -->
+    <path
+        android:pathData="M54,54m-28,0a28,28 0,1 1,56 0a28,28 0,1 1,-56 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="54"
+                android:gradientRadius="28"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#00FFFF" />
+                <item android:offset="1.0" android:color="#0000FFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- ===== WHITE STICKER BACKING (die-cut silhouette) ===== -->
-    <!-- Head backing blob (slightly larger than head) -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M54,66 m-32,0 a32,32 0 1,1 64,0 a32,32 0 1,1 -64,0 Z"/>
-    <!-- Left ear backing -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M42,32 m-13,0 a13,13 0 1,1 26,0 a13,13 0 1,1 -26,0 Z"/>
-    <!-- Right ear backing -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M66,32 m-13,0 a13,13 0 1,1 26,0 a13,13 0 1,1 -26,0 Z"/>
-    <!-- Bridge between ears and head (fills the gap) -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M29,48 Q29,18 54,18 Q79,18 79,48 Z"/>
-
-    <!-- ===== CHARACTER ART on top of sticker ===== -->
-
-    <!-- HEAD (white face, sits on sticker backing) -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M54,66 m-28,0 a28,28 0 1,1 56,0 a28,28 0 1,1 -56,0 Z"/>
-
-    <!-- BEANIE dome -->
-    <path android:fillColor="#2A2A2A"
-        android:pathData="M18,54 Q16,12 54,12 Q92,12 90,54 Z"/>
-    <!-- BEANIE brim band -->
-    <path android:fillColor="#1A1A1A"
-        android:pathData="M13,52 Q13,47 54,47 Q95,47 95,52 L95,57 Q95,62 54,62 Q13,62 13,57 Z"/>
-
-    <!-- EARS drawn ON TOP of beanie -->
-    <!-- Left ear -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M42,32 m-10,0 a10,10 0 1,1 20,0 a10,10 0 1,1 -20,0 Z"/>
-    <!-- Right ear -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M66,32 m-10,0 a10,10 0 1,1 20,0 a10,10 0 1,1 -20,0 Z"/>
-    <!-- Inner ear pink left -->
-    <path android:fillColor="#FF99BB"
-        android:pathData="M42,32 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z"/>
-    <!-- Inner ear pink right -->
-    <path android:fillColor="#FF99BB"
-        android:pathData="M66,32 m-5,0 a5,5 0 1,1 10,0 a5,5 0 1,1 -10,0 Z"/>
-
-    <!-- BOW on right ear -->
-    <path android:fillColor="#DD0033"
-        android:pathData="M66,26 C63,19 55,20 56,26 C55,32 63,33 66,26 Z"/>
-    <path android:fillColor="#DD0033"
-        android:pathData="M66,26 C69,19 77,20 76,26 C77,32 69,33 66,26 Z"/>
-    <path android:fillColor="#FF2255"
-        android:pathData="M66,26 m-2.5,0 a2.5,2.5 0 1,1 5,0 a2.5,2.5 0 1,1 -5,0 Z"/>
-
-    <!-- BURGLAR MASK -->
-    <path android:fillColor="#111111"
-        android:pathData="M22,60 Q22,54 30,54 L78,54 Q86,54 86,60 L86,65 Q86,71 78,71 L30,71 Q22,71 22,65 Z"/>
-
-    <!-- Eye holes white -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M42,62 m-6,0 a6,6 0 1,1 12,0 a6,6 0 1,1 -12,0 Z"/>
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M66,62 m-6,0 a6,6 0 1,1 12,0 a6,6 0 1,1 -12,0 Z"/>
-    <!-- Pupils -->
-    <path android:fillColor="#111111"
-        android:pathData="M42,62 m-3,0 a3,3 0 1,1 6,0 a3,3 0 1,1 -6,0 Z"/>
-    <path android:fillColor="#111111"
-        android:pathData="M66,62 m-3,0 a3,3 0 1,1 6,0 a3,3 0 1,1 -6,0 Z"/>
-    <!-- Eye shine -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M43.5,60 m-1.5,0 a1.5,1.5 0 1,1 3,0 a1.5,1.5 0 1,1 -3,0 Z"/>
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M67.5,60 m-1.5,0 a1.5,1.5 0 1,1 3,0 a1.5,1.5 0 1,1 -3,0 Z"/>
-
-    <!-- Nose -->
-    <path android:fillColor="#FF99BB"
-        android:pathData="M51,78 a3,2 0 1,1 6,0 a3,2 0 1,1 -6,0 Z"/>
-
-    <!-- Whiskers left -->
-    <path android:strokeColor="#999999" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M49,76 L26,70"/>
-    <path android:strokeColor="#999999" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M49,79 L26,79"/>
-    <path android:strokeColor="#999999" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M49,82 L26,88"/>
-    <!-- Whiskers right -->
-    <path android:strokeColor="#999999" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M59,76 L82,70"/>
-    <path android:strokeColor="#999999" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M59,79 L82,79"/>
-    <path android:strokeColor="#999999" android:strokeWidth="1.5"
-        android:fillColor="#00000000" android:pathData="M59,82 L82,88"/>
-
+    <!-- White Inner Core -->
+    <path
+        android:pathData="M54,54m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="54"
+                android:gradientRadius="14"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="1.0" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    
 </vector>
