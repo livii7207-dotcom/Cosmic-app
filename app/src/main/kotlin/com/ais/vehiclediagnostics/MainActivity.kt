@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.Color
 import com.ais.vehiclediagnostics.presentation.navigation.AppNavigation
 import com.ais.vehiclediagnostics.presentation.theme.AISTheme
 import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
