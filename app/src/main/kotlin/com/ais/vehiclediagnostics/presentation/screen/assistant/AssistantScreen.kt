@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -26,9 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.ais.vehiclediagnostics.presentation.components.AIOrb
-import com.ais.vehiclediagnostics.presentation.components.FloatingSuggestions
-import com.ais.vehiclediagnostics.presentation.components.InputBar
+import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
@@ -45,10 +45,29 @@ fun AssistantScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val orbState by viewModel.orbState.collectAsStateWithLifecycle()
     val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
+    val bluetoothPermission = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
+
+    var showChatHistory by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var isConnected by remember { mutableStateOf(false) }
+    var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
     val onMicClick = {
         if (micPermission.status.isGranted) viewModel.toggleListening()
         else micPermission.launchPermissionRequest()
+    }
+
+    val onConnectClick = {
+        if (bluetoothPermission.status.isGranted) {
+            isConnected = !isConnected
+            currentNotification = NotificationData(
+                title = if (isConnected) "OBD Connected" else "OBD Disconnected",
+                message = if (isConnected) "Vehicle diagnostics ready" else "Connection closed",
+                type = if (isConnected) NotificationType.SUCCESS else NotificationType.INFO
+            )
+        } else {
+            bluetoothPermission.launchPermissionRequest()
+        }
     }
 
     Box(
@@ -62,47 +81,60 @@ fun AssistantScreen(
         StardustBackground()
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 2: Top Banner (Connection Status)
+        // LAYER 2: Top Bar with Menu and OBD Connect
         // ──────────────────────────────────────────────────────────────────────
-        TopBanner()
+        TopBar(
+            isConnected = isConnected,
+            onMenuClick = { showMenu = !showMenu },
+            onConnectClick = onConnectClick,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 3: Suggestion Cards Grid (Above Orb)
+        // LAYER 3: Chat History (Swipe-up from bottom)
         // ──────────────────────────────────────────────────────────────────────
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(top = 80.dp)
-        ) {
-            FloatingSuggestions(
-                suggestions = state.floatingSuggestions,
-                onSelect = { suggestion ->
-                    viewModel.selectFloatingSuggestion(suggestion)
-                },
-                orbSize = 160
-            )
+        if (showChatHistory) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 56.dp, bottom = 120.dp)
+                    .background(BackgroundDark.copy(alpha = 0.95f))
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures { _, dragAmount ->
+                            if (dragAmount > 100) {
+                                showChatHistory = false
+                            }
+                        }
+                    }
+            ) {
+                ChatHistory(
+                    messages = state.messages,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 3.5: Central Orb (The Core Experience)
+        // LAYER 4: Central Orb (The Core Experience)
         // ──────────────────────────────────────────────────────────────────────
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 280.dp, bottom = 120.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            // Central Orb (The Power Source)
-            AIOrb(
-                state = orbState,
-                size = 160.dp,
-                onClick = onMicClick
-            )
+        if (!showChatHistory) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 56.dp, bottom = 120.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Central Orb (The Power Source)
+                AIOrb(
+                    state = orbState,
+                    size = 160.dp,
+                    onClick = onMicClick
+                )
+            }
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 4: Bottom Input Pill (Frosted Glass)
+        // LAYER 5: Bottom Input Pill (Frosted Glass)
         // ──────────────────────────────────────────────────────────────────────
         Box(
             modifier = Modifier
@@ -111,6 +143,13 @@ fun AssistantScreen(
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount < -50 && state.messages.isNotEmpty()) {
+                            showChatHistory = true
+                        }
+                    }
+                }
         ) {
             InputBar(
                 text = state.inputText,
@@ -126,11 +165,28 @@ fun AssistantScreen(
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 5: Ambient Telemetry (Bottom Right Corner)
+        // LAYER 6: Top Notifications
         // ──────────────────────────────────────────────────────────────────────
-        if (state.liveMetrics.isNotEmpty()) {
-            TelemetryOverlay(state.liveMetrics)
-        }
+        TopNotificationSystem(
+            notification = currentNotification,
+            onDismiss = { currentNotification = null },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 7: Side Menu
+        // ──────────────────────────────────────────────────────────────────────
+        SideMenu(
+            isOpen = showMenu,
+            onClose = { showMenu = false },
+            onItemClick = { item ->
+                currentNotification = NotificationData(
+                    title = item.uppercase(),
+                    message = "Opening $item...",
+                    type = NotificationType.INFO
+                )
+            }
+        )
     }
 }
 
@@ -183,61 +239,5 @@ fun StardustBackground() {
             radius = size.width * 0.8f,
             center = Offset(size.width / 2, size.height / 2)
         )
-    }
-}
-
-/**
- * TopBanner: Displays connection status and critical notifications
- */
-@Composable
-fun TopBanner() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .background(Color.Black.copy(alpha = 0.3f))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Text(
-            text = "SIERRA_LINK_ESTABLISHED",
-            color = AISBlue,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        )
-    }
-}
-
-/**
- * TelemetryOverlay: Shows ambient telemetry (voltage, CAN-bus load) during operations
- */
-@Composable
-fun TelemetryOverlay(metrics: Map<*, *>) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = 120.dp, end = 16.dp),
-        contentAlignment = Alignment.BottomEnd
-    ) {
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier
-                .background(Color.Black.copy(alpha = 0.2f))
-                .padding(8.dp)
-        ) {
-            Text(
-                text = "Voltage: 13.2V",
-                color = AISBlue,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "CAN Load: 45%",
-                color = AISBlue,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
     }
 }

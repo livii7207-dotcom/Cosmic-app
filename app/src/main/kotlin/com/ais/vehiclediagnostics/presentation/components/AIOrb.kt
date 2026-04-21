@@ -88,8 +88,8 @@ fun AIOrb(
 
     // ── State Color Mapping ──────────────────────────────────────────────────
     val primaryColor = when (state) {
-        OrbState.IDLE -> AISBlue // Gold
-        OrbState.THINKING -> AISTeal // Orange
+        OrbState.IDLE -> AISBlue // Neon Blue
+        OrbState.THINKING -> AISViolet // Purple
         OrbState.ALERT -> StatusCritical // Red/Orange
         OrbState.SUCCESS -> Color.White
         else -> AISBlue
@@ -97,7 +97,7 @@ fun AIOrb(
 
     val secondaryColor = when (state) {
         OrbState.IDLE -> AISBlueDark
-        OrbState.THINKING -> AISViolet
+        OrbState.THINKING -> AISTeal
         OrbState.ALERT -> AISVioletDark
         OrbState.SUCCESS -> AISBlueLight
         else -> AISBlueDark
@@ -109,93 +109,90 @@ fun AIOrb(
             .size(size * 1.5f)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        // ── Outer Glow / Atmosphere ──────────────────────────────────────────
+        // ── Ring-based Orb with Transparent Center ──────────────────────────────
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.toPx() * 0.75f, size.toPx() * 0.75f)
-            val baseR = size.toPx() / 2f
+            val outerR = size.toPx() / 2f
+            val innerR = outerR * 0.4f  // Transparent center
+            val ringWidth = outerR * 0.25f
 
-            // Volumetric ambient glow
+            // Outer glow (subtle)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(primaryColor.copy(alpha = 0.2f), Color.Transparent),
+                    colors = listOf(primaryColor.copy(alpha = 0.15f), Color.Transparent),
                     center = center,
-                    radius = baseR * 1.4f
+                    radius = outerR * 1.3f
                 ),
-                radius = baseR * 1.4f,
+                radius = outerR * 1.3f,
                 center = center
             )
 
-            // Swirling particles (approximated with rotated arcs)
+            // Main ring with gradient
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.9f),
+                        secondaryColor.copy(alpha = 0.7f),
+                        primaryColor.copy(alpha = 0.5f)
+                    ),
+                    center = center,
+                    radius = outerR
+                ),
+                radius = outerR,
+                center = center
+            )
+
+            // Inner transparent ring (cutout)
+            drawCircle(
+                color = BackgroundDark,
+                radius = innerR,
+                center = center
+            )
+
+            // Rotating particle ring for visual interest
             rotate(rotation, pivot = center) {
-                for (i in 0..12) {
-                    val angle = (i * 30).toFloat()
-                    val arcR = baseR * (0.8f + 0.4f * sin(angle * PI.toFloat() / 180f))
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            listOf(primaryColor.copy(alpha = 0.4f), Color.Transparent)
-                        ),
-                        startAngle = angle,
-                        sweepAngle = 60f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - arcR, center.y - arcR),
-                        size = Size(arcR * 2, arcR * 2),
-                        style = Stroke(width = 2f, cap = StrokeCap.Round)
+                for (i in 0..16) {
+                    val angle = (i * 22.5f) * PI.toFloat() / 180f
+                    val px = center.x + (outerR * 0.85f) * cos(angle)
+                    val py = center.y + (outerR * 0.85f) * sin(angle)
+                    drawCircle(
+                        color = primaryColor.copy(alpha = 0.8f),
+                        radius = 3f,
+                        center = Offset(px, py)
                     )
                 }
             }
-        }
 
-        // ── The Core Orb ─────────────────────────────────────────────────────
-        Box(
-            modifier = Modifier
-                .size(size)
-                .scale(breathScale)
-                .clip(CircleShape)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.toPx() / 2f, size.toPx() / 2f)
-                val r = size.toPx() / 2f
-
-                // Base Vortex Gradient
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.8f), primaryColor, secondaryColor, Color.Black),
-                        center = center,
-                        radius = r
+            // Pulsing inner ring
+            val pulseScale = 0.95f + (breathScale - 0.98f) * 5f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.3f * pulseScale),
+                        Color.Transparent
                     ),
-                    radius = r,
-                    center = center
+                    center = center,
+                    radius = innerR * 1.2f
+                ),
+                radius = innerR * 1.2f,
+                center = center
+            )
+
+            // Success state: Matrix face
+            if (state == OrbState.SUCCESS) {
+                val eyeR = outerR * 0.08f
+                val eyeY = center.y - outerR * 0.15f
+                drawCircle(Color.White, radius = eyeR, center = Offset(center.x - outerR * 0.2f, eyeY))
+                drawCircle(Color.White, radius = eyeR, center = Offset(center.x + outerR * 0.2f, eyeY))
+                drawArc(
+                    color = Color.White,
+                    startAngle = 20f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - outerR * 0.25f, center.y),
+                    size = Size(outerR * 0.5f, outerR * 0.25f),
+                    style = Stroke(width = 3f, cap = StrokeCap.Round)
                 )
-
-                // Swirling "Plasma" highlights
-                rotate(-rotation * 1.5f, pivot = center) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.4f), Color.Transparent),
-                            center = Offset(center.x + r * 0.3f, center.y),
-                            radius = r * 0.5f
-                        ),
-                        radius = r * 0.5f,
-                        center = Offset(center.x + r * 0.3f, center.y)
-                    )
-                }
-
-                // Orion Matrix Face (SUCCESS state)
-                if (state == OrbState.SUCCESS) {
-                    val eyeR = r * 0.1f
-                    val eyeY = center.y - r * 0.2f
-                    drawCircle(Color.Black, radius = eyeR, center = Offset(center.x - r * 0.25f, eyeY))
-                    drawCircle(Color.Black, radius = eyeR, center = Offset(center.x + r * 0.25f, eyeY))
-                    drawArc(
-                        color = Color.Black,
-                        startAngle = 20f,
-                        sweepAngle = 140f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - r * 0.3f, center.y),
-                        size = Size(r * 0.6f, r * 0.3f),
-                        style = Stroke(width = 4f, cap = StrokeCap.Round)
-                    )
-                }
             }
         }
     }
