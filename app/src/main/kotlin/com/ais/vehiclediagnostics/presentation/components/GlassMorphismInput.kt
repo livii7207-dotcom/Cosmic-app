@@ -147,17 +147,19 @@ fun InputBar(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isLoading || text.isEmpty())
+                        if (isLoading || text.isEmpty()) {
                             Color.Transparent
-                        else
+                        } else {
                             Brush.linearGradient(listOf(AISBlue, AISViolet))
+                        }
                     )
-                    .then(
-                        if (!isLoading && text.isNotEmpty())
-                            Modifier.clickable(onClick = onSend)
-                        else
-                            Modifier
-                    ),
+                    .run {
+                        if (!isLoading && text.isNotEmpty()) {
+                            this.clickable(onClick = onSend)
+                        } else {
+                            this
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 if (isLoading) {
