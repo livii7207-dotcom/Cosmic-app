@@ -86,8 +86,8 @@ class VoltageWatchdog @Inject constructor(
             // Let's use the actual PID read logic from the repo
             val liveData = obdRepository.getLiveDataStream(listOf(PID.CONTROL_MODULE_VOLTAGE))
             // This is a flow, so we take the first emission
-            val first = kotlinx.coroutines.flow.first(liveData)
-            first[PID.CONTROL_MODULE_VOLTAGE]?.value ?: 0.0
+            val dataMap = kotlinx.coroutines.flow.first(liveData)
+            dataMap[PID.CONTROL_MODULE_VOLTAGE]?.value ?: 0.0
         } catch (e: Exception) {
             0.0
         }

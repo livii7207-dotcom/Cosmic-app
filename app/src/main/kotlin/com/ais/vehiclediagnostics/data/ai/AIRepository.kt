@@ -121,7 +121,7 @@ class AIRepository @Inject constructor(
                 append("5) What the driver should do next.")
             }
 
-            val response = sendMessage(prompt)
+            val response = sendMessageInternal(prompt)
             Result.success(response)
         } catch (e: Exception) {
             Result.failure(e)
@@ -154,7 +154,7 @@ class AIRepository @Inject constructor(
                 append("identify potential issues, and advise what the driver should watch for.")
             }
 
-            val response = sendMessage(prompt)
+            val response = sendMessageInternal(prompt)
             Result.success(response)
         } catch (e: Exception) {
             Result.failure(e)
@@ -185,7 +185,7 @@ class AIRepository @Inject constructor(
                 append("what the security indicator state indicates, and what steps the owner can take.")
             }
 
-            val response = sendMessage(prompt)
+            val response = sendMessageInternal(prompt)
             Result.success(response)
         } catch (e: Exception) {
             Result.failure(e)
@@ -212,7 +212,7 @@ class AIRepository @Inject constructor(
                 append("how to complete drive cycles, and whether this vehicle would pass an emissions test.")
             }
 
-            val response = sendMessage(prompt)
+            val response = sendMessageInternal(prompt)
             Result.success(response)
         } catch (e: Exception) {
             Result.failure(e)
@@ -323,7 +323,16 @@ class AIRepository @Inject constructor(
         }
     }
 
-    private suspend fun sendMessage(userContent: String): String {
+    suspend fun sendMessage(userContent: String): Result<String> {
+        return try {
+            val response = sendMessageInternal(userContent)
+            Result.success(response)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun sendMessageInternal(userContent: String): String {
         if (BuildConfig.MOCK_AI) return getMockResponse(userContent)
         val request = GeminiRequest(
             systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),

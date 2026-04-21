@@ -88,13 +88,12 @@ class AssistantViewModel @Inject constructor(
         if (text.isBlank()) return
 
         _uiState.update { it.copy(inputText = "", isTyping = true) }
-        _orbState.value = OrbState.PROCESSING
+        _orbState.value = OrbState.THINKING
 
         viewModelScope.launch {
             aiRepository.sendMessage(text).onSuccess { response ->
                 _uiState.update { it.copy(isTyping = false) }
                 _orbState.value = OrbState.IDLE
-                // Note: ORION voice is handled contextually by the engine or repository
             }.onFailure {
                 _uiState.update { it.copy(isTyping = false) }
                 _orbState.value = OrbState.IDLE
@@ -122,24 +121,24 @@ class AssistantViewModel @Inject constructor(
             return
         }
 
-        _orbState.value = OrbState.PROCESSING
+        _orbState.value = OrbState.THINKING
         securityProtocol.performSeedKeyBypass().onSuccess {
             _orbState.value = OrbState.SUCCESS
             orionVoiceEngine.speakOperationResult("bypass", true)
             securityProtocol.maintainImmobilizerBypass()
         }.onFailure {
-            _orbState.value = OrbState.ERROR
+            _orbState.value = OrbState.ALERT
             orionVoiceEngine.speakOperationResult("bypass", false)
         }
     }
 
     private suspend fun performDashClear() {
-        _orbState.value = OrbState.PROCESSING
+        _orbState.value = OrbState.THINKING
         autoSanitizeEngine.totalDashClear().onSuccess {
             _orbState.value = OrbState.SUCCESS
             orionVoiceEngine.speakOperationResult("dash_clear", true)
         }.onFailure {
-            _orbState.value = OrbState.ERROR
+            _orbState.value = OrbState.ALERT
             orionVoiceEngine.speakOperationResult("dash_clear", false)
         }
     }
@@ -148,23 +147,23 @@ class AssistantViewModel @Inject constructor(
         _orbState.value = OrbState.THINKING
         orionVoiceEngine.speakKeyProgrammingInstruction()
         
-        _orbState.value = OrbState.PROCESSING
+        _orbState.value = OrbState.THINKING
         securityProtocol.extractSecurityPIN().onSuccess { pin ->
             securityProtocol.addNewTransponder(pin).onSuccess {
                 _orbState.value = OrbState.SUCCESS
                 orionVoiceEngine.speakOperationResult("key_program", true)
             }.onFailure {
-                _orbState.value = OrbState.ERROR
+                _orbState.value = OrbState.ALERT
                 orionVoiceEngine.speakOperationResult("key_program", false)
             }
         }.onFailure {
-            _orbState.value = OrbState.ERROR
+            _orbState.value = OrbState.ALERT
             orionVoiceEngine.speakOperationResult("key_program", false)
         }
     }
 
     private suspend fun performHealthScan() {
-        _orbState.value = OrbState.PROCESSING
+        _orbState.value = OrbState.THINKING
         obdRepository.performFullScan()
         _orbState.value = OrbState.IDLE
     }
