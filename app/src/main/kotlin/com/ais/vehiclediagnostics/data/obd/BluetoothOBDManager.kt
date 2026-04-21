@@ -34,6 +34,9 @@ class BluetoothOBDManager @Inject constructor(
     private var inputStream: InputStream? = null
     private var outputStream: OutputStream? = null
 
+    var lastConnectedDevice: BluetoothDevice? = null
+        private set
+
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
@@ -50,9 +53,14 @@ class BluetoothOBDManager @Inject constructor(
     @SuppressLint("MissingPermission")
     suspend fun connect(device: BluetoothDevice): Result<Unit> = withContext(Dispatchers.IO) {
         _connectionState.value = ConnectionState.Connecting(device.name ?: "Unknown")
+        disconnect()
+        val newSocket = try {
+            device.createRfcommSocketToServiceRecord(sppUuid)
+        } catch (e: IOException) {
+            _connectionState.value = ConnectionState.Error("Connection failed: ${e.message}")
+            return@withContext Result.failure(e)
+        }
         try {
-            disconnect()
-            val newSocket = device.createRfcommSocketToServiceRecord(sppUuid)
             bluetoothAdapter?.cancelDiscovery()
             newSocket.connect()
             socket = newSocket
@@ -60,10 +68,15 @@ class BluetoothOBDManager @Inject constructor(
             outputStream = newSocket.outputStream
             _connectionState.value = ConnectionState.Initializing
             initializeAdapter()
+            lastConnectedDevice = device
             Result.success(Unit)
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            try { newSocket.close() } catch (_: IOException) {}
+            socket = null
+            inputStream = null
+            outputStream = null
             _connectionState.value = ConnectionState.Error("Connection failed: ${e.message}")
-            Result.failure(e)
+            Result.failure(IOException(e.message, e))
         }
     }
 
@@ -167,13 +180,14 @@ class BluetoothOBDManager @Inject constructor(
             }
         }
 
-    fun disconnect() {
+    fun disconnect(clearLastDevice: Boolean = false) {
         try {
             socket?.close()
         } catch (_: IOException) {}
         socket = null
         inputStream = null
         outputStream = null
+        if (clearLastDevice) lastConnectedDevice = null
         _connectionState.value = ConnectionState.Disconnected
     }
 }

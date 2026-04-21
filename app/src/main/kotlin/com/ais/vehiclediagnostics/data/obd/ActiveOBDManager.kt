@@ -4,6 +4,7 @@ import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,9 +20,8 @@ class ActiveOBDManager @Inject constructor(
 ) {
     enum class ConnectionType { NONE, BLUETOOTH, USB }
 
-    @Volatile
-    var activeType: ConnectionType = ConnectionType.NONE
-        private set
+    private val _activeType = AtomicReference(ConnectionType.NONE)
+    val activeType: ConnectionType get() = _activeType.get()
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -30,7 +30,7 @@ class ActiveOBDManager @Inject constructor(
     val adapterCapability: StateFlow<AdapterCapability> = _adapterCapability.asStateFlow()
 
     fun activate(type: ConnectionType) {
-        activeType = type
+        _activeType.set(type)
     }
 
     fun updateState(state: ConnectionState) {
@@ -42,7 +42,7 @@ class ActiveOBDManager @Inject constructor(
     }
 
     fun deactivate() {
-        activeType = ConnectionType.NONE
+        _activeType.set(ConnectionType.NONE)
         _connectionState.value = ConnectionState.Disconnected
         _adapterCapability.value = AdapterCapability()
     }

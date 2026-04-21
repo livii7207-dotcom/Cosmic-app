@@ -12,6 +12,8 @@ import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import com.ais.vehiclediagnostics.domain.model.OBDProtocol
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +50,8 @@ class ConnectionViewModel @Inject constructor(
 
     // Tracks which physical connection the user is currently attempting
     private var currentSource = ActiveOBDManager.ConnectionType.NONE
+    private var reconnectJob: Job? = null
+    private var wasConnectedBluetooth = false
 
     init {
         observeBluetoothState()
@@ -67,9 +71,34 @@ class ConnectionViewModel @Inject constructor(
             ) { state, cap -> state to cap }
                 .collect { (state, cap) ->
                     if (currentSource != ActiveOBDManager.ConnectionType.USB) {
+                        when (state) {
+                            is ConnectionState.Connected -> wasConnectedBluetooth = true
+                            is ConnectionState.Error, is ConnectionState.Disconnected -> {
+                                if (wasConnectedBluetooth) {
+                                    wasConnectedBluetooth = false
+                                    scheduleAutoReconnect()
+                                }
+                            }
+                            else -> {}
+                        }
                         handleConnectionUpdate(state, cap, ActiveOBDManager.ConnectionType.BLUETOOTH)
                     }
                 }
+        }
+    }
+
+    private fun scheduleAutoReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = viewModelScope.launch {
+            val device = bluetoothOBDManager.lastConnectedDevice ?: return@launch
+            repeat(3) { attempt ->
+                delay(5000L)
+                if (bluetoothOBDManager.connectionState.value is ConnectionState.Connected) {
+                    return@launch
+                }
+                _screenState.update { it.copy(uiState = ConnectionUiState.Connecting("Auto-reconnecting… (${attempt + 1}/3)")) }
+                bluetoothOBDManager.connect(device)
+            }
         }
     }
 
@@ -192,7 +221,10 @@ class ConnectionViewModel @Inject constructor(
     // -------------------------------------------------------------------------
 
     fun disconnect() {
-        bluetoothOBDManager.disconnect()
+        reconnectJob?.cancel()
+        reconnectJob = null
+        wasConnectedBluetooth = false
+        bluetoothOBDManager.disconnect(clearLastDevice = true)
         usbOBDManager.disconnect()
         activeOBDManager.deactivate()
         currentSource = ActiveOBDManager.ConnectionType.NONE

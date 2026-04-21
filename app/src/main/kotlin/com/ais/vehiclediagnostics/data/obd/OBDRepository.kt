@@ -56,13 +56,20 @@ class OBDRepository @Inject constructor(
     }
 
     fun getLiveDataStream(pids: List<PID>): Flow<Map<PID, LiveDataParameter>> = flow {
+        var consecutiveErrors = 0
         while (true) {
+            if (obdManager.activeType == ActiveOBDManager.ConnectionType.NONE) {
+                delay(3000)
+                continue
+            }
             val results = mutableMapOf<PID, LiveDataParameter>()
+            var gotData = false
             for (pid in pids) {
                 val command = OBDCommand.Raw("${pid.mode} ${pid.code}")
                 val response = obdManager.sendCommand(command, 1000)
                 val value = parsePIDValue(pid, response)
                 if (value != null) {
+                    gotData = true
                     results[pid] = LiveDataParameter(
                         pid = pid,
                         value = value,
@@ -71,8 +78,19 @@ class OBDRepository @Inject constructor(
                     )
                 }
             }
-            emit(results)
-            delay(500)
+            if (gotData) {
+                consecutiveErrors = 0
+                emit(results)
+            } else {
+                consecutiveErrors++
+            }
+            // Back off when the adapter isn't responding
+            val interval = when {
+                consecutiveErrors > 5 -> 3000L
+                consecutiveErrors > 2 -> 1000L
+                else -> 500L
+            }
+            delay(interval)
         }
     }
 

@@ -53,6 +53,8 @@ class UsbOBDManager @Inject constructor(
     private var writeEndpoint: UsbEndpoint? = null
     private var currentDevice: UsbDevice? = null
 
+    private var receiverRegistered = false
+
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             if (intent.action == ACTION_USB_PERMISSION) {
@@ -74,11 +76,14 @@ class UsbOBDManager @Inject constructor(
     }
 
     fun requestPermissionAndConnect(device: UsbDevice) {
-        context.registerReceiver(
-            permissionReceiver,
-            IntentFilter(ACTION_USB_PERMISSION),
-            Context.RECEIVER_NOT_EXPORTED
-        )
+        if (!receiverRegistered) {
+            context.registerReceiver(
+                permissionReceiver,
+                IntentFilter(ACTION_USB_PERMISSION),
+                Context.RECEIVER_NOT_EXPORTED
+            )
+            receiverRegistered = true
+        }
         val permissionIntent = PendingIntent.getBroadcast(
             context, 0,
             Intent(ACTION_USB_PERMISSION),
@@ -214,7 +219,10 @@ class UsbOBDManager @Inject constructor(
         writeEndpoint = null
         currentDevice = null
         _connectionState.value = ConnectionState.Disconnected
-        try { context.unregisterReceiver(permissionReceiver) } catch (_: Exception) {}
+        if (receiverRegistered) {
+            try { context.unregisterReceiver(permissionReceiver) } catch (_: Exception) {}
+            receiverRegistered = false
+        }
     }
 
     val isConnected: Boolean get() = usbConnection != null

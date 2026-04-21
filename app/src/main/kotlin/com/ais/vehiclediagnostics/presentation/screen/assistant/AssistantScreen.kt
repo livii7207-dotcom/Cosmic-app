@@ -1,6 +1,7 @@
 package com.ais.vehiclediagnostics.presentation.screen.assistant
 
 import android.Manifest
+import android.content.Intent
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -92,7 +93,16 @@ fun AssistantScreen(
                 state = state,
                 orbState = if (state.isTyping) OrbState.THINKING else orbState,
                 onNavigateToDashboard = { navController.navigate(Routes.CONNECTION) },
-                onClear = { viewModel.clearConversation() }
+                onClear = { viewModel.clearConversation() },
+                onShare = {
+                    val report = buildShareReport(state)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, report)
+                        putExtra(Intent.EXTRA_SUBJECT, "ORION Vehicle Diagnostic Report")
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share Diagnostic Report"))
+                }
             )
 
             // ── Live metrics cards ────────────────────────────────────────────
@@ -218,7 +228,8 @@ private fun MinimalHeader(
     state: AssistantUiState,
     orbState: OrbState,
     onNavigateToDashboard: () -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onShare: () -> Unit
 ) {
     Column {
         Row(
@@ -260,6 +271,17 @@ private fun MinimalHeader(
             // Connect to OBD / dashboard
             IconButton(onClick = onNavigateToDashboard) {
                 Icon(Icons.Default.Cable, "Connect OBD", tint = TextSecondary)
+            }
+
+            // Share diagnostic report
+            IconButton(
+                onClick = onShare,
+                enabled = state.messages.isNotEmpty()
+            ) {
+                Icon(
+                    Icons.Default.Share, "Share Report",
+                    tint = if (state.messages.isNotEmpty()) TextSecondary else TextSecondary.copy(alpha = 0.3f)
+                )
             }
 
             // Clear conversation
@@ -767,6 +789,37 @@ private fun InputBar(
             }
         }
     }
+}
+
+// ── Share report builder ────────────────────────────────────────────────────────
+
+private fun buildShareReport(state: AssistantUiState): String = buildString {
+    val timestamp = java.text.SimpleDateFormat("MMM d, yyyy HH:mm", java.util.Locale.US)
+        .format(java.util.Date())
+    appendLine("=== ORION Vehicle Diagnostic Report ===")
+    appendLine("Generated: $timestamp")
+    appendLine()
+    if (state.vehicleInfo.hasVin) {
+        appendLine("Vehicle: ${state.vehicleInfo.displayName}")
+        appendLine("VIN: ${state.vehicleInfo.vin}")
+        appendLine()
+    }
+    if (state.liveMetrics.isNotEmpty()) {
+        appendLine("--- Live Data Snapshot ---")
+        state.liveMetrics.values.forEach { param ->
+            appendLine("${param.displayName}: ${param.formattedValue} ${param.unit}")
+        }
+        appendLine()
+    }
+    if (state.messages.isNotEmpty()) {
+        appendLine("--- Diagnostic Session ---")
+        state.messages.forEach { msg ->
+            val role = if (msg.role == MessageRole.ASSISTANT) "ORION" else "You"
+            appendLine("$role: ${msg.content}")
+            appendLine()
+        }
+    }
+    appendLine("Powered by ORION — Cosmic App")
 }
 
 // ── Orbital idle suggestions ─────────────────────────────────────────────────────
