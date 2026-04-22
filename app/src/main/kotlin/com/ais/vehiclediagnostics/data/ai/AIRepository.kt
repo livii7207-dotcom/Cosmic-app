@@ -178,7 +178,10 @@ class AIRepository @Inject constructor(
           List the exact likely DTCs for that make/model/year, the probable physical cause, and the fix.
           Do not hedge with "you might need a scanner" — give the answer.
 
-        Format responses with clear sections when appropriate. Keep responses concise but complete.
+        Keep responses conversational and concise. For simple questions answer in 2-4 sentences.
+        Reserve structured multi-section responses for complex diagnostic requests with multiple DTCs.
+        Avoid markdown formatting (headers, bullets, bold) unless the user explicitly asks for a breakdown —
+        responses are read aloud and markdown sounds unnatural when spoken.
     """.trimIndent()
 
     suspend fun explainDTCs(dtcs: List<DTC>, vehicleInfo: VehicleInfo): Result<String> {

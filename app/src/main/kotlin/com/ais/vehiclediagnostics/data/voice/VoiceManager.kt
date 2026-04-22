@@ -206,21 +206,38 @@ class VoiceManager @Inject constructor(
 
         audioManager.requestAudioFocus(audioFocusRequest)
 
-        // Clean markdown before speaking
-        val cleaned = text
-            .replace(Regex("\\*\\*(.*?)\\*\\*"), "$1")
-            .replace(Regex("\\*(.*?)\\*"), "$1")
-            .replace(Regex("#+ "), "")
-            .replace(Regex("\\[(.*?)\\]\\(.*?\\)"), "$1")
-            .replace("•", "")
-            .take(1000) // Limit length for TTS
+        val spoken = text.toSpeakable()
+        if (spoken.isBlank()) return
 
         textToSpeech?.speak(
-            cleaned,
+            spoken,
             queueMode,
             null,
             UUID.randomUUID().toString()
         )
+    }
+
+    private fun String.toSpeakable(): String {
+        val cleaned = this
+            .replace(Regex("```[\\s\\S]*?```"), "")              // code blocks
+            .replace(Regex("`[^`]+`"), "")                       // inline code
+            .replace(Regex("\\*\\*(.*?)\\*\\*"), "$1")           // **bold**
+            .replace(Regex("\\*(.*?)\\*"), "$1")                 // *italic*
+            .replace(Regex("_(.*?)_"), "$1")                     // _underline_
+            .replace(Regex("#+ "), "")                           // ## headers
+            .replace(Regex("\\[(.*?)\\]\\(.*?\\)"), "$1")        // [links](url)
+            .replace(Regex("(?m)^\\d+\\.\\s+"), "")             // numbered lists
+            .replace(Regex("(?m)^[•\\-\\*]\\s+"), "")           // bullet points
+            .replace(Regex("\\n{2,}"), ". ")                     // paragraph breaks → pause
+            .replace("\n", " ")                                  // line breaks → space
+            .replace(Regex("  +"), " ")                         // collapse spaces
+            .trim()
+
+        // Cut at the last sentence boundary within 400 chars to avoid mid-sentence truncation
+        if (cleaned.length <= 400) return cleaned
+        val candidate = cleaned.take(400)
+        val lastBoundary = candidate.lastIndexOfAny(charArrayOf('.', '!', '?'))
+        return if (lastBoundary > 80) candidate.take(lastBoundary + 1) else candidate
     }
 
     fun stopSpeaking() {
