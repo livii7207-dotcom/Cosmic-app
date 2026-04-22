@@ -51,12 +51,8 @@ class MainActivity : ComponentActivity() {
             permissionsToRequest.add(Manifest.permission.BLUETOOTH_ADVERTISE)
         }
 
-        // USB permission for OBD adapters
-        permissionsToRequest.add(Manifest.permission.USB_PERMISSION)
-
-        // Network permissions
-        permissionsToRequest.add(Manifest.permission.INTERNET)
-        permissionsToRequest.add(Manifest.permission.ACCESS_NETWORK_STATE)
+        // Note: USB host access uses a custom broadcast action, not a system permission.
+        // INTERNET and ACCESS_NETWORK_STATE are install-time only, not runtime-requestable.
 
         if (permissionsToRequest.isNotEmpty()) {
             permissionLauncher.launch(permissionsToRequest.toTypedArray())

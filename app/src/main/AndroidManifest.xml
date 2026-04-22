@@ -14,9 +14,6 @@
     <!-- Microphone for voice input -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- USB OBD cable connection -->
-    <uses-permission android:name="android.permission.USB_PERMISSION" />
-
     <!-- Internet for AI API -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
