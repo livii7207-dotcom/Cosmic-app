@@ -49,6 +49,11 @@ fun AssistantScreen(
     val bluetoothPermission = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
 
     var showChatHistory by remember { mutableStateOf(false) }
+
+    // Auto-show chat when ORION replies
+    LaunchedEffect(state.messages.size) {
+        if (state.messages.size > 1) showChatHistory = true
+    }
     var showMenu by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
@@ -88,7 +93,7 @@ fun AssistantScreen(
             isConnected = isConnected,
             onMenuClick = { showMenu = !showMenu },
             onConnectClick = onConnectClick,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
         )
 
         // ──────────────────────────────────────────────────────────────────────
@@ -98,13 +103,12 @@ fun AssistantScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .padding(top = 56.dp, bottom = 120.dp)
                     .background(BackgroundDark.copy(alpha = 0.95f))
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { _, dragAmount ->
-                            if (dragAmount > 100) {
-                                showChatHistory = false
-                            }
+                            if (dragAmount > 100) showChatHistory = false
                         }
                     }
             ) {
@@ -116,16 +120,16 @@ fun AssistantScreen(
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 4: Central Orb (The Core Experience) - Fully Responsive
+        // LAYER 4: Central Orb — shown when no conversation yet
         // ──────────────────────────────────────────────────────────────────────
         if (!showChatHistory) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .padding(top = 56.dp, bottom = 120.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Responsive Orb sizing - scales to fit screen
                 AIOrb(
                     state = orbState,
                     size = 140.dp,
@@ -171,7 +175,7 @@ fun AssistantScreen(
         TopNotificationSystem(
             notification = currentNotification,
             onDismiss = { currentNotification = null },
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
         )
 
         // ──────────────────────────────────────────────────────────────────────

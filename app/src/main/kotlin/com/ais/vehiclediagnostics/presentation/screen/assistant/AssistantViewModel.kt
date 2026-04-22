@@ -53,6 +53,12 @@ class AssistantViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrbState.IDLE)
 
     init {
+        // Wire voice recognition → sendMessage
+        voiceManager.onSpeechResult = { recognized ->
+            _uiState.update { it.copy(inputText = recognized) }
+            sendMessage()
+        }
+
         // Observe voice state
         viewModelScope.launch {
             voiceManager.voiceState.collect { state ->
@@ -105,8 +111,8 @@ class AssistantViewModel @Inject constructor(
         _uiState.update { it.copy(inputText = text) }
     }
 
-    fun sendMessage() {
-        val text = _uiState.value.inputText
+    fun sendMessage(overrideText: String? = null) {
+        val text = overrideText ?: _uiState.value.inputText
         if (text.isBlank()) return
 
         _uiState.update { it.copy(inputText = "", isTyping = true) }
@@ -122,25 +128,23 @@ class AssistantViewModel @Inject constructor(
             try {
                 val result = aiRepository.sendMessage(messageForAI)
                 result.onSuccess { response ->
-                    _uiState.update { it.copy(isTyping = false) }
-                    _orbState.value = OrbState.SUCCESS
-                    // Add response to messages for display
                     _uiState.update { state ->
                         state.copy(
+                            isTyping = false,
                             messages = state.messages + listOf(
                                 ChatMessage(MessageRole.USER, text),
                                 ChatMessage(MessageRole.ASSISTANT, response)
                             )
                         )
                     }
+                    _orbState.value = OrbState.SPEAKING
+                    if (!_uiState.value.isMuted) voiceManager.speak(response)
                     _orbState.value = OrbState.IDLE
-                }.onFailure { error ->
-                    android.util.Log.e("AssistantVM", "Message send failed", error)
+                }.onFailure {
                     _uiState.update { it.copy(isTyping = false) }
                     _orbState.value = OrbState.ALERT
                 }
             } catch (e: Exception) {
-                android.util.Log.e("AssistantVM", "Exception in sendMessage", e)
                 _uiState.update { it.copy(isTyping = false) }
                 _orbState.value = OrbState.ALERT
             }
