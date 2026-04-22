@@ -17,12 +17,12 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
 enum class OrbState {
-    IDLE,        // Slow, rhythmic breathing
-    THINKING,    // High-speed rotation
-    SPEAKING,    // Resolute voice - wave-like
-    ALERT,       // Sharp, erratic flicker (Error)
-    SUCCESS,     // Single bright flash / matrix face
-    LISTENING    // Active mic
+    IDLE,
+    THINKING,
+    SPEAKING,
+    ALERT,
+    SUCCESS,
+    LISTENING
 }
 
 @Composable
@@ -34,17 +34,17 @@ fun AIOrb(
 ) {
     val t = rememberInfiniteTransition(label = "orb_main")
 
-    // ── Rotation for particle ring ──────────────────────────────────────────
+    // Particle ring rotation
     val particleRotation by t.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (state) {
-                    OrbState.THINKING -> 1200
-                    OrbState.IDLE -> 8000
-                    OrbState.ALERT -> 600
-                    else -> 5000
+                    OrbState.THINKING  -> 1200
+                    OrbState.IDLE      -> 8000
+                    OrbState.ALERT     -> 600
+                    else               -> 5000
                 },
                 easing = LinearEasing
             ),
@@ -53,17 +53,17 @@ fun AIOrb(
         label = "particle_rotation"
     )
 
-    // ── Breathing/Pulsing effect ────────────────────────────────────────────
+    // Glow breathing
     val glowIntensity by t.animateFloat(
-        initialValue = 0.6f,
+        initialValue = 0.55f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (state) {
-                    OrbState.IDLE -> 2000
-                    OrbState.THINKING -> 800
-                    OrbState.ALERT -> 400
-                    else -> 1500
+                    OrbState.IDLE      -> 2000
+                    OrbState.THINKING  ->  800
+                    OrbState.ALERT     ->  400
+                    else               -> 1500
                 },
                 easing = EaseInOutQuad
             ),
@@ -72,114 +72,194 @@ fun AIOrb(
         label = "glow_intensity"
     )
 
+    // Expanding aura pulse
+    val auraDuration = if (state == OrbState.LISTENING) 900 else 2600
+    val auraAlpha by t.animateFloat(
+        if (state == OrbState.LISTENING) 0.60f else 0.38f, 0f,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing), RepeatMode.Restart),
+        "auraA"
+    )
+    val auraScale by t.animateFloat(
+        1f, if (state == OrbState.LISTENING) 3.5f else 2.6f,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing), RepeatMode.Restart),
+        "auraS"
+    )
+    val aura2Alpha by t.animateFloat(
+        if (state == OrbState.LISTENING) 0.40f else 0.25f, 0f,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing, delayMillis = auraDuration / 2), RepeatMode.Restart),
+        "aura2A"
+    )
+    val aura2Scale by t.animateFloat(
+        1f, if (state == OrbState.LISTENING) 3.5f else 2.6f,
+        infiniteRepeatable(tween(auraDuration, easing = LinearEasing, delayMillis = auraDuration / 2), RepeatMode.Restart),
+        "aura2S"
+    )
+
+    // Ring specular highlight sweep
+    val ringHL by t.animateFloat(
+        0f, 360f,
+        infiniteRepeatable(tween(3500, easing = LinearEasing), RepeatMode.Restart),
+        "ringHL"
+    )
+
+    // State colours
+    val orbColor = when (state) {
+        OrbState.IDLE      -> Color(0xFF00E5FF)
+        OrbState.THINKING  -> Color(0xFF7DF0FF)
+        OrbState.SPEAKING  -> Color(0xFF00D4B8)
+        OrbState.ALERT     -> Color(0xFFFF4D4D)
+        OrbState.SUCCESS   -> Color(0xFF00E676)
+        OrbState.LISTENING -> Color(0xFFFF3355)
+    }
+    val ringColor = when (state) {
+        OrbState.IDLE      -> Color(0xFF3AD1FF)
+        OrbState.THINKING  -> Color(0xFF7DF0FF)
+        OrbState.SPEAKING  -> Color(0xFF00D4B8)
+        OrbState.ALERT     -> Color(0xFFFF8C69)
+        OrbState.SUCCESS   -> Color(0xFF69FFAB)
+        OrbState.LISTENING -> Color(0xFFFF6680)
+    }
+
+    // Box is 2x the orb size to give the aura and pulse rings room to breathe
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(size)
+            .size(size * 2f)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val centerX = size.toPx() / 2f
-            val centerY = size.toPx() / 2f
-            val maxRadius = size.toPx() / 2f
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val orbR = size.toPx() / 2f          // Actual orb radius
+            val ringRadius = orbR * 0.75f
+            val ringWidth = orbR * 0.18f
 
-            // ── LAYER 1: Deep void center (almost pure black) ────────────────
+            // ── Ambient volumetric glow ───────────────────────────────────────
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(
+                        orbColor.copy(alpha = 0.18f * glowIntensity),
+                        orbColor.copy(alpha = 0.06f * glowIntensity),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = orbR * 2.4f
+                ),
+                radius = orbR * 2.4f,
+                center = Offset(cx, cy)
+            )
+
+            // ── Expanding aura pulse rings ────────────────────────────────────
+            drawCircle(
+                color = orbColor.copy(alpha = auraAlpha * 0.40f),
+                radius = orbR * auraScale,
+                center = Offset(cx, cy),
+                style = Stroke(if (state == OrbState.LISTENING) 2.5f else 1.5f)
+            )
+            drawCircle(
+                color = orbColor.copy(alpha = aura2Alpha * 0.26f),
+                radius = orbR * aura2Scale,
+                center = Offset(cx, cy),
+                style = Stroke(1.5f)
+            )
+
+            // ── Chromatic aberration fringe ───────────────────────────────────
+            drawCircle(
+                color = Color(0xFF00FFFF).copy(0.09f),
+                radius = orbR + 2f,
+                center = Offset(cx - 1.8f, cy - 0.9f),
+                style = Stroke(3f)
+            )
+            drawCircle(
+                color = Color(0xFFFF00FF).copy(0.06f),
+                radius = orbR + 2f,
+                center = Offset(cx + 1.8f, cy + 0.9f),
+                style = Stroke(3f)
+            )
+
+            // ── Dark void center ──────────────────────────────────────────────
             drawCircle(
                 color = Color(0xFF0a0e27),
-                radius = maxRadius * 0.25f,
-                center = Offset(centerX, centerY)
+                radius = orbR * 0.28f,
+                center = Offset(cx, cy)
             )
 
-            // ── LAYER 2: Massive outer glow aura (soft blue) ────────────────
+            // ── Outer ring glow (wide, soft) ──────────────────────────────────
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF00d4ff).copy(alpha = 0.15f * glowIntensity),
-                        Color(0xFF0099ff).copy(alpha = 0.08f * glowIntensity),
+                    listOf(
+                        orbColor.copy(alpha = 0.38f * glowIntensity),
+                        orbColor.copy(alpha = 0.16f * glowIntensity),
                         Color.Transparent
                     ),
-                    center = Offset(centerX, centerY),
-                    radius = maxRadius * 2.2f
-                ),
-                radius = maxRadius * 2.2f,
-                center = Offset(centerX, centerY)
-            )
-
-            // ── LAYER 3: Main glowing ring (thick, multi-layered) ──────────
-            val ringRadius = maxRadius * 0.75f
-            val ringWidth = maxRadius * 0.18f
-
-            // Outer ring glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF00ffff).copy(alpha = 0.4f * glowIntensity),
-                        Color(0xFF00d4ff).copy(alpha = 0.2f * glowIntensity),
-                        Color.Transparent
-                    ),
-                    center = Offset(centerX, centerY),
+                    center = Offset(cx, cy),
                     radius = ringRadius + ringWidth * 0.5f
                 ),
                 radius = ringRadius + ringWidth * 0.5f,
-                center = Offset(centerX, centerY)
+                center = Offset(cx, cy)
             )
 
-            // Main ring stroke (bright cyan)
+            // ── Main ring: bright crisp stroke ────────────────────────────────
             drawCircle(
-                color = Color(0xFF00ffff).copy(alpha = 0.85f * glowIntensity),
+                color = orbColor.copy(alpha = 0.88f * glowIntensity),
                 radius = ringRadius,
-                center = Offset(centerX, centerY),
-                style = Stroke(width = ringWidth * 0.6f, cap = StrokeCap.Round)
+                center = Offset(cx, cy),
+                style = Stroke(width = ringWidth * 0.55f, cap = StrokeCap.Round)
             )
 
-            // Inner ring glow
+            // ── Inner ring ────────────────────────────────────────────────────
             drawCircle(
-                color = Color(0xFF0099ff).copy(alpha = 0.5f * glowIntensity),
-                radius = ringRadius - ringWidth * 0.3f,
-                center = Offset(centerX, centerY),
-                style = Stroke(width = ringWidth * 0.4f, cap = StrokeCap.Round)
+                color = orbColor.copy(alpha = 0.42f * glowIntensity),
+                radius = ringRadius - ringWidth * 0.32f,
+                center = Offset(cx, cy),
+                style = Stroke(width = ringWidth * 0.32f, cap = StrokeCap.Round)
             )
 
-            // ── LAYER 4: Dense particle field (HIGH SPEED) ────────────────
-            drawParticleField(
-                centerX, centerY, ringRadius, particleRotation, glowIntensity, state
-            )
+            // ── Rotating specular highlight on ring ───────────────────────────
+            val hlRad = ringHL * PI.toFloat() / 180f
+            val hlX = cx + cos(hlRad) * ringRadius
+            val hlY = cy + sin(hlRad) * ringRadius
+            drawCircle(Color.White.copy(0.82f * glowIntensity), ringWidth * 0.4f, Offset(hlX, hlY))
+            drawCircle(Color.White.copy(0.26f * glowIntensity), ringWidth * 1.8f, Offset(hlX, hlY))
 
-            // ── LAYER 5: Inner energy core (pulsing glow) ────────────────
+            // ── Dense particle field ──────────────────────────────────────────
+            drawParticleField(cx, cy, ringRadius, particleRotation, glowIntensity, state, ringColor)
+
+            // ── Inner energy core glow ────────────────────────────────────────
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF00ffff).copy(alpha = 0.3f * glowIntensity),
-                        Color(0xFF0099ff).copy(alpha = 0.1f * glowIntensity),
+                    listOf(
+                        orbColor.copy(alpha = 0.32f * glowIntensity),
+                        orbColor.copy(alpha = 0.10f * glowIntensity),
                         Color.Transparent
                     ),
-                    center = Offset(centerX, centerY),
-                    radius = ringRadius * 0.6f
+                    center = Offset(cx, cy),
+                    radius = ringRadius * 0.58f
                 ),
-                radius = ringRadius * 0.6f,
-                center = Offset(centerX, centerY)
+                radius = ringRadius * 0.58f,
+                center = Offset(cx, cy)
             )
 
-            // ── LAYER 6: Swirling plasma highlights (counter-rotation) ─────
-            rotate(-particleRotation * 0.8f, pivot = Offset(centerX, centerY)) {
+            // ── Swirling plasma highlight ─────────────────────────────────────
+            rotate(-particleRotation * 0.8f, pivot = Offset(cx, cy)) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.25f * glowIntensity),
-                            Color(0xFF00ffff).copy(alpha = 0.1f * glowIntensity),
+                        listOf(
+                            Color.White.copy(alpha = 0.22f * glowIntensity),
+                            orbColor.copy(alpha = 0.08f * glowIntensity),
                             Color.Transparent
                         ),
-                        center = Offset(centerX + ringRadius * 0.5f, centerY - ringRadius * 0.3f),
-                        radius = ringRadius * 0.35f
+                        center = Offset(cx + ringRadius * 0.5f, cy - ringRadius * 0.3f),
+                        radius = ringRadius * 0.32f
                     ),
-                    radius = ringRadius * 0.35f,
-                    center = Offset(centerX + ringRadius * 0.5f, centerY - ringRadius * 0.3f)
+                    radius = ringRadius * 0.32f,
+                    center = Offset(cx + ringRadius * 0.5f, cy - ringRadius * 0.3f)
                 )
             }
 
-            // ── LAYER 7: Success state - Matrix face ──────────────────────
+            // ── Success state — matrix face ───────────────────────────────────
             if (state == OrbState.SUCCESS) {
-                drawMatrixFace(centerX, centerY, ringRadius)
+                drawMatrixFace(cx, cy, ringRadius)
             }
         }
     }
@@ -191,13 +271,14 @@ private fun DrawScope.drawParticleField(
     ringRadius: Float,
     rotation: Float,
     glowIntensity: Float,
-    state: OrbState
+    state: OrbState,
+    ringColor: Color
 ) {
     val particleCount = when (state) {
-        OrbState.THINKING -> 180  // Dense for thinking
-        OrbState.IDLE -> 120      // Normal
-        OrbState.ALERT -> 200     // Very dense for alert
-        else -> 140
+        OrbState.THINKING -> 180
+        OrbState.IDLE     -> 120
+        OrbState.ALERT    -> 200
+        else              -> 140
     }
 
     rotate(rotation, pivot = Offset(centerX, centerY)) {
@@ -206,23 +287,20 @@ private fun DrawScope.drawParticleField(
             val radiusVariation = ringRadius * (0.85f + 0.25f * sin(angle * 3f))
             val px = centerX + radiusVariation * cos(angle)
             val py = centerY + radiusVariation * sin(angle)
-
-            // Particle size varies
             val particleSize = 1.5f + sin(angle * 5f) * 1.2f
 
             // Bright core
             drawCircle(
-                color = Color.White.copy(alpha = 0.9f * glowIntensity),
+                color = Color.White.copy(alpha = 0.88f * glowIntensity),
                 radius = particleSize * 0.5f,
                 center = Offset(px, py)
             )
-
-            // Glow around particle
+            // Glow halo
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF00ffff).copy(alpha = 0.6f * glowIntensity),
-                        Color(0xFF0099ff).copy(alpha = 0.2f * glowIntensity),
+                    listOf(
+                        ringColor.copy(alpha = 0.55f * glowIntensity),
+                        ringColor.copy(alpha = 0.18f * glowIntensity),
                         Color.Transparent
                     ),
                     center = Offset(px, py),
@@ -234,17 +312,16 @@ private fun DrawScope.drawParticleField(
         }
     }
 
-    // ── Second particle ring (counter-rotating, offset) ────────────────
+    // Counter-rotating secondary ring
     rotate(-rotation * 0.6f, pivot = Offset(centerX, centerY)) {
         val secondaryCount = particleCount / 2
         for (i in 0 until secondaryCount) {
             val angle = (i * 360f / secondaryCount + 45f) * PI.toFloat() / 180f
-            val radiusVariation = ringRadius * (0.7f + 0.15f * cos(angle * 2f))
+            val radiusVariation = ringRadius * (0.70f + 0.15f * cos(angle * 2f))
             val px = centerX + radiusVariation * cos(angle)
             val py = centerY + radiusVariation * sin(angle)
-
             drawCircle(
-                color = Color(0xFF00d4ff).copy(alpha = 0.7f * glowIntensity),
+                color = ringColor.copy(alpha = 0.65f * glowIntensity),
                 radius = 1f,
                 center = Offset(px, py)
             )
@@ -261,11 +338,9 @@ private fun DrawScope.drawMatrixFace(
     val eyeY = centerY - ringRadius * 0.15f
     val eyeSpacing = ringRadius * 0.35f
 
-    // Eyes
     drawCircle(Color.White, radius = eyeRadius, center = Offset(centerX - eyeSpacing, eyeY))
     drawCircle(Color.White, radius = eyeRadius, center = Offset(centerX + eyeSpacing, eyeY))
 
-    // Smile
     drawArc(
         color = Color.White,
         startAngle = 20f,

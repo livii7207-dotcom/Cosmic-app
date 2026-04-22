@@ -113,8 +113,14 @@ class AssistantViewModel @Inject constructor(
         _orbState.value = OrbState.THINKING
 
         viewModelScope.launch {
+            val metrics = _uiState.value.liveMetrics
+            val messageForAI = if (metrics.isNotEmpty()) {
+                val prefix = "[Live OBD: ${metrics.entries.joinToString(", ") { "${it.key}: ${it.value}" }}]"
+                "$prefix\n\n$text"
+            } else text
+
             try {
-                val result = aiRepository.sendMessage(text)
+                val result = aiRepository.sendMessage(messageForAI)
                 result.onSuccess { response ->
                     _uiState.update { it.copy(isTyping = false) }
                     _orbState.value = OrbState.SUCCESS

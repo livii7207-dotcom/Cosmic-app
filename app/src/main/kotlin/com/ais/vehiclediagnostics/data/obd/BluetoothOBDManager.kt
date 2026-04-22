@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
@@ -29,6 +31,8 @@ class BluetoothOBDManager @Inject constructor(
     private val bluetoothAdapter: BluetoothAdapter?
 ) {
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+    private val commandMutex = Mutex()
 
     private var socket: BluetoothSocket? = null
     private var inputStream: InputStream? = null
@@ -139,31 +143,33 @@ class BluetoothOBDManager @Inject constructor(
 
     private suspend fun sendRawCommand(command: String, timeoutMs: Long = 2000): String =
         withContext(Dispatchers.IO) {
-            try {
-                val out = outputStream ?: return@withContext "NOT CONNECTED"
-                val inp = inputStream ?: return@withContext "NOT CONNECTED"
+            commandMutex.withLock {
+                try {
+                    val out = outputStream ?: return@withLock "NOT CONNECTED"
+                    val inp = inputStream ?: return@withLock "NOT CONNECTED"
 
-                val cmdBytes = "$command\r".toByteArray()
-                out.write(cmdBytes)
-                out.flush()
+                    val cmdBytes = "$command\r".toByteArray()
+                    out.write(cmdBytes)
+                    out.flush()
 
-                val buffer = StringBuilder()
-                val startTime = System.currentTimeMillis()
+                    val buffer = StringBuilder()
+                    val startTime = System.currentTimeMillis()
 
-                while (System.currentTimeMillis() - startTime < timeoutMs) {
-                    if (inp.available() > 0) {
-                        val byte = inp.read()
-                        if (byte == -1) break
-                        val char = byte.toChar()
-                        buffer.append(char)
-                        if (char == '>') break // ELM327 prompt
-                    } else {
-                        delay(10)
+                    while (System.currentTimeMillis() - startTime < timeoutMs) {
+                        if (inp.available() > 0) {
+                            val byte = inp.read()
+                            if (byte == -1) break
+                            val char = byte.toChar()
+                            buffer.append(char)
+                            if (char == '>') break
+                        } else {
+                            delay(10)
+                        }
                     }
+                    buffer.toString().trim()
+                } catch (e: IOException) {
+                    "ERROR: ${e.message}"
                 }
-                buffer.toString().trim()
-            } catch (e: IOException) {
-                "ERROR: ${e.message}"
             }
         }
 

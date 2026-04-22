@@ -2,6 +2,9 @@ package com.ais.vehiclediagnostics.data.voice
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -36,13 +39,23 @@ class VoiceManager @Inject constructor(
     private val _voiceState = MutableStateFlow(VoiceState())
     val voiceState: StateFlow<VoiceState> = _voiceState.asStateFlow()
 
-    // Callbacks
     var onSpeechResult: ((String) -> Unit)? = null
     var onSpeakingComplete: (() -> Unit)? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        .setOnAudioFocusChangeListener { }
+        .build()
 
     init {
         initTTS()
@@ -55,24 +68,36 @@ class VoiceManager @Inject constructor(
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
 
-                    // Pick the best natural English female voice available offline
-                    val voices = tts.voices ?: emptySet()
-                    val selectedVoice = voices
-                        .filter { !it.isNetworkConnectionRequired && it.locale.language == "en" }
-                        .sortedWith(compareBy(
-                            { if (it.name.contains("female", ignoreCase = true) ||
-                                it.name.contains("woman", ignoreCase = true)) 0 else 1 },
-                            { if (it.name.contains("wavenet", ignoreCase = true) ||
-                                it.name.contains("neural", ignoreCase = true) ||
-                                it.name.contains("enhanced", ignoreCase = true)) 0 else 1 },
-                            { it.latency }
-                        ))
-                        .firstOrNull()
-                    selectedVoice?.let { tts.voice = it }
+                    val allVoices = tts.voices?.toList() ?: emptyList()
+                    val englishVoices = allVoices.filter { it.locale.language == "en" }
 
-                    // ORION voice profile: Natural, clear, and professional
-                    tts.setPitch(1.05f)      // Natural pitch for clarity
-                    tts.setSpeechRate(0.95f) // Slightly slower for clarity and professionalism
+                    val femalePatterns = listOf(
+                        "en-us-x-sfg", "en-us-x-tpc", "en-us-x-iom", "en-us-x-iol",
+                        "wavenet-f", "wavenet-g", "neural2-f", "neural2-g",
+                        "f000", "female", "woman", "sfg", "tpc"
+                    )
+                    val qualityPatterns = listOf("wavenet", "neural", "enhanced", "premium")
+
+                    var selectedVoice: android.speech.tts.Voice? = null
+                    for (pattern in femalePatterns) {
+                        selectedVoice = englishVoices.firstOrNull {
+                            it.name.contains(pattern, ignoreCase = true)
+                        }
+                        if (selectedVoice != null) break
+                    }
+                    if (selectedVoice == null) {
+                        selectedVoice = englishVoices.maxByOrNull { v ->
+                            var score = 0
+                            if (qualityPatterns.any { v.name.contains(it, ignoreCase = true) }) score += 1000
+                            if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 500
+                            if (!v.isNetworkConnectionRequired) score += 300
+                            if (v.locale == Locale.US) score += 200
+                            score - v.latency
+                        }
+                    }
+                    selectedVoice?.let { tts.voice = it }
+                    tts.setPitch(1.2f)
+                    tts.setSpeechRate(0.88f)
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
@@ -83,10 +108,12 @@ class VoiceManager @Inject constructor(
                         }
                         override fun onDone(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+                            audioManager.abandonAudioFocusRequest(audioFocusRequest)
                             onSpeakingComplete?.invoke()
                         }
                         override fun onError(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+                            audioManager.abandonAudioFocusRequest(audioFocusRequest)
                         }
                     })
                 }
@@ -108,9 +135,7 @@ class VoiceManager @Inject constructor(
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray) {}
                     override fun onEndOfSpeech() {
-                        _voiceState.value = _voiceState.value.copy(
-                            inputState = VoiceInputState.PROCESSING
-                        )
+                        _voiceState.value = _voiceState.value.copy(inputState = VoiceInputState.PROCESSING)
                     }
                     override fun onError(error: Int) {
                         val msg = when (error) {
@@ -171,27 +196,37 @@ class VoiceManager @Inject constructor(
 
     fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
         if (!ttsReady) return
+        audioManager.requestAudioFocus(audioFocusRequest)
+        val spoken = text.toSpeakable()
+        if (spoken.isBlank()) return
+        textToSpeech?.speak(spoken, queueMode, null, UUID.randomUUID().toString())
+    }
 
-        // Clean markdown before speaking
-        val cleaned = text
+    private fun String.toSpeakable(): String {
+        val cleaned = this
+            .replace(Regex("```[\\s\\S]*?```"), "")
+            .replace(Regex("`[^`]+`"), "")
             .replace(Regex("\\*\\*(.*?)\\*\\*"), "$1")
             .replace(Regex("\\*(.*?)\\*"), "$1")
+            .replace(Regex("_(.*?)_"), "$1")
             .replace(Regex("#+ "), "")
             .replace(Regex("\\[(.*?)\\]\\(.*?\\)"), "$1")
-            .replace("•", "")
-            .take(1000) // Limit length for TTS
-
-        textToSpeech?.speak(
-            cleaned,
-            queueMode,
-            null,
-            UUID.randomUUID().toString()
-        )
+            .replace(Regex("(?m)^\\d+\\.\\s+"), "")
+            .replace(Regex("(?m)^[•\\-\\*]\\s+"), "")
+            .replace(Regex("\\n{2,}"), ". ")
+            .replace("\n", " ")
+            .replace(Regex("  +"), " ")
+            .trim()
+        if (cleaned.length <= 400) return cleaned
+        val candidate = cleaned.take(400)
+        val lastBoundary = candidate.lastIndexOfAny(charArrayOf('.', '!', '?'))
+        return if (lastBoundary > 80) candidate.take(lastBoundary + 1) else candidate
     }
 
     fun stopSpeaking() {
         textToSpeech?.stop()
         _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+        audioManager.abandonAudioFocusRequest(audioFocusRequest)
     }
 
     fun toggleListening() {
