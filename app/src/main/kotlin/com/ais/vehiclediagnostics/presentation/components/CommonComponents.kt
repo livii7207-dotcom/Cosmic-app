@@ -13,9 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -26,6 +32,22 @@ import com.ais.vehiclediagnostics.domain.model.DTCSeverity
 import com.ais.vehiclediagnostics.domain.model.VehicleHealthLevel
 import com.ais.vehiclediagnostics.presentation.theme.*
 
+fun Modifier.neonGlow(color: Color, radius: Dp = 10.dp, alpha: Float = 0.55f): Modifier =
+    this
+        .graphicsLayer { }
+        .drawBehind {
+            drawIntoCanvas { canvas ->
+                val paint = Paint().apply {
+                    asFrameworkPaint().apply {
+                        isAntiAlias = true
+                        this.color = android.graphics.Color.TRANSPARENT
+                        setShadowLayer(radius.toPx(), 0f, 0f, color.copy(alpha = alpha).toArgb())
+                    }
+                }
+                canvas.drawRoundRect(0f, 0f, size.width, size.height, 12.dp.toPx(), 12.dp.toPx(), paint)
+            }
+        }
+
 @Composable
 fun AISCard(
     modifier: Modifier = Modifier,
@@ -33,12 +55,15 @@ fun AISCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        modifier = modifier,
+        modifier = modifier.then(if (elevated) Modifier.neonGlow(AISBlue, 8.dp, 0.45f) else Modifier),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (elevated) CardBackgroundElevated else CardBackground
         ),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DividerColor),
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (elevated) 1.5.dp else 1.dp,
+            color = if (elevated) AISBlue.copy(alpha = 0.35f) else DividerColor
+        ),
         content = { Column(modifier = Modifier.padding(16.dp), content = content) }
     )
 }
@@ -146,9 +171,19 @@ fun AISTopBar(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(SurfaceDark, BackgroundDark)
+                    colors = listOf(SurfaceDark.copy(alpha = 0.95f), BackgroundDark)
                 )
             )
+            .drawBehind {
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, AISBlue.copy(0.8f), AISViolet.copy(0.4f), Color.Transparent)
+                    ),
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = 1.5f
+                )
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(
@@ -157,7 +192,7 @@ fun AISTopBar(
         ) {
             if (onBackClick != null) {
                 IconButton(onClick = onBackClick) {
-                    Icon(Icons.Default.ArrowBack, "Back", tint = TextPrimary)
+                    Icon(Icons.Default.ArrowBack, "Back", tint = AISBlue)
                 }
                 Spacer(Modifier.width(8.dp))
             }
@@ -165,14 +200,19 @@ fun AISTopBar(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = OrbitronFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    letterSpacing = 1.sp,
                     color = TextPrimary
                 )
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
+                        fontFamily = RajdhaniFamily,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        letterSpacing = 0.5.sp
                     )
                 }
             }

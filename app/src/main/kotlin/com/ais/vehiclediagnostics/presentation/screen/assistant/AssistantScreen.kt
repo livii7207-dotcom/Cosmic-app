@@ -184,6 +184,7 @@ fun AssistantScreen(
         SideMenu(
             isOpen = showMenu,
             onClose = { showMenu = false },
+            navController = navController,
             onItemClick = { item ->
                 currentNotification = NotificationData(
                     title = item.uppercase(),
@@ -244,5 +245,17 @@ fun StardustBackground() {
             radius = size.width * 0.8f,
             center = Offset(size.width / 2, size.height / 2)
         )
+
+        // CRT scanline overlay — holographic terminal feel
+        val lineSpacingPx = 5.dp.toPx()
+        val scanlineCount = (size.height / lineSpacingPx).toInt()
+        for (i in 0 until scanlineCount) {
+            drawLine(
+                color = Color.Black.copy(alpha = 0.16f),
+                start = Offset(0f, i * lineSpacingPx),
+                end = Offset(size.width, i * lineSpacingPx),
+                strokeWidth = lineSpacingPx * 0.4f
+            )
+        }
     }
 }
