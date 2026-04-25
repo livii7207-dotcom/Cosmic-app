@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.domain.model.*
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
@@ -77,6 +78,8 @@ fun SecurityScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
+                        Spacer(Modifier.height(6.dp))
+                        OemDetectionBadge(oem = state.detectedOem)
                     }
                     MiniOrb(state = if (state.isLoading) OrbState.THINKING else orbState, size = 36.dp)
                 }
@@ -561,6 +564,32 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
                 Text(result.message, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
         }
+    }
+}
+
+@Composable
+private fun OemDetectionBadge(oem: VehicleOem) {
+    val (label, color) = when (oem) {
+        VehicleOem.GENERIC -> "OEM: Detecting..." to TextDim
+        else               -> "OEM: ${oem.displayName}" to AISBlue
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(color)
+        )
+        Text(
+            text = label,
+            fontFamily = RajdhaniFamily,
+            fontSize = 11.sp,
+            color = color,
+            letterSpacing = 0.5.sp
+        )
     }
 }
 

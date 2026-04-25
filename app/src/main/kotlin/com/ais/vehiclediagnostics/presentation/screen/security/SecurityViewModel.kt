@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
+import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
@@ -15,6 +17,7 @@ data class SecurityUiState(
     val securityStatus: SecurityStatus? = null,
     val vehicleInfo: VehicleInfo = VehicleInfo(),
     val adapterCapability: AdapterCapability = AdapterCapability(),
+    val detectedOem: VehicleOem = VehicleOem.GENERIC,
     val isLoading: Boolean = false,
     val aiExplanation: String = "",
     val isAiLoading: Boolean = false,
@@ -48,8 +51,19 @@ class SecurityViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
+                // Detect OEM from VIN in parallel with security status
+                val vehicleInfo = try { obdRepository.fetchVehicleInfo() } catch (e: Exception) { VehicleInfo() }
+                val oem = OemSeedKeyCalculator.detectFromVin(vehicleInfo.vin)
+
                 val status = obdRepository.getSecurityStatus()
-                _uiState.update { it.copy(securityStatus = status, isLoading = false) }
+                _uiState.update {
+                    it.copy(
+                        securityStatus = status,
+                        vehicleInfo = vehicleInfo,
+                        detectedOem = oem,
+                        isLoading = false
+                    )
+                }
                 if (status.isSupported) {
                     generateAIExplanation(status)
                 }

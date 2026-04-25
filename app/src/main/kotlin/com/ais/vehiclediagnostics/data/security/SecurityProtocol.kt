@@ -68,40 +68,54 @@ class SecurityProtocol @Inject constructor(
 
     /**
      * UDS Service 0x27: Security Access (Seed-Key Bypass)
-     * Requests a seed from the vehicle, calculates the key, and sends it back to unlock security.
+     * Auto-detects the vehicle OEM from VIN, then uses the matching seed-key algorithm.
      */
     suspend fun performSeedKeyBypass(): Result<SeedKeyResult> {
         return try {
+            // Detect OEM from VIN before requesting the seed
+            val oem = detectOemFromVin()
+
             // Step 1: Request seed (Service 0x27, Sub-function 0x01)
-            val seedRequest = "62 27 01"
-            val seedResponse = obdConnection.sendCommand(seedRequest)
+            val seedResponse = obdConnection.sendCommand("27 01")
 
             if (seedResponse.isEmpty()) {
                 return Result.failure(Exception("No seed received from vehicle"))
             }
 
-            // Step 2: Extract seed bytes from response
+            // Step 2: Extract seed bytes
             val seedBytes = parseSeedFromResponse(seedResponse)
 
-            // Step 3: Calculate key using seed-key algorithm
-            val calculatedKey = calculateKeyFromSeed(seedBytes)
+            // Step 3: OEM-matched key calculation
+            val calculatedKey = OemSeedKeyCalculator.calculateKey(seedBytes, oem)
 
-            // Step 4: Send key back to vehicle (Service 0x27, Sub-function 0x02)
-            val keyRequest = "62 27 02 ${calculatedKey.joinToString(" ") { "%02X".format(it) }}"
+            // Step 4: Send key back (Service 0x27, Sub-function 0x02)
+            val keyRequest = "27 02 ${calculatedKey.joinToString(" ") { "%02X".format(it) }}"
             val keyResponse = obdConnection.sendCommand(keyRequest)
 
-            if (keyResponse.contains("OK") || keyResponse.isEmpty()) {
+            if (keyResponse.contains("67") || keyResponse.contains("OK") || keyResponse.isEmpty()) {
                 Result.success(SeedKeyResult(
                     success = true,
                     seed = seedBytes,
                     key = calculatedKey,
-                    message = "Security access granted. Immobilizer bypassed."
+                    oem = oem,
+                    message = "Security access granted (${oem.displayName})."
                 ))
             } else {
-                Result.failure(Exception("Key rejected by vehicle: $keyResponse"))
+                Result.failure(Exception("Key rejected by ${oem.displayName}: $keyResponse"))
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /** Reads VIN via OBD Mode 09 PID 02 and maps the WMI to an OEM. */
+    suspend fun detectOemFromVin(): VehicleOem {
+        return try {
+            val vinResponse = obdConnection.sendCommand("09 02")
+            val vin = OemSeedKeyCalculator.parseVinFromRawResponse(vinResponse)
+            OemSeedKeyCalculator.detectFromVin(vin)
+        } catch (e: Exception) {
+            VehicleOem.GENERIC
         }
     }
 
@@ -263,17 +277,6 @@ class SecurityProtocol @Inject constructor(
         return byteArray
     }
 
-    private fun calculateKeyFromSeed(seed: ByteArray): ByteArray {
-        // Simplified seed-key algorithm (XOR with magic constant)
-        // Real implementation would use OEM-specific algorithms (GM, Ford, Stellantis, etc.)
-        val magicKey = byteArrayOf(0x12, 0x34, 0x56, 0x78)
-        val byteList = seed.mapIndexed { index, byte ->
-            (byte.toInt() xor magicKey[index % magicKey.size].toInt()).toByte()
-        }
-        val byteArray = ByteArray(byteList.size)
-        byteList.forEachIndexed { index, byte -> byteArray[index] = byte }
-        return byteArray
-    }
 
     private fun extractHexFromResponse(response: String): String {
         val hexPattern = Regex("[0-9A-Fa-f]{2}")
@@ -305,7 +308,8 @@ data class SeedKeyResult(
     val success: Boolean,
     val seed: ByteArray,
     val key: ByteArray,
-    val message: String
+    val message: String,
+    val oem: VehicleOem = VehicleOem.GENERIC
 )
 
 data class PreFlightStatus(
