@@ -132,7 +132,7 @@ fun AssistantScreen(
             ) {
                 AIOrb(
                     state = orbState,
-                    size = 140.dp,
+                    size = 190.dp,
                     onClick = onMicClick
                 )
             }

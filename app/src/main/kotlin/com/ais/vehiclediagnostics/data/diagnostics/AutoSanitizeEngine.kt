@@ -29,7 +29,7 @@ class AutoSanitizeEngine @Inject constructor(
 
     private var monitoringJob: Job? = null
     private var lastSeenCodes: Set<String> = emptySet()
-    private var isEnabled: Boolean = true
+    private var isEnabled: Boolean = false  // Off by default — user must enable via Settings
 
     /**
      * Start the Auto-Sanitize monitoring loop

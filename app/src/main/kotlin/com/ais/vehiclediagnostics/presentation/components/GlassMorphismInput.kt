@@ -94,18 +94,21 @@ fun InputBar(
                 )
             }
 
-            // Text input field
+            // Text input field — white frosted area with dark text
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp),
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.90f)),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (text.isEmpty()) {
                     Text(
                         if (isLoading) "ORION is thinking..." else "Ask ORION...",
-                        color = if (isLoading) AISBlue.copy(alpha = 0.6f) else TextDim,
-                        style = MaterialTheme.typography.bodyMedium
+                        color = if (isLoading) AISBlue else Color(0xFF9AAABB),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
                 }
                 BasicTextField(
@@ -114,7 +117,7 @@ fun InputBar(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 12.dp),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF0A0E27)),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Text,
                         imeAction = ImeAction.Send
