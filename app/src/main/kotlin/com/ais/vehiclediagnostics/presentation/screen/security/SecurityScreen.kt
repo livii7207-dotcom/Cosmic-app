@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.*
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -358,6 +359,13 @@ fun SecurityScreen(
                     }
                 }
 
+                // Emergency Key Mode
+                EmergencyKeyModeCard(
+                    isActive = state.isEmergencyKeyActive,
+                    onStart = { viewModel.startEmergencyKeyMode() },
+                    onStop = { viewModel.stopEmergencyKeyMode() }
+                )
+
                 Spacer(Modifier.height(80.dp))
             }
         }
@@ -590,6 +598,124 @@ private fun OemDetectionBadge(oem: VehicleOem) {
             color = color,
             letterSpacing = 0.5.sp
         )
+    }
+}
+
+@Composable
+private fun EmergencyKeyModeCard(
+    isActive: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    val pulse = rememberInfiniteTransition(label = "ekey_pulse")
+    val pulseAlpha by pulse.animateFloat(
+        initialValue = 0.4f, targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pa"
+    )
+
+    val bgBrush = if (isActive)
+        Brush.horizontalGradient(listOf(Color(0xFF001A08), Color(0xFF001208)))
+    else
+        Brush.horizontalGradient(listOf(Color(0xFF0D0D12), Color(0xFF080810)))
+
+    val borderColor = if (isActive) StatusGood.copy(alpha = 0.5f) else BorderColor
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgBrush)
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .padding(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Key, null, tint = if (isActive) StatusGood else TextDim, modifier = Modifier.size(18.dp))
+                    Text(
+                        "Emergency Key Mode",
+                        fontFamily = OrbitronFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = if (isActive) StatusGood else TextPrimary,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+                if (isActive) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(StatusGood.copy(alpha = 0.15f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(StatusGood.copy(alpha = pulseAlpha))
+                        )
+                        Text(
+                            "KEY ACTIVE",
+                            fontFamily = RajdhaniFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.sp,
+                            color = StatusGood,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "Sends TesterPresent (UDS 0x3E) keepalive every 1.5s to hold the immobilizer open. " +
+                        "Useful for lost or failed transponder keys. OBD adapter must stay plugged in.",
+                fontFamily = RajdhaniFamily,
+                fontSize = 12.sp,
+                color = TextDim,
+                lineHeight = 17.sp
+            )
+
+            if (isActive) {
+                Text(
+                    "⚠ OBD adapter must remain connected",
+                    fontFamily = RajdhaniFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.sp,
+                    color = StatusWarning.copy(alpha = pulseAlpha)
+                )
+            }
+
+            Button(
+                onClick = if (isActive) onStop else onStart,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isActive) StatusCriticalDim else Color(0xFF001808),
+                    contentColor = if (isActive) StatusCritical else StatusGood
+                ),
+                border = BorderStroke(1.dp, if (isActive) StatusCritical.copy(0.5f) else StatusGood.copy(0.4f))
+            ) {
+                Icon(
+                    if (isActive) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (isActive) "Stop Emergency Key Mode" else "Start Emergency Key Mode",
+                    fontFamily = RajdhaniFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+            }
+        }
     }
 }
 

@@ -9,7 +9,10 @@ import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -22,6 +25,7 @@ data class SecurityUiState(
     val aiExplanation: String = "",
     val isAiLoading: Boolean = false,
     val isClearing: Boolean = false,
+    val isEmergencyKeyActive: Boolean = false,
     val clearImmoResult: ClearResult? = null,
     val clearAntiTheftResult: ClearResult? = null,
     val keyCodeResult: KeyCodeResult? = null,
@@ -40,6 +44,8 @@ class SecurityViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(SecurityUiState())
     val uiState: StateFlow<SecurityUiState> = _uiState.asStateFlow()
+
+    private var emergencyKeyJob: Job? = null
 
     val orbState = autonomousEngine.orbState
 
@@ -160,6 +166,25 @@ class SecurityViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun startEmergencyKeyMode() {
+        if (emergencyKeyJob?.isActive == true) return
+        emergencyKeyJob = viewModelScope.launch {
+            _uiState.update { it.copy(isEmergencyKeyActive = true) }
+            while (isActive) {
+                try {
+                    obdRepository.sendCommand("3E 00")
+                } catch (_: Exception) {}
+                delay(1500)
+            }
+        }
+    }
+
+    fun stopEmergencyKeyMode() {
+        emergencyKeyJob?.cancel()
+        emergencyKeyJob = null
+        _uiState.update { it.copy(isEmergencyKeyActive = false) }
     }
 
     fun dismissResults() {
