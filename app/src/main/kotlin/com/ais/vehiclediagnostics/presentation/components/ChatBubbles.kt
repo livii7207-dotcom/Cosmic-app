@@ -1,23 +1,28 @@
 package com.ais.vehiclediagnostics.presentation.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
 import com.ais.vehiclediagnostics.presentation.theme.*
+
+private val BubbleTextColor = Color(0xFF04050F)
 
 @Composable
 fun ChatHistory(
@@ -26,9 +31,7 @@ fun ChatHistory(
 ) {
     if (messages.isEmpty()) {
         Box(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(16.dp),
+            modifier = modifier.fillMaxSize().padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -39,14 +42,18 @@ fun ChatHistory(
         }
     } else {
         LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 16.dp),
+            modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 16.dp),
             reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(messages.reversed()) { message ->
-                ChatBubble(message = message)
+            items(messages.reversed(), key = { it.id }) { message ->
+                ChatBubble(
+                    message = message,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(280, easing = EaseOutCubic),
+                        placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
+                    )
+                )
             }
         }
     }
@@ -58,82 +65,77 @@ fun ChatBubble(
     modifier: Modifier = Modifier
 ) {
     val isUser = message.role == MessageRole.USER
-    
+    val shape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = if (isUser) 18.dp else 5.dp,
+        bottomEnd = if (isUser) 5.dp else 18.dp
+    )
+
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
         contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 280.dp)
-                .animateContentSize()
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isUser) 16.dp else 4.dp,
-                        bottomEnd = if (isUser) 4.dp else 16.dp
+                .widthIn(max = 285.dp)
+                .animateContentSize(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        if (isUser) listOf(Color.White.copy(0.22f), Color.White.copy(0.15f))
+                        else        listOf(Color.White.copy(0.15f), Color.White.copy(0.10f))
                     )
                 )
-                .background(
-                    if (isUser) {
-                        Brush.linearGradient(
-                            listOf(
-                                ChatUserBubble.copy(alpha = 0.9f),
-                                ChatUserBubble.copy(alpha = 0.8f)
-                            )
-                        )
-                    } else {
-                        Brush.linearGradient(
-                            listOf(
-                                ChatAssistantBubble.copy(alpha = 0.9f),
-                                ChatAssistantBubble.copy(alpha = 0.8f)
-                            )
-                        )
-                    }
+                .border(
+                    1.dp,
+                    if (isUser) AISBlue.copy(0.50f) else AISViolet.copy(0.40f),
+                    shape
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
                 text = message.content,
-                color = if (isUser) ChatUserText else ChatAssistantText,
+                color = BubbleTextColor,
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = 14.sp,
-                modifier = Modifier.fillMaxWidth()
+                lineHeight = 20.sp
             )
         }
     }
 }
 
 @Composable
-fun TypingIndicator(
-    modifier: Modifier = Modifier
-) {
+fun TypingIndicator(modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "dots")
+    val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
+
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 60.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(ChatAssistantBubble.copy(alpha = 0.8f))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .widthIn(max = 68.dp)
+                .clip(shape)
+                .background(Brush.verticalGradient(listOf(Color.White.copy(0.15f), Color.White.copy(0.10f))))
+                .border(1.dp, AISViolet.copy(0.40f), shape)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(3) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                repeat(3) { i ->
+                    val dotAlpha by t.animateFloat(
+                        0.25f, 1.0f,
+                        infiniteRepeatable(
+                            tween(500, delayMillis = i * 160, easing = EaseInOutSine),
+                            RepeatMode.Reverse
+                        ), "dot$i"
+                    )
                     Box(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(ChatAssistantText)
+                            .background(AISViolet.copy(alpha = dotAlpha))
                     )
                 }
             }
