@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.presentation.components
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,60 +31,64 @@ fun AIOrb(
 ) {
     val t = rememberInfiniteTransition(label = "nebula")
 
-    // Slow nebula rotation
+    // Nebula rotation
     val nebulaAngle by t.animateFloat(
         0f, 360f,
         infiniteRepeatable(
             tween(
                 when (state) {
-                    OrbState.THINKING -> 6000
-                    OrbState.ALERT    -> 3000
+                    OrbState.THINKING  -> 6000
+                    OrbState.ALERT     -> 3000
                     OrbState.LISTENING -> 4000
-                    else              -> 22000
+                    else               -> 22000
                 }, easing = LinearEasing
             ), RepeatMode.Restart
         ), "nebulaAngle"
     )
 
-    // Breathing pulse
+    // Wider breathing pulse for more drama
     val breathe by t.animateFloat(
-        0.93f, 1.07f,
+        0.88f, 1.12f,
         infiniteRepeatable(
             tween(
                 when (state) {
-                    OrbState.THINKING -> 700
-                    OrbState.ALERT    -> 350
+                    OrbState.THINKING  -> 700
+                    OrbState.ALERT     -> 350
                     OrbState.LISTENING -> 600
-                    else              -> 2600
+                    else               -> 2600
                 }, easing = EaseInOutSine
             ), RepeatMode.Reverse
         ), "breathe"
     )
 
-    // Shimmer — modulates lobe opacity for a living, glowing feel
+    // Primary shimmer channel
     val shimmer by t.animateFloat(
-        0.60f, 1.00f,
-        infiniteRepeatable(
-            tween(1900, easing = EaseInOutQuad), RepeatMode.Reverse
-        ), "shimmer"
+        0.55f, 1.00f,
+        infiniteRepeatable(tween(1900, easing = EaseInOutQuad), RepeatMode.Reverse), "shimmer"
     )
 
-    // Expanding aura pulse rings (kept for the pulsing the user likes)
+    // Secondary shimmer at different phase — creates uneven living glow
+    val shimmer2 by t.animateFloat(
+        0.40f, 0.95f,
+        infiniteRepeatable(tween(2900, easing = EaseInOutQuad), RepeatMode.Reverse), "shimmer2"
+    )
+
+    // Expanding aura pulse rings
     val auraDur = if (state == OrbState.LISTENING) 850 else 2700
-    val auraAlpha  by t.animateFloat(
-        if (state == OrbState.LISTENING) 0.55f else 0.32f, 0f,
+    val auraAlpha by t.animateFloat(
+        if (state == OrbState.LISTENING) 0.60f else 0.38f, 0f,
         infiniteRepeatable(tween(auraDur, easing = LinearEasing), RepeatMode.Restart), "aA"
     )
-    val auraScale  by t.animateFloat(
-        1f, if (state == OrbState.LISTENING) 3.6f else 3.0f,
+    val auraScale by t.animateFloat(
+        1f, if (state == OrbState.LISTENING) 3.6f else 3.2f,
         infiniteRepeatable(tween(auraDur, easing = LinearEasing), RepeatMode.Restart), "aS"
     )
     val aura2Alpha by t.animateFloat(
-        if (state == OrbState.LISTENING) 0.38f else 0.20f, 0f,
+        if (state == OrbState.LISTENING) 0.40f else 0.22f, 0f,
         infiniteRepeatable(tween(auraDur, easing = LinearEasing, delayMillis = auraDur / 2), RepeatMode.Restart), "bA"
     )
     val aura2Scale by t.animateFloat(
-        1f, if (state == OrbState.LISTENING) 3.6f else 3.0f,
+        1f, if (state == OrbState.LISTENING) 3.6f else 3.2f,
         infiniteRepeatable(tween(auraDur, easing = LinearEasing, delayMillis = auraDur / 2), RepeatMode.Restart), "bS"
     )
 
@@ -125,20 +130,26 @@ fun AIOrb(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size * 2.6f)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) Modifier.clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                    onClick = onClick
+                ) else Modifier
+            )
     ) {
-        // ── Outer layer: expanding aura rings (not scaled, not rotated) ───────
+        // ── Outer layer: expanding aura rings (not scaled) ──────────────────
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val c = Offset(cx, cy)
             val orbR = size.toPx() / 2f
 
-            drawCircle(coreColor.copy(auraAlpha * 0.38f), orbR * auraScale,  c, style = Stroke(1.5f))
-            drawCircle(coreColor.copy(aura2Alpha * 0.22f), orbR * aura2Scale, c, style = Stroke(1.5f))
+            drawCircle(coreColor.copy(auraAlpha * 0.42f),  orbR * auraScale,  c, style = Stroke(1.5f))
+            drawCircle(coreColor.copy(aura2Alpha * 0.26f), orbR * aura2Scale, c, style = Stroke(1.5f))
         }
 
-        // ── Inner layer: nebula cloud (breathes with scale, lobes rotate) ─────
+        // ── Inner layer: nebula cloud (breathes with scale) ─────────────────
         Canvas(modifier = Modifier.fillMaxSize().scale(breathe)) {
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
@@ -148,13 +159,15 @@ fun AIOrb(
             fun lobeCenter(dxFrac: Float, dyFrac: Float) =
                 Offset(cx + dxFrac * orbR, cy + dyFrac * orbR)
 
-            fun drawLobe(center: Offset, radius: Float, color: Color, peakAlpha: Float) {
+            // s1 uses shimmer, s2 uses shimmer2, alternating creates shift
+            fun drawLobe(center: Offset, radius: Float, color: Color, peakAlpha: Float, useS2: Boolean = false) {
+                val s = if (useS2) shimmer2 else shimmer
                 drawCircle(
                     brush = Brush.radialGradient(
                         listOf(
-                            color.copy(peakAlpha * shimmer),
-                            color.copy(peakAlpha * 0.40f * shimmer),
-                            color.copy(0.08f),
+                            color.copy(peakAlpha * s),
+                            color.copy(peakAlpha * 0.42f * s),
+                            color.copy(0.09f),
                             Color.Transparent
                         ),
                         center = center,
@@ -165,64 +178,71 @@ fun AIOrb(
                 )
             }
 
-            // Wide outer ambient haze (sets the overall glow field)
+            // Wide outer ambient haze
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(coreColor.copy(0.14f), coreColor.copy(0.04f), Color.Transparent),
-                    center = c, radius = orbR * 2.0f
+                    listOf(coreColor.copy(0.16f), coreColor.copy(0.05f), Color.Transparent),
+                    center = c, radius = orbR * 2.1f
                 ),
-                radius = orbR * 2.0f, center = c
+                radius = orbR * 2.1f, center = c
             )
 
-            // ── Primary lobes (rotate with nebulaAngle) ───────────────────────
+            // ── Primary lobes (rotate with nebulaAngle) ──────────────────────
             rotate(nebulaAngle, pivot = c) {
-                drawLobe(lobeCenter(-0.30f, -0.22f), orbR * 0.95f, lobe1, 0.58f)
-                drawLobe(lobeCenter( 0.28f,  0.20f), orbR * 0.88f, lobe2, 0.52f)
-                drawLobe(lobeCenter(-0.14f,  0.34f), orbR * 0.82f, lobe1, 0.44f)
-                drawLobe(lobeCenter( 0.24f, -0.30f), orbR * 0.78f, lobe3, 0.48f)
+                drawLobe(lobeCenter(-0.30f, -0.22f), orbR * 0.95f, lobe1, 0.62f)
+                drawLobe(lobeCenter( 0.28f,  0.20f), orbR * 0.88f, lobe2, 0.56f, useS2 = true)
+                drawLobe(lobeCenter(-0.14f,  0.34f), orbR * 0.82f, lobe1, 0.48f)
+                drawLobe(lobeCenter( 0.24f, -0.30f), orbR * 0.78f, lobe3, 0.52f, useS2 = true)
             }
 
-            // ── Secondary lobes (counter-rotate for depth layering) ───────────
+            // ── Secondary lobes (counter-rotate for depth) ───────────────────
             rotate(-nebulaAngle * 0.38f, pivot = c) {
-                drawLobe(lobeCenter( 0.18f, -0.38f), orbR * 0.62f, lobe2, 0.38f)
-                drawLobe(lobeCenter(-0.32f,  0.16f), orbR * 0.57f, lobe3, 0.34f)
+                drawLobe(lobeCenter( 0.18f, -0.38f), orbR * 0.62f, lobe2, 0.42f, useS2 = true)
+                drawLobe(lobeCenter(-0.32f,  0.16f), orbR * 0.57f, lobe3, 0.38f)
             }
 
-            // ── Tertiary wisps (very slow, near-static) ───────────────────────
+            // ── Tertiary wisps (near-static) ─────────────────────────────────
             rotate(nebulaAngle * 0.15f, pivot = c) {
-                drawLobe(lobeCenter( 0.10f,  0.10f), orbR * 1.10f, lobe1, 0.18f)
-                drawLobe(lobeCenter(-0.08f, -0.08f), orbR * 1.05f, lobe2, 0.14f)
+                drawLobe(lobeCenter( 0.10f,  0.10f), orbR * 1.10f, lobe1, 0.20f)
+                drawLobe(lobeCenter(-0.08f, -0.08f), orbR * 1.05f, lobe2, 0.16f, useS2 = true)
             }
 
-            // ── 22 stars scattered through the cloud (fixed seed) ─────────────
+            // ── Quaternary lobes (new layer at 0.60x speed) ──────────────────
+            rotate(nebulaAngle * 0.60f, pivot = c) {
+                drawLobe(lobeCenter( 0.22f,  0.28f), orbR * 0.70f, lobe1, 0.30f, useS2 = true)
+                drawLobe(lobeCenter(-0.20f, -0.24f), orbR * 0.65f, lobe3, 0.26f)
+            }
+
+            // ── 32 stars with twinkle (shimmer-driven alpha) ──────────────────
             val rng = Random(seed = 7331)
-            repeat(22) {
+            val twinkle = (shimmer + shimmer2) / 2f
+            repeat(32) {
                 val angle = rng.nextFloat() * 2f * PI.toFloat()
-                val dist  = rng.nextFloat() * orbR * 0.88f
+                val dist  = rng.nextFloat() * orbR * 0.92f
                 val sx    = cx + cos(angle) * dist
                 val sy    = cy + sin(angle) * dist
-                val sz    = rng.nextFloat() * 2.0f + 0.5f
+                val sz    = rng.nextFloat() * 2.5f + 0.5f
                 val sa    = rng.nextFloat() * 0.55f + 0.45f
-                drawCircle(Color.White.copy(sa * shimmer), sz, Offset(sx, sy))
+                drawCircle(Color.White.copy(sa * twinkle), sz, Offset(sx, sy))
             }
 
-            // ── Bright core (always on top, never rotates) ────────────────────
+            // ── Bright core ───────────────────────────────────────────────────
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(
-                        Color.White.copy(0.92f),
-                        coreColor.copy(0.80f),
-                        coreColor.copy(0.28f),
+                        Color.White.copy(0.98f),
+                        coreColor.copy(0.88f),
+                        coreColor.copy(0.35f),
                         Color.Transparent
                     ),
                     center = c, radius = orbR * 0.28f
                 ),
                 radius = orbR * 0.28f, center = c
             )
-            // Mid core glow
+            // Mid core glow — brighter than before
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(coreColor.copy(0.55f), coreColor.copy(0.15f), Color.Transparent),
+                    listOf(coreColor.copy(0.70f), coreColor.copy(0.20f), Color.Transparent),
                     center = c, radius = orbR * 0.55f
                 ),
                 radius = orbR * 0.55f, center = c

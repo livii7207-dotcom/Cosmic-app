@@ -20,9 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.*
 
 @Composable
@@ -35,43 +38,49 @@ fun InputBar(
     onMicClick: () -> Unit,
     onToggleMute: () -> Unit,
     isSpeaking: Boolean = false,
-    onStopSpeaking: () -> Unit
+    onStopSpeaking: () -> Unit,
+    isListening: Boolean = false,
+    partialText: String = ""
 ) {
     val t = rememberInfiniteTransition(label = "input_glow")
-    
+
     val glowAlpha by t.animateFloat(
         initialValue = 0.3f,
-        targetValue = 0.6f,
+        targetValue = if (isListening) 0.9f else 0.6f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
+            animation = tween(if (isListening) 600 else 2000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "glow"
     )
 
+    val micPulse by t.animateFloat(
+        initialValue = 0.5f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(600, easing = EaseInOutSine),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "micPulse"
+    )
+
+    val borderBrush = if (isListening) {
+        Brush.linearGradient(listOf(StatusCritical.copy(glowAlpha), AISViolet.copy(glowAlpha * 0.6f)))
+    } else {
+        Brush.linearGradient(listOf(AISBlue.copy(glowAlpha), AISViolet.copy(glowAlpha * 0.5f)))
+    }
+
     Box(
         modifier = Modifier
-            .fillMaxWidth(0.95f)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.04f)
-                    )
+                    listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.05f))
                 )
             )
-            .border(
-                1.5.dp,
-                Brush.linearGradient(
-                    listOf(
-                        AISBlue.copy(alpha = glowAlpha),
-                        AISViolet.copy(alpha = glowAlpha * 0.5f)
-                    )
-                ),
-                RoundedCornerShape(28.dp)
-            )
-            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .border(1.5.dp, borderBrush, RoundedCornerShape(28.dp))
+            .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier
@@ -80,7 +89,7 @@ fun InputBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Mic button
+            // Mic button — pulses red when listening
             IconButton(
                 onClick = onMicClick,
                 modifier = Modifier.size(36.dp),
@@ -89,43 +98,71 @@ fun InputBar(
                 Icon(
                     imageVector = Icons.Default.Mic,
                     contentDescription = "Voice input",
-                    tint = if (isSpeaking) AISViolet else AISBlue,
+                    tint = when {
+                        isListening -> StatusCritical.copy(alpha = micPulse)
+                        isSpeaking  -> AISViolet
+                        else        -> AISBlue
+                    },
                     modifier = Modifier.size(20.dp)
                 )
             }
 
-            // Text input field — white frosted area with dark text
+            // Text input field
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .defaultMinSize(minHeight = 40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.White.copy(alpha = 0.90f)),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (text.isEmpty()) {
-                    Text(
-                        if (isLoading) "ORION is thinking..." else "Ask ORION...",
-                        color = if (isLoading) AISBlue else Color(0xFF9AAABB),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                when {
+                    isListening && partialText.isBlank() -> {
+                        // "Listening..." placeholder with pulse
+                        Text(
+                            text = "Listening...",
+                            color = StatusCritical.copy(alpha = micPulse),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontStyle = FontStyle.Italic,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+                    }
+                    isListening && partialText.isNotBlank() -> {
+                        // Ghost partial text
+                        Text(
+                            text = partialText,
+                            color = Color(0xFF04050F).copy(alpha = 0.60f),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+                    }
+                    text.isEmpty() && !isListening -> {
+                        Text(
+                            text = if (isLoading) "ORION is thinking..." else "Ask ORION...",
+                            color = if (isLoading) AISBlue else Color(0xFF9AAABB),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+                    }
+                }
+                if (!isListening) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = onTextChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 40.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF04050F)),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { onSend() }),
+                        singleLine = true,
+                        enabled = !isLoading
                     )
                 }
-                BasicTextField(
-                    value = text,
-                    onValueChange = onTextChange,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF0A0E27)),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Text,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(onSend = { onSend() }),
-                    singleLine = true,
-                    enabled = !isLoading
-                )
             }
 
             // Mute toggle
@@ -143,34 +180,31 @@ fun InputBar(
             }
 
             // Send button
-            val sendButtonBackground = if (isLoading || text.isEmpty()) {
-                Modifier.background(Color.Transparent)
-            } else {
-                Modifier.background(Brush.linearGradient(listOf(AISBlue, AISViolet)))
-            }
-
-            val sendButtonClickable = if (!isLoading && text.isNotEmpty()) {
-                Modifier.clickable(onClick = onSend)
-            } else {
-                Modifier
-            }
-
+            val canSend = !isLoading && text.isNotEmpty() && !isListening
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .then(sendButtonBackground)
-                    .then(sendButtonClickable),
+                    .background(
+                        if (canSend) Brush.linearGradient(listOf(AISBlue, AISViolet))
+                        else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                    )
+                    .then(
+                        if (canSend) Modifier.clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = onSend
+                        ) else Modifier
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
+                when {
+                    isLoading -> CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         color = AISBlue,
                         strokeWidth = 2.dp
                     )
-                } else if (text.isNotEmpty()) {
-                    Icon(
+                    canSend -> Icon(
                         imageVector = Icons.Default.Send,
                         contentDescription = "Send",
                         tint = Color.White,

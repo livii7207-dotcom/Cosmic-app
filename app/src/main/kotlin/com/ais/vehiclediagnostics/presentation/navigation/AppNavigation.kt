@@ -1,10 +1,28 @@
 package com.ais.vehiclediagnostics.presentation.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.ais.vehiclediagnostics.presentation.components.BottomNavBar
 import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
 import com.ais.vehiclediagnostics.presentation.screen.dashboard.DashboardScreen
@@ -15,40 +33,80 @@ import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 
 object Routes {
     const val CONNECTION = "connection"
-    const val DASHBOARD = "dashboard"
+    const val DASHBOARD  = "dashboard"
     const val DIAGNOSTICS = "diagnostics"
-    const val LIVE_DATA = "livedata"
-    const val SECURITY = "security"
-    const val EMISSIONS = "emissions"
-    const val ASSISTANT = "assistant"
+    const val LIVE_DATA  = "livedata"
+    const val SECURITY   = "security"
+    const val EMISSIONS  = "emissions"
+    const val ASSISTANT  = "assistant"
 }
+
+private val navEnter = fadeIn(tween(300)) + slideInHorizontally(tween(300)) { it / 6 }
+private val navExit  = fadeOut(tween(220)) + slideOutHorizontally(tween(220)) { -it / 6 }
+private val navPopEnter = fadeIn(tween(300)) + slideInHorizontally(tween(300)) { -it / 6 }
+private val navPopExit  = fadeOut(tween(220)) + slideOutHorizontally(tween(220)) { it / 6 }
 
 @Composable
 fun AppNavigation(navController: NavHostController = rememberNavController()) {
-    NavHost(
-        navController = navController,
-        startDestination = Routes.ASSISTANT
-    ) {
-        composable(Routes.CONNECTION) {
-            ConnectionScreen(navController = navController)
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    val showBottomNav = currentRoute != null
+        && currentRoute != Routes.ASSISTANT
+        && currentRoute != Routes.CONNECTION
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = Routes.ASSISTANT
+        ) {
+            composable(Routes.CONNECTION,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { ConnectionScreen(navController) }
+
+            composable(Routes.DASHBOARD,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { DashboardScreen(navController) }
+
+            composable(Routes.DIAGNOSTICS,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { DiagnosticsScreen(navController) }
+
+            composable(Routes.LIVE_DATA,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { LiveDataScreen(navController) }
+
+            composable(Routes.SECURITY,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { SecurityScreen(navController) }
+
+            composable(Routes.EMISSIONS,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { EmissionsScreen(navController) }
+
+            composable(Routes.ASSISTANT,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { AssistantScreen(navController) }
         }
-        composable(Routes.DASHBOARD) {
-            DashboardScreen(navController = navController)
-        }
-        composable(Routes.DIAGNOSTICS) {
-            DiagnosticsScreen(navController = navController)
-        }
-        composable(Routes.LIVE_DATA) {
-            LiveDataScreen(navController = navController)
-        }
-        composable(Routes.SECURITY) {
-            SecurityScreen(navController = navController)
-        }
-        composable(Routes.EMISSIONS) {
-            EmissionsScreen(navController = navController)
-        }
-        composable(Routes.ASSISTANT) {
-            AssistantScreen(navController = navController)
+
+        // Floating bottom nav — visible on all sub-screens (not on home or connection)
+        AnimatedVisibility(
+            visible = showBottomNav,
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it },
+            exit  = fadeOut(tween(160)) + slideOutVertically(tween(160)) { it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+        ) {
+            BottomNavBar(navController = navController, currentRoute = currentRoute)
         }
     }
 }

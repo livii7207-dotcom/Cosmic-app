@@ -1,40 +1,44 @@
 package com.ais.vehiclediagnostics.presentation.screen.assistant
 
 import android.Manifest
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
-import kotlin.math.sin
 import kotlin.random.Random
 
 @OptIn(ExperimentalPermissionsApi::class)
@@ -97,7 +101,7 @@ fun AssistantScreen(
         )
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 3: Chat History (Swipe-up from bottom)
+        // LAYER 3: Chat History (Swipe-up from bottom) — semi-transparent so nebula shows
         // ──────────────────────────────────────────────────────────────────────
         if (showChatHistory) {
             Box(
@@ -105,7 +109,7 @@ fun AssistantScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .padding(top = 56.dp, bottom = 120.dp)
-                    .background(BackgroundDark.copy(alpha = 0.95f))
+                    .background(BackgroundDark.copy(alpha = 0.82f))
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { _, dragAmount ->
                             if (dragAmount > 100) showChatHistory = false
@@ -139,34 +143,55 @@ fun AssistantScreen(
         }
 
         // ──────────────────────────────────────────────────────────────────────
-        // LAYER 5: Bottom Input Pill (Frosted Glass) - Responsive
+        // LAYER 5: Bottom Input Pill + Suggestion Chips
         // ──────────────────────────────────────────────────────────────────────
-        Box(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(bottom = 16.dp, start = 12.dp, end = 12.dp)
+                .padding(bottom = 16.dp)
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { _, dragAmount ->
                         if (dragAmount < -50 && state.messages.isNotEmpty()) {
                             showChatHistory = true
                         }
                     }
-                }
+                },
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            InputBar(
-                text = state.inputText,
-                onTextChange = { viewModel.updateInput(it) },
-                onSend = { viewModel.sendMessage() },
-                isLoading = state.isTyping,
-                isMuted = state.isMuted,
-                onMicClick = onMicClick,
-                onToggleMute = { viewModel.toggleMute() },
-                isSpeaking = state.voiceState.isSpeaking,
-                onStopSpeaking = { viewModel.stopSpeaking() }
-            )
+            // Suggestion chips — only visible before first message
+            AnimatedVisibility(
+                visible = state.messages.isEmpty() && !state.isTyping,
+                enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
+                exit  = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 }
+            ) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(state.floatingSuggestions) { suggestion ->
+                        SuggestionChip(label = suggestion) { viewModel.updateInput(suggestion) }
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                InputBar(
+                    text = state.inputText,
+                    onTextChange = { viewModel.updateInput(it) },
+                    onSend = { viewModel.sendMessage() },
+                    isLoading = state.isTyping,
+                    isMuted = state.isMuted,
+                    onMicClick = onMicClick,
+                    onToggleMute = { viewModel.toggleMute() },
+                    isSpeaking = state.voiceState.isSpeaking,
+                    onStopSpeaking = { viewModel.stopSpeaking() },
+                    isListening = state.voiceState.inputState == VoiceInputState.LISTENING,
+                    partialText = state.voiceState.recognizedText
+                )
+            }
         }
 
         // ──────────────────────────────────────────────────────────────────────
@@ -192,6 +217,30 @@ fun AssistantScreen(
                     type = NotificationType.INFO
                 )
             }
+        )
+    }
+}
+
+@Composable
+private fun SuggestionChip(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(AISBlue.copy(alpha = 0.08f))
+            .border(1.dp, AISBlue.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = OrbitronFamily,
+            fontSize = 10.sp,
+            color = AISBlue,
+            letterSpacing = 0.5.sp
         )
     }
 }
