@@ -11,9 +11,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.*
+import kotlin.random.Random
 
 enum class OrbState {
     IDLE, THINKING, SPEAKING, ALERT, SUCCESS, LISTENING
@@ -26,54 +28,67 @@ fun AIOrb(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val t = rememberInfiniteTransition(label = "orb")
+    val t = rememberInfiniteTransition(label = "nebula")
 
-    // Particle orbit phase
-    val partPhase by t.animateFloat(
+    // Slow nebula rotation
+    val nebulaAngle by t.animateFloat(
         0f, 360f,
         infiniteRepeatable(
             tween(
                 when (state) {
-                    OrbState.THINKING -> 1400
-                    OrbState.IDLE     -> 9000
-                    OrbState.ALERT    -> 700
-                    else              -> 5500
+                    OrbState.THINKING -> 6000
+                    OrbState.ALERT    -> 3000
+                    OrbState.LISTENING -> 4000
+                    else              -> 22000
                 }, easing = LinearEasing
             ), RepeatMode.Restart
-        ), "partPhase"
+        ), "nebulaAngle"
     )
 
-    // Ring breathing pulse
-    val breathScale by t.animateFloat(
-        0.96f, 1.04f,
+    // Breathing pulse
+    val breathe by t.animateFloat(
+        0.93f, 1.07f,
         infiniteRepeatable(
             tween(
                 when (state) {
-                    OrbState.IDLE     -> 2200
-                    OrbState.THINKING ->  700
-                    OrbState.ALERT    ->  350
-                    else              -> 1600
+                    OrbState.THINKING -> 700
+                    OrbState.ALERT    -> 350
+                    OrbState.LISTENING -> 600
+                    else              -> 2600
                 }, easing = EaseInOutSine
             ), RepeatMode.Reverse
-        ), "breath"
+        ), "breathe"
     )
 
-    // Expanding aura rings
-    val auraDur = if (state == OrbState.LISTENING) 900 else 2800
-    val auraAlpha  by t.animateFloat(if (state == OrbState.LISTENING) 0.55f else 0.35f, 0f,
-        infiniteRepeatable(tween(auraDur, easing = LinearEasing), RepeatMode.Restart), "aA")
-    val auraScale  by t.animateFloat(1f, if (state == OrbState.LISTENING) 3.8f else 3.0f,
-        infiniteRepeatable(tween(auraDur, easing = LinearEasing), RepeatMode.Restart), "aS")
-    val aura2Alpha by t.animateFloat(if (state == OrbState.LISTENING) 0.38f else 0.22f, 0f,
-        infiniteRepeatable(tween(auraDur, easing = LinearEasing, delayMillis = auraDur / 2), RepeatMode.Restart), "bA")
-    val aura2Scale by t.animateFloat(1f, if (state == OrbState.LISTENING) 3.8f else 3.0f,
-        infiniteRepeatable(tween(auraDur, easing = LinearEasing, delayMillis = auraDur / 2), RepeatMode.Restart), "bS")
+    // Shimmer — modulates lobe opacity for a living, glowing feel
+    val shimmer by t.animateFloat(
+        0.60f, 1.00f,
+        infiniteRepeatable(
+            tween(1900, easing = EaseInOutQuad), RepeatMode.Reverse
+        ), "shimmer"
+    )
 
-    // Specular sweep
-    val ringHL by t.animateFloat(0f, 360f,
-        infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart), "hl")
+    // Expanding aura pulse rings (kept for the pulsing the user likes)
+    val auraDur = if (state == OrbState.LISTENING) 850 else 2700
+    val auraAlpha  by t.animateFloat(
+        if (state == OrbState.LISTENING) 0.55f else 0.32f, 0f,
+        infiniteRepeatable(tween(auraDur, easing = LinearEasing), RepeatMode.Restart), "aA"
+    )
+    val auraScale  by t.animateFloat(
+        1f, if (state == OrbState.LISTENING) 3.6f else 3.0f,
+        infiniteRepeatable(tween(auraDur, easing = LinearEasing), RepeatMode.Restart), "aS"
+    )
+    val aura2Alpha by t.animateFloat(
+        if (state == OrbState.LISTENING) 0.38f else 0.20f, 0f,
+        infiniteRepeatable(tween(auraDur, easing = LinearEasing, delayMillis = auraDur / 2), RepeatMode.Restart), "bA"
+    )
+    val aura2Scale by t.animateFloat(
+        1f, if (state == OrbState.LISTENING) 3.6f else 3.0f,
+        infiniteRepeatable(tween(auraDur, easing = LinearEasing, delayMillis = auraDur / 2), RepeatMode.Restart), "bS"
+    )
 
-    val orbColor = when (state) {
+    // Per-state color palette
+    val coreColor = when (state) {
         OrbState.IDLE      -> Color(0xFF00E5FF)
         OrbState.THINKING  -> Color(0xFF7DF0FF)
         OrbState.SPEAKING  -> Color(0xFF00D4B8)
@@ -81,120 +96,137 @@ fun AIOrb(
         OrbState.SUCCESS   -> Color(0xFF00E676)
         OrbState.LISTENING -> Color(0xFFFF3355)
     }
-    val ringColor = when (state) {
-        OrbState.IDLE      -> Color(0xFF3AD1FF)
-        OrbState.THINKING  -> Color(0xFF7DF0FF)
-        OrbState.SPEAKING  -> Color(0xFF00D4B8)
-        OrbState.ALERT     -> Color(0xFFFF8C69)
-        OrbState.SUCCESS   -> Color(0xFF69FFAB)
-        OrbState.LISTENING -> Color(0xFFFF6680)
+    val lobe1 = when (state) {
+        OrbState.IDLE      -> Color(0xFF9D4EDD)
+        OrbState.THINKING  -> Color(0xFF3D85FF)
+        OrbState.SPEAKING  -> Color(0xFF007799)
+        OrbState.ALERT     -> Color(0xFFFF8C00)
+        OrbState.SUCCESS   -> Color(0xFF00AA44)
+        OrbState.LISTENING -> Color(0xFFCC0066)
+    }
+    val lobe2 = when (state) {
+        OrbState.IDLE      -> Color(0xFF0066FF)
+        OrbState.THINKING  -> Color(0xFF00BFFF)
+        OrbState.SPEAKING  -> Color(0xFF00AA88)
+        OrbState.ALERT     -> Color(0xFFCC2200)
+        OrbState.SUCCESS   -> Color(0xFF00FF99)
+        OrbState.LISTENING -> Color(0xFFFF0044)
+    }
+    val lobe3 = when (state) {
+        OrbState.IDLE      -> Color(0xFF00A8FF)
+        OrbState.THINKING  -> Color(0xFF5500DD)
+        OrbState.SPEAKING  -> Color(0xFF007766)
+        OrbState.ALERT     -> Color(0xFFFF6600)
+        OrbState.SUCCESS   -> Color(0xFF004422)
+        OrbState.LISTENING -> Color(0xFF880033)
     }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(size * 2.2f)
+            .size(size * 2.6f)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        // ── Layer 1: static ambient glow + expanding aura rings ───────────────
+        // ── Outer layer: expanding aura rings (not scaled, not rotated) ───────
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val c = Offset(cx, cy)
             val orbR = size.toPx() / 2f
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(orbColor.copy(0.20f), orbColor.copy(0.05f), Color.Transparent),
-                    center = c, radius = orbR * 3.0f
-                ),
-                radius = orbR * 3.0f, center = c
-            )
-            drawCircle(orbColor.copy(auraAlpha * 0.45f),  orbR * auraScale,  c,
-                style = Stroke(if (state == OrbState.LISTENING) 2.5f else 1.5f))
-            drawCircle(orbColor.copy(aura2Alpha * 0.28f), orbR * aura2Scale, c, style = Stroke(1.5f))
-
-            // Chromatic fringe
-            drawCircle(Color(0xFF00FFFF).copy(0.10f), orbR + 2f, Offset(cx - 2f, cy - 1f), style = Stroke(3f))
-            drawCircle(Color(0xFFFF00FF).copy(0.06f), orbR + 2f, Offset(cx + 2f, cy + 1f), style = Stroke(3f))
+            drawCircle(coreColor.copy(auraAlpha * 0.38f), orbR * auraScale,  c, style = Stroke(1.5f))
+            drawCircle(coreColor.copy(aura2Alpha * 0.22f), orbR * aura2Scale, c, style = Stroke(1.5f))
         }
 
-        // ── Layer 2: energy ring (breathes with scale) ────────────────────────
-        Canvas(modifier = Modifier.fillMaxSize().scale(breathScale)) {
+        // ── Inner layer: nebula cloud (breathes with scale, lobes rotate) ─────
+        Canvas(modifier = Modifier.fillMaxSize().scale(breathe)) {
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val c = Offset(cx, cy)
             val orbR = size.toPx() / 2f
-            val ringR  = orbR * 1.50f
-            val strokeW = (orbR * 0.09f).coerceAtLeast(4f)
 
-            // 3-pass neon ring glow
-            drawCircle(orbColor.copy(0.12f), ringR, c, style = Stroke(strokeW * 5f))
-            drawCircle(orbColor.copy(0.40f), ringR, c, style = Stroke(strokeW * 2.2f))
-            drawCircle(orbColor.copy(0.95f), ringR, c, style = Stroke(strokeW))
+            fun lobeCenter(dxFrac: Float, dyFrac: Float) =
+                Offset(cx + dxFrac * orbR, cy + dyFrac * orbR)
 
-            // Inner accent ring
-            drawCircle(orbColor.copy(0.22f), ringR * 0.80f, c, style = Stroke(strokeW * 0.38f))
-
-            // Specular highlight orbiting the ring
-            val hlRad = ringHL * PI.toFloat() / 180f
-            val hlX = cx + cos(hlRad) * ringR
-            val hlY = cy + sin(hlRad) * ringR
-            drawCircle(Color.White.copy(0.85f), strokeW * 0.75f, Offset(hlX, hlY))
-            drawCircle(Color.White.copy(0.25f), strokeW * 3.0f,  Offset(hlX, hlY))
-
-            // 14 orbital particles
-            val particleCount = 14
-            for (i in 0 until particleCount) {
-                val angDeg = (partPhase + i * (360f / particleCount)) % 360f
-                val angRad = angDeg * PI.toFloat() / 180f
-                val variance = sin(angRad * 3f + partPhase * PI.toFloat() / 720f)
-                val pR = ringR * (0.93f + 0.12f * variance)
-                val px = cx + cos(angRad) * pR
-                val py = cy + sin(angRad) * pR
-                val brightness = 0.42f + 0.48f * ((1f + variance) / 2f)
-                val pSize = 1.4f + 2.2f * brightness
-                drawCircle(ringColor.copy(brightness * 0.38f), pSize * 3.5f, Offset(px, py))
-                drawCircle(ringColor.copy(brightness),         pSize,         Offset(px, py))
-            }
-
-            // Dark void center
-            drawCircle(Color(0xFF030305).copy(0.92f), orbR * 0.80f, c)
-
-            // Energy core glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(orbColor.copy(0.52f), orbColor.copy(0.12f), Color.Transparent),
-                    center = c, radius = orbR * 0.65f
-                ),
-                radius = orbR * 0.65f, center = c
-            )
-
-            // Specular top-left glint
-            val glintCenter = Offset(cx - orbR * 0.20f, cy - orbR * 0.20f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(Color.White.copy(0.55f), Color.Transparent),
-                    center = glintCenter, radius = orbR * 0.28f
-                ),
-                radius = orbR * 0.28f, center = glintCenter
-            )
-
-            // Success smiley face
-            if (state == OrbState.SUCCESS) {
-                val eyeR  = orbR * 0.08f
-                val eyeY  = cy - orbR * 0.15f
-                val eyeGap = orbR * 0.32f
-                drawCircle(Color.White, eyeR, Offset(cx - eyeGap, eyeY))
-                drawCircle(Color.White, eyeR, Offset(cx + eyeGap, eyeY))
-                drawArc(
-                    color = Color.White,
-                    startAngle = 20f, sweepAngle = 140f, useCenter = false,
-                    topLeft = Offset(cx - orbR * 0.24f, cy + orbR * 0.04f),
-                    size = androidx.compose.ui.geometry.Size(orbR * 0.48f, orbR * 0.24f),
-                    style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+            fun drawLobe(center: Offset, radius: Float, color: Color, peakAlpha: Float) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            color.copy(peakAlpha * shimmer),
+                            color.copy(peakAlpha * 0.40f * shimmer),
+                            color.copy(0.08f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
                 )
             }
+
+            // Wide outer ambient haze (sets the overall glow field)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(coreColor.copy(0.14f), coreColor.copy(0.04f), Color.Transparent),
+                    center = c, radius = orbR * 2.0f
+                ),
+                radius = orbR * 2.0f, center = c
+            )
+
+            // ── Primary lobes (rotate with nebulaAngle) ───────────────────────
+            rotate(nebulaAngle, pivot = c) {
+                drawLobe(lobeCenter(-0.30f, -0.22f), orbR * 0.95f, lobe1, 0.58f)
+                drawLobe(lobeCenter( 0.28f,  0.20f), orbR * 0.88f, lobe2, 0.52f)
+                drawLobe(lobeCenter(-0.14f,  0.34f), orbR * 0.82f, lobe1, 0.44f)
+                drawLobe(lobeCenter( 0.24f, -0.30f), orbR * 0.78f, lobe3, 0.48f)
+            }
+
+            // ── Secondary lobes (counter-rotate for depth layering) ───────────
+            rotate(-nebulaAngle * 0.38f, pivot = c) {
+                drawLobe(lobeCenter( 0.18f, -0.38f), orbR * 0.62f, lobe2, 0.38f)
+                drawLobe(lobeCenter(-0.32f,  0.16f), orbR * 0.57f, lobe3, 0.34f)
+            }
+
+            // ── Tertiary wisps (very slow, near-static) ───────────────────────
+            rotate(nebulaAngle * 0.15f, pivot = c) {
+                drawLobe(lobeCenter( 0.10f,  0.10f), orbR * 1.10f, lobe1, 0.18f)
+                drawLobe(lobeCenter(-0.08f, -0.08f), orbR * 1.05f, lobe2, 0.14f)
+            }
+
+            // ── 22 stars scattered through the cloud (fixed seed) ─────────────
+            val rng = Random(seed = 7331)
+            repeat(22) {
+                val angle = rng.nextFloat() * 2f * PI.toFloat()
+                val dist  = rng.nextFloat() * orbR * 0.88f
+                val sx    = cx + cos(angle) * dist
+                val sy    = cy + sin(angle) * dist
+                val sz    = rng.nextFloat() * 2.0f + 0.5f
+                val sa    = rng.nextFloat() * 0.55f + 0.45f
+                drawCircle(Color.White.copy(sa * shimmer), sz, Offset(sx, sy))
+            }
+
+            // ── Bright core (always on top, never rotates) ────────────────────
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(
+                        Color.White.copy(0.92f),
+                        coreColor.copy(0.80f),
+                        coreColor.copy(0.28f),
+                        Color.Transparent
+                    ),
+                    center = c, radius = orbR * 0.28f
+                ),
+                radius = orbR * 0.28f, center = c
+            )
+            // Mid core glow
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(coreColor.copy(0.55f), coreColor.copy(0.15f), Color.Transparent),
+                    center = c, radius = orbR * 0.55f
+                ),
+                radius = orbR * 0.55f, center = c
+            )
         }
     }
 }
