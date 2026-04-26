@@ -96,8 +96,8 @@ class VoiceManager @Inject constructor(
                         }
                     }
                     selectedVoice?.let { tts.voice = it }
-                    tts.setPitch(1.35f)
-                    tts.setSpeechRate(0.97f)
+                    tts.setPitch(1.0f)
+                    tts.setSpeechRate(1.0f)
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)

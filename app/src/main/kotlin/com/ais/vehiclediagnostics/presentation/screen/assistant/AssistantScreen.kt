@@ -223,26 +223,26 @@ fun StardustBackground() {
         for (i in 0 until particleCount) {
             val x = (random.nextFloat() * size.width + driftOffset) % size.width
             val y = (random.nextFloat() * size.height + driftOffset * 0.5f) % size.height
-            val opacity = random.nextFloat() * 0.6f + 0.2f
+            val opacity = random.nextFloat() * 0.35f + 0.08f
 
             drawCircle(
                 color = Color.White.copy(alpha = opacity),
-                radius = random.nextFloat() * 1.5f,
+                radius = random.nextFloat() * 1.2f,
                 center = Offset(x, y)
             )
         }
 
-        // Subtle radial glow from center
+        // Faint radial glow from center — just enough to show the nebula
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    AISBlue.copy(alpha = 0.1f),
+                    AISBlue.copy(alpha = 0.04f),
                     Color.Transparent
                 ),
                 center = Offset(size.width / 2, size.height / 2),
-                radius = size.width * 0.8f
+                radius = size.width * 0.7f
             ),
-            radius = size.width * 0.8f,
+            radius = size.width * 0.7f,
             center = Offset(size.width / 2, size.height / 2)
         )
 

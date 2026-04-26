@@ -19,11 +19,11 @@ val AISVioletLight = Color(0xFFE0B0FF)  // Light Purple accent
 val AISVioletDark  = Color(0xFF6A1B9A)  // Dark Purple
 
 // ── Backgrounds — interstellar dark ───────────────────────────────────────────
-val BackgroundDark         = Color(0xFF0A0E27)  // Void State - Deep purple navy
-val SurfaceDark            = Color(0xFF1A0F3D)  // Deep purple
-val SurfaceVariant         = Color(0xFF2D1B69)  // Surface Muted
-val CardBackground         = Color(0xFF1A0F3D)  // Card purple
-val CardBackgroundElevated = Color(0xFF3D2B7D)  // Elevated card
+val BackgroundDark         = Color(0xFF04050F)  // True space black
+val SurfaceDark            = Color(0xFF0C0820)  // Deep void surface
+val SurfaceVariant         = Color(0xFF1A1040)  // Surface Muted
+val CardBackground         = Color(0xFF0C0820)  // Card dark
+val CardBackgroundElevated = Color(0xFF1E1450)  // Elevated card
 
 // ── Status / alert scale ──────────────────────────────────────────────────────
 val StatusGood        = Color(0xFF00FF7F)
