@@ -10,11 +10,26 @@ android {
     namespace = "com.ais.vehiclediagnostics"
     compileSdk = 35
 
+    signingConfigs {
+        create("release") {
+            val ksFile = project.findProperty("KEYSTORE_FILE") as String?
+            val ksPass = project.findProperty("KEYSTORE_PASSWORD") as String?
+            val kAlias = project.findProperty("KEY_ALIAS") as String?
+            val kPass  = project.findProperty("KEY_PASSWORD") as String?
+            if (ksFile != null && ksPass != null && kAlias != null && kPass != null) {
+                storeFile     = file(ksFile)
+                storePassword = ksPass
+                keyAlias      = kAlias
+                keyPassword   = kPass
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.orion.vehiclediagnostics"
         minSdk = 33
         targetSdk = 35
-        versionCode = 1
+        versionCode = (project.findProperty("VERSION_CODE") as String?)?.toInt() ?: 1
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -32,6 +47,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.getByName("release")
             buildConfigField("Boolean", "MOCK_AI", "false")
             buildConfigField("Boolean", "BETA_MODE", "true")
         }
