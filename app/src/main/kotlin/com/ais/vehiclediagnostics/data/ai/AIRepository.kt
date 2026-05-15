@@ -263,7 +263,7 @@ class AIRepository @Inject constructor(
         userMessage: String,
         conversationHistory: List<ChatMessage>,
         vehicleContext: String,
-        agentMode: Boolean = false
+        agentMode: Boolean = BuildConfig.BETA_MODE
     ): Flow<String> = flow {
         // Intercept capability queries locally — fast, no API call needed
         if (isCapabilityQuery(userMessage)) {
@@ -350,10 +350,18 @@ class AIRepository @Inject constructor(
 
     private suspend fun sendMessageInternal(userContent: String): String {
         if (BuildConfig.MOCK_AI) return getMockResponse(userContent)
+        val genConfig = if (BuildConfig.BETA_MODE) {
+            GeminiGenerationConfig(
+                maxOutputTokens = 8192,
+                thinkingConfig = GeminiThinkingConfig(thinkingBudget = -1)
+            )
+        } else {
+            GeminiGenerationConfig(maxOutputTokens = 1024)
+        }
         val request = GeminiRequest(
             systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
             contents = listOf(GeminiContent("user", listOf(GeminiPart(userContent)))),
-            generationConfig = GeminiGenerationConfig(maxOutputTokens = 1024)
+            generationConfig = genConfig
         )
         val response = callWithRetry {
             apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)

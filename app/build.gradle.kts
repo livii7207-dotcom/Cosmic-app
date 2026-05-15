@@ -33,11 +33,13 @@ android {
                 "proguard-rules.pro"
             )
             buildConfigField("Boolean", "MOCK_AI", "false")
+            buildConfigField("Boolean", "BETA_MODE", "true")
         }
         debug {
             isDebuggable = true
             applicationIdSuffix = ".debug"
             buildConfigField("Boolean", "MOCK_AI", "false")
+            buildConfigField("Boolean", "BETA_MODE", "true")
         }
     }
 
