@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- App identity -->
+    <key>CFBundleDisplayName</key>
+    <string>Cosmic</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.ais.cosmicapp</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+
+    <!-- Minimum iOS 16 for advanced SwiftUI APIs -->
+    <key>MinimumOSVersion</key>
+    <string>16.0</string>
+
+    <!-- Required background modes -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>bluetooth-central</string>
+        <string>audio</string>
+    </array>
+
+    <!-- Permission usage descriptions — required by App Store Review -->
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Cosmic uses Bluetooth to connect to your OBD-II diagnostic adapter for real-time vehicle data.</string>
+
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>Cosmic uses Bluetooth to connect to your OBD-II diagnostic adapter for real-time vehicle data.</string>
+
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Cosmic uses the microphone for voice commands — tap the mic icon to ask ORION questions by voice.</string>
+
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Cosmic converts your voice to text so you can ask ORION questions hands-free while working on your vehicle.</string>
+
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Cosmic connects to WiFi OBD-II adapters on your local network for vehicle diagnostics.</string>
+
+    <!-- WiFi: allow arbitrary loads for local network OBD adapter -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <false/>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+        <key>NSExceptionDomains</key>
+        <dict>
+            <key>generativelanguage.googleapis.com</key>
+            <dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key>
+                <false/>
+                <key>NSIncludesSubdomains</key>
+                <true/>
+            </dict>
+        </dict>
+    </dict>
+
+    <!-- Bonjour services for WiFi OBD adapter discovery -->
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_obd._tcp</string>
+    </array>
+
+    <!-- Gemini API key — set this before building -->
+    <key>GEMINI_API_KEY</key>
+    <string>$(GEMINI_API_KEY)</string>
+
+    <!-- UI Configuration -->
+    <key>UILaunchStoryboardName</key>
+    <string>LaunchScreen</string>
+    <key>UIRequiresFullScreen</key>
+    <true/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UIUserInterfaceStyle</key>
+    <string>Dark</string>
+</dict>
+</plist>
