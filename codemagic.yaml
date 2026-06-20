@@ -1,13 +1,17 @@
 workflows:
+
+  # ─────────────────────────────────────────────────────────────────
+  # Android APK Build
+  # ─────────────────────────────────────────────────────────────────
   android-apk-build:
-    name: Cosmic Command APK Build
+    name: Cosmic Android APK Build
     max_build_duration: 60
     instance_type: mac_mini_m1
     environment:
       groups:
-        - ai_credentials # Suggested group name for Codemagic UI
+        - ai_credentials
       vars:
-        AI_API_KEY: "PLACEHOLDER_KEY" # Should be set in Codemagic environment variables
+        AI_API_KEY: "PLACEHOLDER_KEY"
       java: 17
     triggering:
       events:
@@ -19,7 +23,6 @@ workflows:
       - name: Set up local.properties and AI key
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
-          # Inject the AI_API_KEY from environment variables into gradle.properties
           if [ ! -z "$AI_API_KEY" ] && [ "$AI_API_KEY" != "PLACEHOLDER_KEY" ]; then
             sed -i "s/AI_API_KEY=.*/AI_API_KEY=$AI_API_KEY/" gradle.properties
           fi
@@ -32,7 +35,156 @@ workflows:
     publishing:
       email:
         recipients:
-          - user@example.com # Replace with your email if needed
+          - user@example.com
         notify:
           success: true
           failure: true
+
+  # ─────────────────────────────────────────────────────────────────
+  # iOS TestFlight + App Store Build
+  #
+  # Required Codemagic environment groups:
+  #
+  # Group: app_store_credentials
+  #   APP_STORE_CONNECT_KEY_IDENTIFIER  — Key ID from App Store Connect
+  #   APP_STORE_CONNECT_ISSUER_ID       — Issuer ID from App Store Connect
+  #   APP_STORE_CONNECT_PRIVATE_KEY     — .p8 private key contents (paste full text)
+  #   CERTIFICATE_PRIVATE_KEY           — Private key for signing certificate (RSA key)
+  #
+  # Group: ai_credentials
+  #   GEMINI_API_KEY                    — Your Gemini API key
+  #
+  # See: https://docs.codemagic.io/yaml-code-signing/signing-ios/
+  # ─────────────────────────────────────────────────────────────────
+  ios-app-store:
+    name: Cosmic iOS App Store
+    max_build_duration: 90
+    instance_type: mac_mini_m1
+    environment:
+      groups:
+        - app_store_credentials
+        - ai_credentials
+      vars:
+        BUNDLE_ID: "com.ais.cosmicapp"
+        APP_STORE_APP_ID: ""          # ← Fill in after creating app in App Store Connect
+        XCODE_SCHEME: "CosmicApp"
+        XCODE_PROJECT: "ios/CosmicApp.xcodeproj"
+        GEMINI_API_KEY: "PLACEHOLDER"  # overridden by ai_credentials group
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: "main"
+          include: true
+        - pattern: "claude/ios-apple-readiness-norosa"
+          include: true
+    scripts:
+      # Step 1 – install xcodegen to generate the .xcodeproj from project.yml
+      - name: Install xcodegen
+        script: brew install xcodegen
+
+      # Step 2 – generate the Xcode project
+      - name: Generate Xcode project
+        script: |
+          cd ios
+          xcodegen generate
+
+      # Step 3 – set up Codemagic automatic code signing
+      - name: Set up keychain and code signing
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          keychain add-certificates
+          xcode-project use-profiles
+
+      # Step 4 – inject Gemini API key into the build
+      - name: Inject API key
+        script: |
+          /usr/libexec/PlistBuddy -c \
+            "Set :GEMINI_API_KEY $GEMINI_API_KEY" \
+            ios/CosmicApp/Info.plist
+
+      # Step 5 – build and archive for App Store
+      - name: Build iOS app
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+
+    publishing:
+      app_store_connect:
+        auth: integration
+
+        # Submit to TestFlight for internal testing (safe – no App Review needed)
+        submit_to_testflight: true
+        testflight_iOS_beta_groups:
+          - "Internal Testers"
+
+        # Set to true only when ready for public App Store release
+        submit_to_app_store: false
+
+      email:
+        recipients:
+          - eyespieswithmyeyes@gmail.com
+        notify:
+          success: true
+          failure: true
+
+  # ─────────────────────────────────────────────────────────────────
+  # iOS Debug Build (for testing without App Store signing)
+  # ─────────────────────────────────────────────────────────────────
+  ios-debug:
+    name: Cosmic iOS Debug Build
+    max_build_duration: 60
+    instance_type: mac_mini_m1
+    environment:
+      groups:
+        - ai_credentials
+      vars:
+        BUNDLE_ID: "com.ais.cosmicapp"
+        XCODE_SCHEME: "CosmicApp"
+        XCODE_PROJECT: "ios/CosmicApp.xcodeproj"
+        GEMINI_API_KEY: "PLACEHOLDER"
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: "claude/*"
+          include: true
+    scripts:
+      - name: Install xcodegen
+        script: brew install xcodegen
+
+      - name: Generate Xcode project
+        script: |
+          cd ios
+          xcodegen generate
+
+      - name: Inject API key
+        script: |
+          /usr/libexec/PlistBuddy -c \
+            "Set :GEMINI_API_KEY $GEMINI_API_KEY" \
+            ios/CosmicApp/Info.plist
+
+      - name: Build iOS (unsigned)
+        script: |
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Debug \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty
+
+    artifacts:
+      - build/ios/Build/Products/**/*.app
