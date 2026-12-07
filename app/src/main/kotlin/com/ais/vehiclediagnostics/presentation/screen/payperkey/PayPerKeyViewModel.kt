@@ -6,8 +6,11 @@ import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
 import com.ais.vehiclediagnostics.data.billing.PaymentStatus
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
 import com.ais.vehiclediagnostics.data.security.KeyType
-import com.ais.vehiclediagnostics.data.security.SecurityProtocol
+import com.ais.vehiclediagnostics.data.security.RiskLevel
+import com.ais.vehiclediagnostics.data.security.WorkflowContext
+import com.ais.vehiclediagnostics.data.security.WorkflowNames
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,21 +26,28 @@ data class PayPerKeyUiState(
     val selectedKeyType: KeyType = KeyType.TRANSPONDER,
     val isWorking: Boolean = false,
     val resultMessage: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    /** Warnings + context waiting for the technician to confirm. */
+    val confirmationWarnings: List<String>? = null,
+    val pendingContext: WorkflowContext? = null
 )
 
 /**
  * PayPerKeyViewModel: $19.99 to program ONE key, no subscription.
  *
- * The flow reuses the app's existing key-programming path
- * (extract the security PIN, then add a new transponder). A credit is only
- * spent after the key programs successfully — never before, and never for
- * a failed attempt.
+ * The programming itself now runs through the Orion.pdf workflow
+ * layer (ImmobilizerWorkflows.runKeyProgrammingWorkflow):
+ * preconditions → warnings → technician confirmation → security
+ * authorization → enrollment → verification → secure exit.
+ * The "Program one key" button builds the workflow context and
+ * shows the warnings; nothing is programmed until the technician
+ * taps Confirm in the dialog. A credit is only spent after the key
+ * programs successfully — never before, and never for a failed attempt.
  */
 @HiltViewModel
 class PayPerKeyViewModel @Inject constructor(
     private val payPerKeyManager: PayPerKeyManager,
-    private val securityProtocol: SecurityProtocol,
+    private val workflows: ImmobilizerWorkflows,
     private val voltageWatchdog: VoltageWatchdog,
     private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
@@ -69,6 +79,12 @@ class PayPerKeyViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Step 1 of programming: fast gates (credit, adapter tier,
+     * voltage), then build the workflow context and show the
+     * mandatory warnings for technician confirmation. Nothing is
+     * programmed here — see [confirmProgramming].
+     */
     fun programOneKey() {
         if (_uiState.value.keyCredits <= 0) {
             _uiState.update {
@@ -80,10 +96,8 @@ class PayPerKeyViewModel @Inject constructor(
             _uiState.update { it.copy(isWorking = true, resultMessage = null, errorMessage = null) }
             try {
                 // Key programming needs UDS security access, which only a
-                // Full-tier adapter supports. The Security screen already
-                // gates on this — the pay-per-key flow used to skip the
-                // check and attempt programming on any adapter, then fail
-                // with a confusing error. Fail clearly up front instead.
+                // Full-tier adapter supports. Fail clearly up front instead
+                // of attempting programming and failing confusingly.
                 if (activeOBDManager.activeType == ActiveOBDManager.ConnectionType.NONE) {
                     _uiState.update {
                         it.copy(
@@ -113,47 +127,76 @@ class PayPerKeyViewModel @Inject constructor(
                     }
                     return@launch
                 }
-                securityProtocol.extractSecurityPIN()
-                    .onSuccess { pin ->
-                        // Transponder or push-to-start smart fob, as picked
-                        // on the screen — same security-access skeleton,
-                        // different car-side steps (see SecurityProtocol).
-                        securityProtocol.programKey(pin, _uiState.value.selectedKeyType)
-                            .onSuccess {
-                                payPerKeyManager.consumeCredit()
-                                _uiState.update {
-                                    it.copy(
-                                        isWorking = false,
-                                        resultMessage = "Key programmed. 1 credit used — " +
-                                            "${_uiState.value.keyCredits} left."
-                                    )
-                                }
-                            }
-                            .onFailure { e ->
-                                _uiState.update {
-                                    it.copy(
-                                        isWorking = false,
-                                        errorMessage = "Key programming failed: ${e.message}. " +
-                                            "No credit was used — try again."
-                                    )
-                                }
-                            }
-                    }
-                    .onFailure { e ->
-                        _uiState.update {
-                            it.copy(
-                                isWorking = false,
-                                errorMessage = "Couldn't read the security PIN from this vehicle: ${e.message}. " +
-                                    "No credit was used."
-                            )
-                        }
-                    }
+                // Build the Orion workflow context for this vehicle and
+                // show its warnings. The workflow itself re-checks
+                // preconditions before it programs anything.
+                val vehicle = workflows.buildVehicleContext()
+                val context = workflows.buildWorkflowContext(
+                    vehicle = vehicle,
+                    workflowName = WorkflowNames.KEY_PROGRAMMING,
+                    riskLevel = RiskLevel.HIGH,
+                    keyType = _uiState.value.selectedKeyType
+                )
+                val warnings = workflows.presentSecurityWarnings(context)
+                _uiState.update {
+                    it.copy(
+                        isWorking = false,
+                        confirmationWarnings = warnings,
+                        pendingContext = context
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update {
-                    it.copy(isWorking = false, errorMessage = "Key programming failed: ${e.message}. No credit was used.")
+                    it.copy(isWorking = false, errorMessage = "Could not start key programming: ${e.message}. No credit was used.")
                 }
             }
         }
+    }
+
+    /** Step 2: the technician confirmed — run the workflow. */
+    fun confirmProgramming() {
+        val context = _uiState.value.pendingContext ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isWorking = true, confirmationWarnings = null) }
+            try {
+                val result = workflows.runKeyProgrammingWorkflow(
+                    context.copy(technicianConfirmed = true)
+                )
+                if (result.success) {
+                    payPerKeyManager.consumeCredit()
+                    _uiState.update {
+                        it.copy(
+                            isWorking = false,
+                            pendingContext = null,
+                            resultMessage = "Key programmed. 1 credit used — " +
+                                "${_uiState.value.keyCredits} left."
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isWorking = false,
+                            pendingContext = null,
+                            errorMessage = "Key programming failed: ${result.message}. " +
+                                "No credit was used — try again."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isWorking = false,
+                        pendingContext = null,
+                        errorMessage = "Key programming failed: ${e.message}. No credit was used."
+                    )
+                }
+            }
+        }
+    }
+
+    /** The technician declined — nothing was programmed. */
+    fun dismissConfirmation() {
+        _uiState.update { it.copy(confirmationWarnings = null, pendingContext = null) }
     }
 
     fun dismissMessages() {

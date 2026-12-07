@@ -3,7 +3,6 @@ package com.ais.vehiclediagnostics.data.obd
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothSocket
 import android.content.Context
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
@@ -19,8 +18,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,9 +31,10 @@ class BluetoothOBDManager @Inject constructor(
 
     private val commandMutex = Mutex()
 
-    private var socket: BluetoothSocket? = null
-    private var inputStream: InputStream? = null
-    private var outputStream: OutputStream? = null
+    // Orion_2.pdf: all hardware communication goes through the
+    // ObdAdapter interface. The manager never touches the socket
+    // or its streams directly — BluetoothObdAdapter owns them.
+    private var adapter: ObdAdapter? = null
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -44,7 +42,7 @@ class BluetoothOBDManager @Inject constructor(
     private val _adapterCapability = MutableStateFlow(AdapterCapability())
     val adapterCapability: StateFlow<AdapterCapability> = _adapterCapability.asStateFlow()
 
-    val isConnected: Boolean get() = socket?.isConnected == true
+    val isConnected: Boolean get() = adapter?.isConnected() == true
 
     /** True when the phone's Bluetooth radio is switched on. */
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
@@ -62,11 +60,10 @@ class BluetoothOBDManager @Inject constructor(
             val newSocket = device.createRfcommSocketToServiceRecord(sppUuid)
             bluetoothAdapter?.cancelDiscovery()
             newSocket.connect()
-            socket = newSocket
-            inputStream = newSocket.inputStream
-            outputStream = newSocket.outputStream
+            // Orion_2.pdf: wrap the SPP socket in the adapter layer.
+            adapter = BluetoothObdAdapter(newSocket)
             _connectionState.value = ConnectionState.Initializing
-            initializeAdapter()
+            initializeAdapter(device.name)
             Result.success(Unit)
         } catch (e: IOException) {
             _connectionState.value = ConnectionState.Error("Connection failed: ${e.message}")
@@ -74,7 +71,7 @@ class BluetoothOBDManager @Inject constructor(
         }
     }
 
-    private suspend fun initializeAdapter() {
+    private suspend fun initializeAdapter(deviceName: String?) {
         // ELM327 initialization sequence
         sendRawCommand("AT Z", 2000)  // Reset
         delay(500)
@@ -89,32 +86,46 @@ class BluetoothOBDManager @Inject constructor(
         val deviceInfo = sendRawCommand("AT I", 1000)
         val protocolResponse = sendRawCommand("AT DP", 1000)
 
-        val capability = detectCapability(deviceInfo, protocolResponse)
+        val capability = detectCapability(deviceName, deviceInfo, protocolResponse)
         _adapterCapability.value = capability
         _connectionState.value = ConnectionState.Connected(capability)
     }
 
-    private fun detectCapability(deviceInfo: String, protocolResponse: String): AdapterCapability {
+    private fun detectCapability(
+        deviceName: String?,
+        deviceInfo: String,
+        protocolResponse: String
+    ): AdapterCapability {
         // Only an adapter that actually reports "MX+" is an MX+.
         // The old code named ANY OBDLink device "OBDLink MX+", which
         // wrongly gave non-MX+ OBDLink adapters the Full tier (and
         // with it, UDS security access they may not support).
         val adapterName = when {
             deviceInfo.contains("MX+", ignoreCase = true) -> "OBDLink MX+"
+            deviceInfo.contains("OBDLink LX", ignoreCase = true) ||
+                (deviceName?.contains("LX", ignoreCase = true) == true &&
+                    deviceInfo.contains("OBDLink", ignoreCase = true)) -> "OBDLink LX"
             deviceInfo.contains("OBDLink", ignoreCase = true) -> "OBDLink"
             deviceInfo.contains("vLinker", ignoreCase = true) -> "vLinker"
+            deviceInfo.contains("Vgate", ignoreCase = true) ||
+                deviceInfo.contains("iCar Pro", ignoreCase = true) -> "Vgate iCar Pro"
+            deviceInfo.contains("UCSI", ignoreCase = true) ||
+                deviceInfo.contains("UniCarScan", ignoreCase = true) -> "UniCarScan UCSI-2000"
             deviceInfo.contains("v2.2", ignoreCase = true) -> "ELM327 v2.2"
             deviceInfo.contains("v1.5", ignoreCase = true) -> "ELM327 v1.5"
             deviceInfo.contains("ELM327", ignoreCase = true) -> "ELM327"
             else -> "Unknown OBD Adapter"
         }
 
-        val tier = when {
-            adapterName.contains("OBDLink MX+", ignoreCase = true) -> AdapterTier.FULL
-            adapterName.contains("OBDLink", ignoreCase = true) ||
-                    adapterName.contains("vLinker", ignoreCase = true) -> AdapterTier.MID
-            else -> AdapterTier.BASIC
-        }
+        // Orion_2.pdf: compatibility decides the tier. Only the
+        // named Full adapters (OBDLink LX / MX+) get Full; Vgate,
+        // UniCarScan and vLinker are diagnostics-only (MID); cheap
+        // clones (v1.5 / v2.1) and unrecognised adapters are BASIC.
+        val compatibility = AdapterCompatibilityCatalog.classify(
+            deviceName = "${deviceName.orEmpty()} $adapterName",
+            deviceInfo = deviceInfo
+        )
+        val tier = AdapterCompatibilityCatalog.tierFor(compatibility)
 
         val protocol = when {
             protocolResponse.contains("ISO 15765", ignoreCase = true) -> OBDProtocol.ISO_15765_4_CAN_11BIT_500K
@@ -131,7 +142,9 @@ class BluetoothOBDManager @Inject constructor(
             supportsFastLiveData = tier == AdapterTier.FULL,
             maxProtocol = protocol,
             adapterName = adapterName,
-            firmwareVersion = deviceInfo
+            firmwareVersion = deviceInfo,
+            compatibility = compatibility,
+            compatibilityNote = AdapterCompatibilityCatalog.noteFor(compatibility)
         )
     }
 
@@ -152,23 +165,22 @@ class BluetoothOBDManager @Inject constructor(
         withContext(Dispatchers.IO) {
             commandMutex.withLock {
                 try {
-                    val out = outputStream ?: return@withLock "NOT CONNECTED"
-                    val inp = inputStream ?: return@withLock "NOT CONNECTED"
+                    val obd = adapter ?: return@withLock "NOT CONNECTED"
 
-                    val cmdBytes = "$command\r".toByteArray()
-                    out.write(cmdBytes)
-                    out.flush()
+                    obd.write("$command\r".toByteArray())
 
                     val buffer = StringBuilder()
                     val startTime = System.currentTimeMillis()
 
                     while (System.currentTimeMillis() - startTime < timeoutMs) {
-                        if (inp.available() > 0) {
-                            val byte = inp.read()
-                            if (byte == -1) break
-                            val char = byte.toChar()
-                            buffer.append(char)
-                            if (char == '>') break
+                        val chunk = obd.read()
+                        if (chunk.isNotEmpty()) {
+                            for (byte in chunk) {
+                                val char = byte.toInt().toChar()
+                                buffer.append(char)
+                                if (char == '>') break
+                            }
+                            if (buffer.contains('>')) break
                         } else {
                             delay(10)
                         }
@@ -182,11 +194,9 @@ class BluetoothOBDManager @Inject constructor(
 
     fun disconnect() {
         try {
-            socket?.close()
+            adapter?.close()
         } catch (_: IOException) {}
-        socket = null
-        inputStream = null
-        outputStream = null
+        adapter = null
         _connectionState.value = ConnectionState.Disconnected
     }
 }

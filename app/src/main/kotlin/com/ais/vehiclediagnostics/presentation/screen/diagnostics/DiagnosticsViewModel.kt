@@ -6,6 +6,7 @@ import com.ais.vehiclediagnostics.data.ai.AIInsight
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.obd.VehicleDiscovery
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
@@ -21,7 +22,11 @@ data class DiagnosticsUiState(
     val isClearing: Boolean = false,
     val clearSuccess: Boolean? = null,
     val error: String? = null,
-    val selectedTab: DTCTabType = DTCTabType.STORED
+    val selectedTab: DTCTabType = DTCTabType.STORED,
+    /** Multi-ECU discovery results (Orion_2.pdf), null until run. */
+    val discoveredEcus: List<VehicleDiscovery.EcuDiscoveryResult>? = null,
+    val isDiscovering: Boolean = false,
+    val discoveryError: String? = null
 )
 
 enum class DTCTabType(val label: String) {
@@ -32,7 +37,8 @@ enum class DTCTabType(val label: String) {
 class DiagnosticsViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
     private val aiRepository: AIRepository,
-    private val autonomousEngine: AutonomousAIEngine
+    private val autonomousEngine: AutonomousAIEngine,
+    private val vehicleDiscovery: VehicleDiscovery
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiagnosticsUiState())
@@ -81,6 +87,26 @@ class DiagnosticsViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isClearing = false, clearSuccess = false) }
+            }
+        }
+    }
+
+    /**
+     * Multi-ECU discovery (Orion_2.pdf): probes PCM/ECM, TCM, ABS,
+     * SRS and BCM with one standard Mode 01 00 query each. Read-only.
+     * "No response" means the module did not answer Mode 01 — it may
+     * still exist and answer UDS, so it is never reported as absent.
+     */
+    fun discoverEcus() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDiscovering = true, discoveryError = null) }
+            try {
+                val results = vehicleDiscovery.discoverEcus()
+                _uiState.update { it.copy(discoveredEcus = results, isDiscovering = false) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isDiscovering = false, discoveryError = "ECU discovery failed: ${e.message}")
+                }
             }
         }
     }

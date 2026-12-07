@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -262,6 +263,40 @@ fun PayPerKeyScreen(
 
             Spacer(Modifier.height(80.dp))
         }
+    }
+
+    // Orion workflow confirmation: the ViewModel builds the context
+    // and warnings first; nothing is programmed until the user
+    // confirms here.
+    state.confirmationWarnings?.let { warnings ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissConfirmation() },
+            containerColor = CardBackgroundElevated,
+            title = {
+                Text(
+                    "Before programming — read this",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    warnings.joinToString("\n\n"),
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmProgramming() }) {
+                    Text("I understand — program the key")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { viewModel.dismissConfirmation() }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

@@ -376,6 +376,34 @@ fun SecurityScreen(
                             ResultBanner(result.success, result.message)
                         }
 
+                        // Module alignment check — read-only, never changes the car.
+                        Button(
+                            onClick = { viewModel.checkAlignment() },
+                            enabled = !state.isCheckingAlignment,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF001020),
+                                contentColor = AISBlue,
+                                disabledContainerColor = SurfaceVariant,
+                                disabledContentColor = TextDim
+                            ),
+                            border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
+                        ) {
+                            if (state.isCheckingAlignment) {
+                                LoadingSpinner(size = 16.dp, color = AISBlue)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Checking alignment...", fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Icon(Icons.Default.CompareArrows, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Check Module Alignment", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        state.alignmentResult?.let { result ->
+                            ResultBanner(result.startsWith("Modules aligned"), result)
+                        }
+
                         // Key Code reader
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -467,6 +495,16 @@ fun SecurityScreen(
                     "Cycle the ignition after completion. Proceed?",
             onConfirm = { showAntiTheftDialog = false; viewModel.clearAntiTheft() },
             onDismiss = { showAntiTheftDialog = false }
+        )
+    }
+    // Orion workflow warnings: shown after the ViewModel builds the
+    // anti-theft context. Nothing is reset until the user confirms here.
+    state.confirmationWarnings?.let { warnings ->
+        ClearConfirmDialog(
+            title = "Before the anti-theft reset — read this",
+            message = warnings.joinToString("\n\n"),
+            onConfirm = { viewModel.confirmAntiTheftReset() },
+            onDismiss = { viewModel.dismissConfirmation() }
         )
     }
 }

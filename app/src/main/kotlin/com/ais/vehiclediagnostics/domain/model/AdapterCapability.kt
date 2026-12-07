@@ -6,6 +6,20 @@ enum class AdapterTier {
     FULL     // OBDLink MX+, professional adapters
 }
 
+/**
+ * Orion_2.pdf — which adapters work with this app. Only FULL
+ * adapters do key programming; DIAGNOSTICS_ONLY adapters do live
+ * data / DTCs / VIN reads; NOT_COMPATIBLE adapters break ISO-TP,
+ * VIN reads and UDS. UNKNOWN means the app could not recognise
+ * the adapter and treats it as basic — never assumed Full.
+ */
+enum class AdapterCompatibility {
+    FULL,
+    DIAGNOSTICS_ONLY,
+    NOT_COMPATIBLE,
+    UNKNOWN
+}
+
 data class AdapterCapability(
     val tier: AdapterTier = AdapterTier.BASIC,
     val supportsIsoTp: Boolean = false,
@@ -14,7 +28,9 @@ data class AdapterCapability(
     val supportsFastLiveData: Boolean = false,
     val maxProtocol: OBDProtocol = OBDProtocol.AUTO,
     val adapterName: String = "Unknown",
-    val firmwareVersion: String = ""
+    val firmwareVersion: String = "",
+    val compatibility: AdapterCompatibility = AdapterCompatibility.UNKNOWN,
+    val compatibilityNote: String = ""
 )
 
 enum class OBDProtocol(val code: String, val description: String) {

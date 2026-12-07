@@ -27,12 +27,14 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -56,7 +58,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.obd.AdapterCompatibilityCatalog
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.AdapterCompatibility
 import com.ais.vehiclediagnostics.presentation.components.AIOrb
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
@@ -71,6 +75,7 @@ import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
 import com.ais.vehiclediagnostics.presentation.theme.DividerColor
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
 import com.ais.vehiclediagnostics.presentation.theme.StatusGood
+import com.ais.vehiclediagnostics.presentation.theme.StatusWarning
 import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
 import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -250,6 +255,12 @@ private fun DisconnectedContent(
     ) {
         // First-run guide — three plain steps, no jargon.
         GuideCard()
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Orion_2.pdf: which adapters work, shown before the user
+        // buys or picks one.
+        AdapterCompatibilityCard()
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -458,6 +469,81 @@ private fun GuideStep(number: String, text: String) {
         )
     }
     Spacer(modifier = Modifier.height(8.dp))
+}
+
+/**
+ * Orion_2.pdf — which adapters work with this app, shown with the
+ * PDF's exact names. The app needs classic Bluetooth SPP: BLE-only
+ * adapters and cheap ELM327 clones will not work, and the user
+ * should know that before buying or pairing one.
+ */
+@Composable
+private fun AdapterCompatibilityCard() {
+    AISCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "Which adapter works?",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            "This app needs a classic Bluetooth (SPP) adapter. BLE-only adapters do not work.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+        Spacer(Modifier.height(12.dp))
+
+        AdapterCompatibilitySection(
+            title = "Fully compatible — everything works",
+            icon = Icons.Default.CheckCircle,
+            iconTint = StatusGood,
+            adapters = AdapterCompatibilityCatalog.fullAdapters
+        )
+        Spacer(Modifier.height(10.dp))
+        AdapterCompatibilitySection(
+            title = "Diagnostics only — no key programming",
+            icon = Icons.Default.Warning,
+            iconTint = StatusWarning,
+            adapters = AdapterCompatibilityCatalog.diagnosticsOnlyAdapters
+        )
+        Spacer(Modifier.height(10.dp))
+        AdapterCompatibilitySection(
+            title = "Not compatible — will fail",
+            icon = Icons.Default.Cancel,
+            iconTint = StatusCritical,
+            adapters = AdapterCompatibilityCatalog.notCompatibleAdapters
+        )
+    }
+}
+
+@Composable
+private fun AdapterCompatibilitySection(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    adapters: List<String>
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = iconTint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    adapters.forEach { adapter ->
+        Row(modifier = Modifier.padding(start = 24.dp, bottom = 2.dp)) {
+            Text(
+                "•  $adapter",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+    }
 }
 
 @Composable
@@ -727,6 +813,22 @@ private fun ConnectedContent(
             Spacer(modifier = Modifier.height(8.dp))
 
             AdapterTierBadge(tier = capability.tier)
+
+            // Orion_2.pdf: plain-language note about what this
+            // adapter can and cannot do.
+            if (capability.compatibilityNote.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = capability.compatibilityNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (capability.compatibility) {
+                        AdapterCompatibility.FULL -> StatusGood
+                        AdapterCompatibility.NOT_COMPATIBLE -> StatusCritical
+                        else -> TextSecondary
+                    },
+                    textAlign = TextAlign.Center
+                )
+            }
 
             if (capability.firmwareVersion.isNotBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))

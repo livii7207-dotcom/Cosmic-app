@@ -5,9 +5,12 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
 import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
-import com.ais.vehiclediagnostics.data.security.VehicleOem
+import com.ais.vehiclediagnostics.data.security.RiskLevel
+import com.ais.vehiclediagnostics.data.security.WorkflowContext
+import com.ais.vehiclediagnostics.data.security.WorkflowNames
 import com.ais.vehiclediagnostics.data.security.detectKeyType
 import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
 import com.ais.vehiclediagnostics.domain.model.*
@@ -35,6 +38,11 @@ data class SecurityUiState(
     val isEmergencyKeyActive: Boolean = false,
     val clearImmoResult: ClearResult? = null,
     val clearAntiTheftResult: ClearResult? = null,
+    /** Warnings + context waiting for technician confirmation (anti-theft reset). */
+    val confirmationWarnings: List<String>? = null,
+    val pendingContext: WorkflowContext? = null,
+    val alignmentResult: String? = null,
+    val isCheckingAlignment: Boolean = false,
     val keyCodeResult: KeyCodeResult? = null,
     val isReadingKeyCode: Boolean = false,
     val error: String? = null
@@ -47,7 +55,8 @@ class SecurityViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
     private val aiRepository: AIRepository,
     private val autonomousEngine: AutonomousAIEngine,
-    private val vehicleIdentity: VehicleIdentityRepository
+    private val vehicleIdentity: VehicleIdentityRepository,
+    private val workflows: ImmobilizerWorkflows
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SecurityUiState())
@@ -151,26 +160,104 @@ class SecurityViewModel @Inject constructor(
     }
 
     /**
-     * Clears anti-theft triggered state via UDS routine.
-     * Requires Full-tier adapter.
+     * Anti-theft reset now runs through the Orion.pdf workflow:
+     * this step only builds the context and shows the mandatory
+     * warnings. Nothing is reset until the technician confirms —
+     * see [confirmAntiTheftReset]. Requires a Full-tier adapter.
      */
     fun clearAntiTheft() {
         viewModelScope.launch {
             _uiState.update { it.copy(isClearing = true, clearAntiTheftResult = null) }
-            val result = obdRepository.clearAntiTheft()
-            result.onSuccess {
+            try {
+                val vehicle = workflows.buildVehicleContext()
+                val context = workflows.buildWorkflowContext(
+                    vehicle = vehicle,
+                    workflowName = WorkflowNames.ANTI_THEFT_RECOVERY,
+                    riskLevel = RiskLevel.HIGH
+                )
                 _uiState.update {
                     it.copy(
                         isClearing = false,
-                        clearAntiTheftResult = ClearResult(true, "Anti-theft state reset. Cycle ignition to verify.")
+                        confirmationWarnings = workflows.presentSecurityWarnings(context),
+                        pendingContext = context
                     )
                 }
-                loadSecurityStatus()
-            }.onFailure { e ->
+            } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         isClearing = false,
                         clearAntiTheftResult = ClearResult(false, e.message ?: "Reset failed")
+                    )
+                }
+            }
+        }
+    }
+
+    /** Technician confirmed — run the anti-theft recovery workflow. */
+    fun confirmAntiTheftReset() {
+        val context = _uiState.value.pendingContext ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClearing = true, confirmationWarnings = null) }
+            try {
+                val result = workflows.runAntiTheftRecoveryWorkflow(
+                    context.copy(technicianConfirmed = true)
+                )
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        pendingContext = null,
+                        clearAntiTheftResult = ClearResult(
+                            result.success,
+                            if (result.success) "Anti-theft state reset. Cycle ignition to verify."
+                            else "Anti-theft reset failed: ${result.message}"
+                        )
+                    )
+                }
+                if (result.success) loadSecurityStatus()
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        pendingContext = null,
+                        clearAntiTheftResult = ClearResult(false, e.message ?: "Reset failed")
+                    )
+                }
+            }
+        }
+    }
+
+    /** Technician declined the anti-theft reset — nothing was reset. */
+    fun dismissConfirmation() {
+        _uiState.update { it.copy(confirmationWarnings = null, pendingContext = null) }
+    }
+
+    /**
+     * Checks whether the immobilizer, engine and body modules agree
+     * (Orion.pdf checkModuleAlignment). Read-only — it never changes
+     * anything on the car.
+     */
+    fun checkAlignment() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingAlignment = true, alignmentResult = null) }
+            try {
+                val vehicle = workflows.buildVehicleContext()
+                val alignment = workflows.checkModuleAlignment(vehicle)
+                _uiState.update {
+                    it.copy(
+                        isCheckingAlignment = false,
+                        alignmentResult = when (alignment.aligned) {
+                            true -> "Modules aligned — ${alignment.reason}"
+                            false -> "Modules NOT aligned — ${alignment.reason} " +
+                                "Run the immobilizer alignment workflow (dealer tool may be required)."
+                            null -> "Alignment could not be checked — ${alignment.reason}"
+                        }
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCheckingAlignment = false,
+                        alignmentResult = "Alignment check failed: ${e.message}"
                     )
                 }
             }

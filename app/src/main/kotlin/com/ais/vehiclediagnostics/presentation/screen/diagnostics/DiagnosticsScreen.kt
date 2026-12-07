@@ -127,6 +127,17 @@ fun DiagnosticsScreen(
                         HealthSummaryCard(result)
                     }
 
+                    // Multi-ECU discovery (Orion_2.pdf): PCM/ECM, TCM, ABS,
+                    // SRS, BCM — one standard read-only probe each.
+                    item {
+                        EcuDiscoveryCard(
+                            discoveredEcus = state.discoveredEcus,
+                            isDiscovering = state.isDiscovering,
+                            discoveryError = state.discoveryError,
+                            onDiscover = { viewModel.discoverEcus() }
+                        )
+                    }
+
                     // AI insights
                     if (state.aiInsights.isNotEmpty()) {
                         item {
@@ -249,6 +260,86 @@ fun DiagnosticsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun EcuDiscoveryCard(
+    discoveredEcus: List<com.ais.vehiclediagnostics.data.obd.VehicleDiscovery.EcuDiscoveryResult>?,
+    isDiscovering: Boolean,
+    discoveryError: String?,
+    onDiscover: () -> Unit
+) {
+    AISCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "ECU Discovery",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Probes each module (PCM/ECM, TCM, ABS, SRS, BCM) with one standard read-only query. " +
+                        "\"No response\" means the module did not answer Mode 01 — it may still exist and answer UDS.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onDiscover,
+                enabled = !isDiscovering,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
+            ) {
+                if (isDiscovering) {
+                    LoadingSpinner(size = 16.dp, color = AISBlue)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Discovering ECUs...", fontWeight = FontWeight.SemiBold, color = AISBlue)
+                } else {
+                    Icon(Icons.Default.Search, null, modifier = Modifier.size(18.dp), tint = AISBlue)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Discover ECUs", fontWeight = FontWeight.SemiBold, color = AISBlue)
+                }
+            }
+            discoveryError?.let { error ->
+                Spacer(Modifier.height(8.dp))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = StatusCritical)
+            }
+            discoveredEcus?.let { results ->
+                Spacer(Modifier.height(12.dp))
+                results.forEach { result ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                result.ecu.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                result.ecu.id,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Text(
+                            if (result.responded) "Responded" else "No response",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (result.responded) StatusGood else TextSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
