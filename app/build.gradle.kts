@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.ais.vehiclediagnostics"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.orion.vehiclediagnostics"
