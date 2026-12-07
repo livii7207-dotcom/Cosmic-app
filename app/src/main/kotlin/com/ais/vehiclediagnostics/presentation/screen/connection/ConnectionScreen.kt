@@ -46,10 +46,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,7 +75,6 @@ import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.AISBlueDark
-import com.ais.vehiclediagnostics.presentation.theme.AISVioletLight
 import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
 import com.ais.vehiclediagnostics.presentation.theme.DividerColor
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
@@ -119,22 +120,6 @@ fun ConnectionScreen(
             .fillMaxSize()
             .background(BackgroundDark)
     ) {
-        // Ambient radial glow behind the logo area
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            AISBlue.copy(alpha = 0.06f),
-                            Color.Transparent
-                        ),
-                        radius = 700f
-                    )
-                )
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -301,6 +286,32 @@ private fun DisconnectedContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Slim status strip — one line, no card chrome.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(SurfaceVariant)
+                .border(1.dp, DividerColor, RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(TextDim)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Not connected — pick a transport to begin",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         // First-run guide — three plain steps, no jargon.
         GuideCard()
 
@@ -331,8 +342,8 @@ private fun DisconnectedContent(
                         onClick = onScanClick,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
+                            .height(56.dp),
+                        shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AISBlue,
                             contentColor = Color(0xFF080C10)
@@ -403,8 +414,8 @@ private fun DisconnectedContent(
                         enabled = !bleScanning,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
+                            .height(56.dp),
+                        shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AISBlue,
                             contentColor = Color(0xFF080C10)
@@ -542,12 +553,9 @@ private fun DisconnectedContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                Brush.horizontalGradient(listOf(AISVioletLight.copy(0.6f), AISBlue.copy(0.4f)))
-            ),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = AISVioletLight)
+            shape = RoundedCornerShape(50),
+            border = androidx.compose.foundation.BorderStroke(1.dp, DividerColor),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
         ) {
             Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -565,9 +573,9 @@ private fun DisconnectedContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = AISBlue)
+            shape = RoundedCornerShape(50),
+            border = androidx.compose.foundation.BorderStroke(1.dp, DividerColor),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
         ) {
             Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -580,7 +588,7 @@ private fun DisconnectedContent(
     }
 }
 
-/** Classic Bluetooth / BLE / WiFi / USB picker. */
+/** Classic Bluetooth / BLE / WiFi / USB picker — one segmented control. */
 @Composable
 private fun TransportPicker(
     selected: ConnectionTransport,
@@ -593,8 +601,13 @@ private fun TransportPicker(
         ConnectionTransport.USB to "USB"
     )
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(SurfaceVariant)
+            .border(1.dp, DividerColor, RoundedCornerShape(50))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEach { (transport, label) ->
             val isSelected = transport == selected
@@ -602,17 +615,9 @@ private fun TransportPicker(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (isSelected) AISBlue.copy(alpha = 0.22f)
-                        else Color.Transparent
-                    )
-                    .border(
-                        1.dp,
-                        if (isSelected) AISBlue else DividerColor,
-                        RoundedCornerShape(12.dp)
-                    )
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSelected) AISBlue else Color.Transparent)
                     .clickable { onSelect(transport) }
             ) {
                 Text(
@@ -620,7 +625,7 @@ private fun TransportPicker(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     ),
-                    color = if (isSelected) AISBlue else TextSecondary
+                    color = if (isSelected) Color(0xFF0B0E14) else TextSecondary
                 )
             }
         }
@@ -676,8 +681,8 @@ private fun WifiConnectSection(
             onClick = onConnectClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(14.dp),
+                .height(56.dp),
+            shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(
                 containerColor = AISBlue,
                 contentColor = Color(0xFF080C10)
@@ -764,42 +769,70 @@ private fun GuideStep(number: String, text: String) {
  */
 @Composable
 private fun AdapterCompatibilityCard() {
+    // Collapsed to one expandable row by default — the full adapter list
+    // is one tap away instead of taking up the whole first screen.
+    var expanded by remember { mutableStateOf(false) }
     AISCard(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "Which adapter works?",
-            style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            "Pick a transport below. MX+ works over classic Bluetooth and BLE, " +
-                "the LX is classic only, and WiFi ELM327 adapters connect over WiFi.",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
-        )
-        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Which adapter works?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    "MX+ and LX are fully compatible — tap to see the full list",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = TextSecondary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    "Pick a transport below. MX+ works over classic Bluetooth and BLE, " +
+                        "the LX is classic only, and WiFi ELM327 adapters connect over WiFi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
 
-        AdapterCompatibilitySection(
-            title = "Fully compatible — everything works",
-            icon = Icons.Default.CheckCircle,
-            iconTint = StatusGood,
-            adapters = AdapterCompatibilityCatalog.fullAdapters
-        )
-        Spacer(Modifier.height(10.dp))
-        AdapterCompatibilitySection(
-            title = "Diagnostics only — no key programming",
-            icon = Icons.Default.Warning,
-            iconTint = StatusWarning,
-            adapters = AdapterCompatibilityCatalog.diagnosticsOnlyAdapters
-        )
-        Spacer(Modifier.height(10.dp))
-        AdapterCompatibilitySection(
-            title = "Not compatible — will fail",
-            icon = Icons.Default.Cancel,
-            iconTint = StatusCritical,
-            adapters = AdapterCompatibilityCatalog.notCompatibleAdapters
-        )
+                AdapterCompatibilitySection(
+                    title = "Fully compatible — everything works",
+                    icon = Icons.Default.CheckCircle,
+                    iconTint = StatusGood,
+                    adapters = AdapterCompatibilityCatalog.fullAdapters
+                )
+                Spacer(Modifier.height(10.dp))
+                AdapterCompatibilitySection(
+                    title = "Diagnostics only — no key programming",
+                    icon = Icons.Default.Warning,
+                    iconTint = StatusWarning,
+                    adapters = AdapterCompatibilityCatalog.diagnosticsOnlyAdapters
+                )
+                Spacer(Modifier.height(10.dp))
+                AdapterCompatibilitySection(
+                    title = "Not compatible — will fail",
+                    icon = Icons.Default.Cancel,
+                    iconTint = StatusCritical,
+                    adapters = AdapterCompatibilityCatalog.notCompatibleAdapters
+                )
+            }
+        }
     }
 }
 
@@ -1058,7 +1091,7 @@ private fun ConnectedContent(
     AISCard(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, StatusGood.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, StatusGood.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
     ) {
         Column(
             modifier = Modifier
@@ -1149,8 +1182,8 @@ private fun ConnectedContent(
                 onClick = onContinue,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp),
+                    .height(56.dp),
+                shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AISBlue,
                     contentColor = Color(0xFF080C10)
@@ -1203,7 +1236,7 @@ private fun ErrorContent(
     AISCard(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, StatusCritical.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, StatusCritical.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
     ) {
         Column(
             modifier = Modifier

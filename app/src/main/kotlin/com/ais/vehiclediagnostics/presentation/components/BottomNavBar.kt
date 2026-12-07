@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -35,26 +34,22 @@ fun BottomNavBar(
     currentRoute: String?,
     modifier: Modifier = Modifier
 ) {
+    // Four items max: Home, Diagnostics, Keys, AI Chat. Keys opens the
+    // Security screen, where key programming lives.
     val items = listOf(
-        NavItem(Icons.Default.AutoAwesome, "ORION",  Routes.ASSISTANT),
-        NavItem(Icons.Default.BugReport,   "SCAN",   Routes.DIAGNOSTICS),
-        NavItem(Icons.Default.Speed,       "LIVE",   Routes.LIVE_DATA),
-        NavItem(Icons.Default.Dashboard,   "DASH",   Routes.DASHBOARD),
+        NavItem(Icons.Default.Home,        "Home",        Routes.DASHBOARD),
+        NavItem(Icons.Default.BugReport,   "Diagnostics", Routes.DIAGNOSTICS),
+        NavItem(Icons.Default.VpnKey,      "Keys",        Routes.SECURITY),
+        NavItem(Icons.Default.AutoAwesome, "AI Chat",     Routes.ASSISTANT),
     )
 
+    // Frosted dark glass bar: semi-transparent dark surface, 1px
+    // low-contrast border, pill shape. No gradients, no neon edge.
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.06f))
-                )
-            )
-            .border(
-                1.5.dp,
-                Brush.linearGradient(listOf(AISBlue.copy(alpha = 0.55f), AISViolet.copy(alpha = 0.28f))),
-                RoundedCornerShape(28.dp)
-            )
+            .clip(RoundedCornerShape(50))
+            .background(SurfaceDark.copy(alpha = 0.88f))
+            .border(1.dp, DividerColor, RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically

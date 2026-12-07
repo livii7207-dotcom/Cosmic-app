@@ -2,65 +2,69 @@ package com.ais.vehiclediagnostics.presentation.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ── Cosmic Command "Purple & Neon Blue" Theme ──────────────────────────────
-// color-anchor-bg:      #0A0E27 (Deep purple navy)
-// color-primary-accent: #00D9FF (Neon Blue)
-// color-secondary:      #9D4EDD (Purple)
-// color-surface:        #1A0F3D (Deep purple)
+// ── Cosmic "Quiet Chrome" Theme ──────────────────────────────────────────────
+// Dark-first, quiet chrome (2026 UI polish): near-black background, cards one
+// step lighter, 1px low-contrast borders, no drop shadows, no gradients on
+// cards. One Cosmic accent (electric violet); colour is used only for
+// status — green healthy / amber check / red fault — never as decoration.
+// color-anchor-bg:      #0B0E14 (Near black)
+// color-primary-accent: #7C6CFF (Electric violet)
+// color-secondary:      #4DD8FF (Cyan — reserved for the app-icon key stroke)
+// color-surface:        #12151F (One step lighter than background)
 
 // ── Primary brand palette ──────────────────────────────────────────────────────
-val AISBlue        = Color(0xFF00D9FF)  // Neon Blue - Primary accent
-val AISBlueDark    = Color(0xFF0099CC)  // Dark Neon Blue
-val AISBlueLight   = Color(0xFF66EEFF)  // Light Neon Blue
-val AISTeal        = Color(0xFF9D4EDD)  // Purple
-val NeonBlue       = Color(0xFF00D9FF)  // Neon Blue accent
-val AISViolet      = Color(0xFFBB86FC)  // Light Purple
-val AISVioletLight = Color(0xFFE0B0FF)  // Light Purple accent
-val AISVioletDark  = Color(0xFF6A1B9A)  // Dark Purple
+val AISBlue        = Color(0xFF7C6CFF)  // Electric violet — the one Cosmic accent
+val AISBlueDark    = Color(0xFF5A48D6)  // Dark violet
+val AISBlueLight   = Color(0xFFA79BFF)  // Light violet
+val AISTeal        = Color(0xFF4DD8FF)  // Cyan — icon key stroke only, not UI chrome
+val NeonBlue       = Color(0xFF4DD8FF)  // Cyan (kept for legacy references)
+val AISViolet      = Color(0xFFA79BFF)  // Light violet
+val AISVioletLight = Color(0xFFC9C2FF)  // Light violet accent
+val AISVioletDark  = Color(0xFF3D2E7A)  // Dark violet
 
-// ── Backgrounds — interstellar dark ───────────────────────────────────────────
-val BackgroundDark         = Color(0xFF04050F)  // True space black
-val SurfaceDark            = Color(0xFF0C0820)  // Deep void surface
-val SurfaceVariant         = Color(0xFF1A1040)  // Surface Muted
-val CardBackground         = Color(0xFF0C0820)  // Card dark
-val CardBackgroundElevated = Color(0xFF1E1450)  // Elevated card
+// ── Backgrounds — quiet dark ─────────────────────────────────────────────────
+val BackgroundDark         = Color(0xFF0B0E14)  // Near black
+val SurfaceDark            = Color(0xFF12151F)  // One step lighter than background
+val SurfaceVariant         = Color(0xFF1A1F2E)  // Muted surface
+val CardBackground         = Color(0xFF12151F)  // Card dark
+val CardBackgroundElevated = Color(0xFF1A1F2E)  // Elevated card
 
-// ── Status / alert scale ──────────────────────────────────────────────────────
-val StatusGood        = Color(0xFF00FF7F)
-val StatusGoodDim     = Color(0xFF003320)
-val StatusWarning     = Color(0xFFFFD700)  // Gold
-val StatusWarningDim  = Color(0xFF3D2F00)
-val StatusCritical    = Color(0xFFFF4500)  // Orange Red
-val StatusCriticalDim = Color(0xFF3D0000)
-val StatusInfo        = Color(0xFF00D9FF)  // Neon Blue
-val StatusUnknown     = Color(0xFF546E7A)
+// ── Status / alert scale — colour is for status only ────────────────────────
+val StatusGood        = Color(0xFF34D399)
+val StatusGoodDim     = Color(0xFF0B2E22)
+val StatusWarning     = Color(0xFFF5B544)  // Amber
+val StatusWarningDim  = Color(0xFF33260A)
+val StatusCritical    = Color(0xFFF87171)  // Red
+val StatusCriticalDim = Color(0xFF3D1414)
+val StatusInfo        = Color(0xFF7C6CFF)  // Violet accent
+val StatusUnknown     = Color(0xFF6B7280)
 
 // ── Text ──────────────────────────────────────────────────────────────────────
-val TextPrimary   = Color(0xFFF8F8FF) // Ghost White
-val TextSecondary = Color(0xFFB0C4DE) // Light Steel Blue
-val TextDim       = Color(0xFF708090) // Slate Gray
-val TextOnAccent  = Color(0xFF0A0E27)
+val TextPrimary   = Color(0xFFF5F6FA) // Near white
+val TextSecondary = Color(0xFF9AA3B2) // Muted grey-blue
+val TextDim       = Color(0xFF6B7280) // Muted grey
+val TextOnAccent  = Color(0xFF0B0E14)
 
 // ── Gauge / chart ─────────────────────────────────────────────────────────────
-val GaugeRed    = Color(0xFFFF4500)
-val GaugeOrange = Color(0xFFFF8C00)
-val GaugeYellow = Color(0xFFFFD700)
-val GaugeGreen  = Color(0xFF00FF7F)
-val GaugeBlue   = Color(0xFF00D9FF)
+val GaugeRed    = Color(0xFFF87171)
+val GaugeOrange = Color(0xFFF5B544)
+val GaugeYellow = Color(0xFFF5B544)
+val GaugeGreen  = Color(0xFF34D399)
+val GaugeBlue   = Color(0xFF7C6CFF)
 
-// ── Glow borders (neon edge language) ────────────────────────────────────────
-val GlowBlue   = Color(0xFF00D9FF)
-val GlowViolet = Color(0xFF9D4EDD)
-val GlowRed    = Color(0xFFBF1010)
-val GlowCyan   = Color(0xFF00D9FF)
-val GlowGreen  = Color(0xFF2E8B57)
+// ── Glow borders (legacy — no longer used by cards; kept for references) ────
+val GlowBlue   = Color(0xFF7C6CFF)
+val GlowViolet = Color(0xFFA79BFF)
+val GlowRed    = Color(0xFFF87171)
+val GlowCyan   = Color(0xFF4DD8FF)
+val GlowGreen  = Color(0xFF34D399)
 
-// ── Structural ────────────────────────────────────────────────────────────────
-val DividerColor = Color(0xFF1A0F3D)
-val BorderColor  = Color(0xFF3D2B7D)
+// ── Structural — 1px low-contrast borders ────────────────────────────────────
+val DividerColor = Color(0xFF232838)
+val BorderColor  = Color(0xFF2A3042)
 
 // ── Chat bubbles ───────────────────────────────────────────────────────────────
-val ChatUserBubble      = Color(0xFF00D9FF)  // Neon Blue for user messages
-val ChatAssistantBubble = Color(0xFF9D4EDD) // Purple for assistant messages
-val ChatUserText        = Color(0xFF0A0E27) // Dark text on bright bubble
-val ChatAssistantText   = Color(0xFFF8F8FF) // Light text on dark bubble
+val ChatUserBubble      = Color(0xFF7C6CFF)  // Violet accent for user messages
+val ChatAssistantBubble = Color(0xFF1A1F2E)  // Quiet surface for assistant messages
+val ChatUserText        = Color(0xFF0B0E14)  // Dark text on bright bubble
+val ChatAssistantText   = Color(0xFFF5F6FA)  // Light text on dark bubble
