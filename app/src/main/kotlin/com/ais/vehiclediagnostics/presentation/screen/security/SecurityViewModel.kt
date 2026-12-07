@@ -8,6 +8,7 @@ import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
 import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
+import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.data.security.RiskLevel
 import com.ais.vehiclediagnostics.data.security.WorkflowContext
 import com.ais.vehiclediagnostics.data.security.WorkflowNames

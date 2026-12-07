@@ -535,7 +535,7 @@ class ImmobilizerWorkflows @Inject constructor(
                 IllegalStateException("Anti-theft reset requires security authorization first.")
             )
         }
-        return obdRepository.clearAntiTheft()
+        return obdRepository.clearAntiTheft().map { "Anti-theft reset completed." }
     }
 
     /** Confirms the vehicle has exited lockout. */
