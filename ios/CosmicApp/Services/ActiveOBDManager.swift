@@ -17,6 +17,38 @@ final class ActiveOBDManager: ObservableObject {
     private var liveDataTimer: Timer?
     private let logger = Logger(subsystem: "CosmicApp", category: "ActiveOBD")
 
+    // MARK: - Serial command queue
+    //
+    // The BLE and WiFi managers each share one response buffer /
+    // continuation, so two commands in flight would mix up their replies
+    // (a reply could be delivered to the wrong caller, or a caller could
+    // wait forever on a continuation another command overwrote). Every
+    // command goes through this queue: one request/response pair at a
+    // time. The slot is released even when a command times out, so one
+    // dead adapter cannot wedge the queue — the next command still runs
+    // (and times out after the same 5s if the adapter stays silent).
+
+    private var commandInFlight = false
+    private var commandWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private func acquireCommandSlot() async {
+        if !commandInFlight {
+            commandInFlight = true
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            commandWaiters.append(continuation)
+        }
+    }
+
+    private func releaseCommandSlot() {
+        if commandWaiters.isEmpty {
+            commandInFlight = false
+        } else {
+            commandWaiters.removeFirst().resume()
+        }
+    }
+
     // MARK: - Connection
 
     func connectWiFi(host: String = "192.168.0.10", port: UInt16 = 35000) async {
@@ -116,6 +148,8 @@ final class ActiveOBDManager: ObservableObject {
 
     func sendCommand(_ command: String) async throws -> String {
         if isDemoMode { return generateDemoResponse(for: command) }
+        await acquireCommandSlot()
+        defer { releaseCommandSlot() }
         guard let manager = activeManager, manager.isConnected else {
             throw OBDError.notConnected
         }
@@ -172,17 +206,54 @@ final class ActiveOBDManager: ObservableObject {
 
     func fullScan() async throws -> ScanResult {
         if isDemoMode { return generateDemoScanResult() }
+        guard let manager = activeManager, manager.isConnected else {
+            throw OBDError.notConnected
+        }
 
-        async let stored   = readDTCs(command: ATCommand.storeDTCs,   type: .stored)
-        async let pending  = readDTCs(command: ATCommand.pendingDTCs,  type: .pending)
-        async let permanent = readDTCs(command: ATCommand.permanentDTCs, type: .permanent)
-        let milOn          = try await readMIL()
+        // One transaction at a time: the adapter answers a single
+        // request/response pair, and the managers share one response
+        // buffer. The old code fired all three DTC reads concurrently.
+        // A read that fails is reported as failed (dtcReadFailed /
+        // milUnknown) instead of looking like "no codes" — an unread
+        // input is unknown, never clear.
+        var dtcReadFailed = false
+        let stored: [DTC]
+        do {
+            stored = try await readDTCs(command: ATCommand.storeDTCs, type: .stored)
+        } catch {
+            stored = []
+            dtcReadFailed = true
+        }
+        let pending: [DTC]
+        do {
+            pending = try await readDTCs(command: ATCommand.pendingDTCs, type: .pending)
+        } catch {
+            pending = []
+            dtcReadFailed = true
+        }
+        let permanent: [DTC]
+        do {
+            permanent = try await readDTCs(command: ATCommand.permanentDTCs, type: .permanent)
+        } catch {
+            permanent = []
+            dtcReadFailed = true
+        }
+        let milOn: Bool
+        var milUnknown = false
+        do {
+            milOn = try await readMIL()
+        } catch {
+            milOn = false
+            milUnknown = true
+        }
 
         return ScanResult(
-            storedDTCs: (try? await stored)  ?? [],
-            pendingDTCs: (try? await pending) ?? [],
-            permanentDTCs: (try? await permanent) ?? [],
-            milOn: milOn
+            storedDTCs: stored,
+            pendingDTCs: pending,
+            permanentDTCs: permanent,
+            milOn: milOn,
+            dtcReadFailed: dtcReadFailed,
+            milUnknown: milUnknown
         )
     }
 
@@ -198,9 +269,11 @@ final class ActiveOBDManager: ObservableObject {
 
     private func readMIL() async throws -> Bool {
         let response = try await sendCommand(ATCommand.milStatus)
-        let bytes = OBDParser.hexToBytes(OBDParser.cleanResponse(response))
-        guard bytes.count >= 3 else { return false }
-        return (bytes[2] >> 7) & 1 == 1
+        guard let payload = OBDParser.firstPayload(response, mode: 0x41),
+              payload.count >= 3, payload[1] == 0x01 else {
+            throw OBDError.parseError
+        }
+        return (payload[2] >> 7) & 1 == 1
     }
 
     // MARK: - Emissions
@@ -209,13 +282,23 @@ final class ActiveOBDManager: ObservableObject {
         if isDemoMode { return generateDemoEmissions() }
         let response = try await sendCommand(ATCommand.milStatus)
         let monitors = OBDParser.parseReadinessMonitors(response)
-        let milOn = (OBDParser.hexToBytes(OBDParser.cleanResponse(response)).dropFirst(2).first.map { ($0 >> 7) & 1 == 1 }) ?? false
+        let milOn: Bool
+        if let payload = OBDParser.firstPayload(response, mode: 0x41),
+           payload.count >= 3, payload[1] == 0x01 {
+            milOn = (payload[2] >> 7) & 1 == 1
+        } else {
+            throw OBDError.parseError
+        }
         let incomplete = monitors.filter { $0.isSupported && !$0.isComplete }
+        // "Ready" only when the car actually shared its monitors. An
+        // empty or failed read has no incomplete monitors either, so
+        // without the non-empty check it would wrongly read as ready.
+        let isReady = !milOn && !monitors.isEmpty && incomplete.isEmpty
         return EmissionsStatus(
             milOn: milOn,
             readinessMonitors: monitors,
             dtcCount: 0,
-            isReadyForInspection: !milOn && incomplete.isEmpty
+            isReadyForInspection: isReady
         )
     }
 

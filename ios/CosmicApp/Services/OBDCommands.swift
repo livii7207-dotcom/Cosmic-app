@@ -4,12 +4,17 @@ import Foundation
 
 enum OBDParser {
 
-    // Parse Mode 01 PIDs
+    // Parse Mode 01 PIDs.
+    // The reply may carry CAN headers + ISO-TP framing (ATH1 is on), so
+    // the payload is extracted first; bytes[0] is then 0x41, bytes[1] the
+    // PID, and the data starts at bytes[2].
     static func parseMode01(_ response: String, pid: PID) -> Double? {
-        let hex = cleanResponse(response)
-        guard !hex.isEmpty else { return nil }
+        guard let payload = firstPayload(response, mode: 0x41),
+              payload.count >= 2,
+              let pidByte = UInt8(pid.code, radix: 16),
+              payload[1] == pidByte else { return nil }
 
-        let bytes = hexToBytes(hex)
+        let bytes = payload
         guard bytes.count >= 2 else { return nil }
 
         switch pid {
@@ -69,60 +74,87 @@ enum OBDParser {
         }
     }
 
-    // Parse DTCs from Mode 03 / 07 / 0A response
+    // Parse DTCs from Mode 03 / 07 / 0A response.
+    // Each mode answers with its own prefix byte — 03 -> 0x43, 07 -> 0x47,
+    // 0A -> 0x4A — and the code pairs start right after it. There is no
+    // count byte in a Mode 03/07/0A reply. The prefix is stripped only at
+    // the start of each frame, never inside a code, and every frame
+    // answering this mode is read, so multi-frame and multi-ECU replies
+    // are all covered. The same code from two ECUs is reported once.
     static func parseDTCs(_ response: String, type: DTCType = .stored) -> [DTC] {
-        let cleaned = cleanResponse(response)
-        guard !cleaned.isEmpty else { return [] }
+        let modeByte: UInt8
+        switch type {
+        case .stored:    modeByte = 0x43
+        case .pending:   modeByte = 0x47
+        case .permanent: modeByte = 0x4A
+        }
 
         var dtcs: [DTC] = []
-        let bytes = hexToBytes(cleaned)
+        var seen = Set<String>()
+        // Parse frame by frame: a 00 00 pair pads the end of one ECU's
+        // reply and ends that frame only — it must not cut off the codes
+        // another ECU reported in its own frame.
+        for frame in payloadFrames(response) where frame.first == modeByte {
+            let dataBytes = Array(frame.dropFirst())
+            var i = 0
+            while i + 1 < dataBytes.count {
+                let b1 = dataBytes[i]
+                let b2 = dataBytes[i + 1]
+                if b1 == 0 && b2 == 0 { break }
 
-        var i = 2
-        while i + 1 < bytes.count {
-            let b1 = bytes[i]
-            let b2 = bytes[i + 1]
-            if b1 == 0 && b2 == 0 { break }
+                let prefix: String
+                switch (b1 >> 6) & 0x03 {
+                case 0: prefix = "P"
+                case 1: prefix = "C"
+                case 2: prefix = "B"
+                case 3: prefix = "U"
+                default: prefix = "P"
+                }
 
-            let prefix: String
-            switch (b1 >> 6) & 0x03 {
-            case 0: prefix = "P"
-            case 1: prefix = "C"
-            case 2: prefix = "B"
-            case 3: prefix = "U"
-            default: prefix = "P"
+                let digit2 = (b1 >> 4) & 0x03
+                let digit3 = b1 & 0x0F
+                let digit4 = (b2 >> 4) & 0x0F
+                let digit5 = b2 & 0x0F
+                let code = "\(prefix)\(digit2)\(digit3)\(String(format: "%X", digit4))\(String(format: "%X", digit5))"
+                if seen.insert(code).inserted {
+                    dtcs.append(DTC.fromRawCode(code))
+                }
+                i += 2
             }
-
-            let digit2 = (b1 >> 4) & 0x03
-            let digit3 = b1 & 0x0F
-            let digit4 = (b2 >> 4) & 0x0F
-            let digit5 = b2 & 0x0F
-            let code = "\(prefix)\(digit2)\(digit3)\(String(format: "%X", digit4))\(String(format: "%X", digit5))"
-            dtcs.append(DTC.fromRawCode(code))
-            i += 2
         }
 
         return dtcs.map { DTC(code: $0.code, type: type, system: $0.system, severity: $0.severity, description: $0.description) }
     }
 
-    // Parse VIN from Mode 09 PID 02
+    // Parse VIN from Mode 09 PID 02.
+    // The answer is 49 02 01 followed by the 17 VIN characters — 20 bytes,
+    // so over CAN it always arrives as ISO-TP multi-frame, reassembled by
+    // payloadFrames. The VIN is read from behind the 49 02 01 prefix, not
+    // from a fixed offset into the raw reply (the old code dropped the
+    // first 5 bytes, which ate the first two VIN characters).
     static func parseVIN(_ response: String) -> String? {
-        let cleaned = cleanResponse(response)
-        let bytes = hexToBytes(cleaned)
-        guard bytes.count >= 7 else { return nil }
-
-        let vinBytes = Array(bytes.dropFirst(5).prefix(17))
-        let vin = vinBytes.compactMap { b -> Character? in
-            guard b >= 0x20, b <= 0x7E else { return nil }
-            return Character(UnicodeScalar(b))
+        for frame in payloadFrames(response) {
+            guard frame.count >= 20, frame[0] == 0x49, frame[1] == 0x02 else { continue }
+            let vinBytes = Array(frame[3..<20])
+            let vin = vinBytes.compactMap { b -> Character? in
+                guard b >= 0x20, b <= 0x7E else { return nil }
+                return Character(UnicodeScalar(b))
+            }
+            let vinStr = String(vin)
+            if vinStr.count == 17 { return vinStr }
         }
-        let vinStr = String(vin)
-        return vinStr.count == 17 ? vinStr : nil
+        return nil
     }
 
-    // Parse Mode 01 PID 01 (emissions readiness)
+    // Parse Mode 01 PID 01 (emissions readiness).
+    // Payload is 41 01 <MIL + DTC count> <B> <C> <D>; the monitor bytes
+    // are bytes[3], [4], [5] of the payload. Bit polarity is unchanged
+    // from the previous version (0 = supported / complete) — it was not
+    // re-derived here, only the header stripping around it was fixed.
     static func parseReadinessMonitors(_ response: String) -> [ReadinessMonitor] {
-        let bytes = hexToBytes(cleanResponse(response))
-        guard bytes.count >= 6 else { return [] }
+        guard let payload = firstPayload(response, mode: 0x41),
+              payload.count >= 6, payload[1] == 0x01 else { return [] }
+        let bytes = payload
 
         let b3 = bytes[3]
         let b4 = bytes[4]
@@ -152,6 +184,157 @@ enum OBDParser {
             }
         }
         return monitors
+    }
+
+    // MARK: - Header / ISO-TP stripping (ATH1 is on)
+    //
+    // Both managers enable ELM headers (ATH1), so replies arrive with CAN
+    // IDs and ISO-TP framing around the OBD payload, for example:
+    //   "7E8 06 41 0C 1A F8"          — 11-bit CAN, single frame
+    //   "18DAF110 06 41 0C 1A F8"     — 29-bit CAN, single frame
+    //   "7E8 10 14 49 02 01 31 48 47" — first frame of a multi-frame reply
+    //   "7E8 21 42 48 34 31 4A 58 4D"  — consecutive frame
+    // With spaces off (ATS0) the same lines arrive without spaces, and
+    // with headers off they arrive as a bare payload ("41 0C 1A F8").
+    // payloadFrames handles all three shapes and returns the OBD payload
+    // byte arrays (one per ECU reply, ISO-TP frames reassembled).
+    // Lines that are not hex data ("NO DATA", "SEARCHING...", "?" ...)
+    // are ignored. Nothing here invents data: a line that cannot be
+    // understood as a framed or bare payload is dropped.
+
+    /// First OBD payload in a reply that starts with the given response
+    /// mode byte (0x41 = Mode 01, 0x43/0x47/0x4A = DTC modes, 0x49 = Mode 09).
+    static func firstPayload(_ raw: String, mode: UInt8) -> [UInt8]? {
+        payloadFrames(raw).first { $0.first == mode }
+    }
+
+    /// OBD payloads in a raw ELM reply, headers and ISO-TP framing removed.
+    static func payloadFrames(_ raw: String) -> [[UInt8]] {
+        var frames: [[UInt8]] = []
+        // ISO-TP reassembly, one buffer per responder header.
+        var multiFrame: [String: (expected: Int, data: [UInt8])] = [:]
+
+        for line in raw.components(separatedBy: CharacterSet(charactersIn: "\r\n")) {
+            guard let (header, data) = parseResponseLine(line), !data.isEmpty else { continue }
+            switch data[0] & 0xF0 {
+            case 0x00:
+                // Single frame: low nibble is the payload length.
+                let length = min(Int(data[0] & 0x0F), data.count - 1)
+                frames.append(Array(data[1..<(1 + length)]))
+            case 0x10:
+                // First frame: total length is low nibble + next byte.
+                guard data.count >= 2 else { continue }
+                let total = (Int(data[0] & 0x0F) << 8) | Int(data[1])
+                let payload = Array(data.dropFirst(2))
+                if payload.count >= total {
+                    frames.append(Array(payload.prefix(total)))
+                } else {
+                    multiFrame[header] = (expected: total, data: payload)
+                }
+            case 0x20:
+                // Consecutive frame: one PCI byte, then payload.
+                guard var pending = multiFrame[header] else { continue }
+                pending.data.append(contentsOf: data.dropFirst())
+                if pending.data.count >= pending.expected {
+                    frames.append(Array(pending.data.prefix(pending.expected)))
+                    multiFrame[header] = nil
+                } else {
+                    multiFrame[header] = pending
+                }
+            default:
+                // Not ISO-TP framing: the whole line is the payload
+                // (headers off, or a legacy-protocol reply).
+                frames.append(data)
+            }
+        }
+        return frames
+    }
+
+    /// Split one ELM reply line into its responder header ("" when headers
+    /// are off) and its CAN data bytes (PCI + payload, or the raw payload).
+    private static func parseResponseLine(_ line: String) -> (header: String, data: [UInt8])? {
+        let text = line
+            .replacingOccurrences(of: ">", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        guard !text.isEmpty else { return nil }
+        // ELM status words, not data.
+        if text.contains("SEARCHING") || text.contains("NO DATA") || text.contains("STOPPED")
+            || text.contains("UNABLE TO CONNECT") || text.contains("ERROR") || text == "?" {
+            return nil
+        }
+
+        let tokens = text.split(separator: " ").map(String.init)
+        if tokens.count > 1 {
+            // Spaced form. The first token may be a CAN header.
+            if isCANHeader(tokens[0]) {
+                let bytes = tokens.dropFirst().compactMap(hexByte)
+                guard !bytes.isEmpty else { return nil }
+                return (tokens[0], bytes)
+            }
+            let bytes = stripLegacyHeader(tokens.compactMap(hexByte))
+            guard !bytes.isEmpty else { return nil }
+            return ("", bytes)
+        }
+
+        // One token: spaces off (ATS0), so the whole line is one hex string.
+        guard let s = tokens.first, s.count >= 2 else { return nil }
+        // 11-bit CAN header is 3 hex chars ("7E8".."7EF"), 29-bit is 8
+        // ("18DAF1xx"). What follows is the CAN data field, which must
+        // start with an ISO-TP PCI byte — otherwise this is not a framed
+        // line and it falls through to the bare-payload path below.
+        if s.count > 3, isCAN11BitHeader(String(s.prefix(3))) {
+            let bytes = hexToBytes(String(s.dropFirst(3)))
+            guard !bytes.isEmpty, isPCIByte(bytes[0]) else { return nil }
+            return (String(s.prefix(3)), bytes)
+        }
+        if s.count > 8, s.hasPrefix("18DAF1") {
+            let bytes = hexToBytes(String(s.dropFirst(8)))
+            guard !bytes.isEmpty, isPCIByte(bytes[0]) else { return nil }
+            return (String(s.prefix(8)), bytes)
+        }
+        // No header: the whole line is payload bytes (headers off), or a
+        // legacy-protocol reply with a 3-byte header + checksum byte.
+        let bytes = stripLegacyHeader(hexToBytes(s))
+        guard !bytes.isEmpty else { return nil }
+        return ("", bytes)
+    }
+
+    private static func isCANHeader(_ token: String) -> Bool {
+        isCAN11BitHeader(token) || (token.count == 8 && token.hasPrefix("18DA"))
+    }
+
+    private static func isCAN11BitHeader(_ token: String) -> Bool {
+        guard token.count == 3, token.hasPrefix("7E") else { return false }
+        // Responder IDs 0x7E8-0x7EF.
+        guard let digit = token.last, "89ABCDEF".contains(digit) else { return false }
+        return true
+    }
+
+    /// Single frame (0x00-0x07), first frame (0x10-0x1F),
+    /// consecutive frame (0x20-0x2F).
+    private static func isPCIByte(_ byte: UInt8) -> Bool {
+        byte <= 0x2F
+    }
+
+    /// Legacy (ISO 9141 / KWP2000) replies with headers on carry a 3-byte
+    /// header and a trailing checksum byte: 48 6B 10 <payload> <checksum>.
+    /// Strip them only when the bytes after the header start with a real
+    /// OBD response mode byte — never guess on a bare payload.
+    private static func stripLegacyHeader(_ bytes: [UInt8]) -> [UInt8] {
+        guard bytes.count >= 6,
+              bytes[0] == 0x48 || bytes[0] == 0x6B || bytes[0] == 0x80 || bytes[0] == 0x81,
+              isResponseModeByte(bytes[3]) else { return bytes }
+        return Array(bytes[3..<(bytes.count - 1)])
+    }
+
+    private static func isResponseModeByte(_ byte: UInt8) -> Bool {
+        byte == 0x41 || byte == 0x43 || byte == 0x47 || byte == 0x4A || byte == 0x49 || byte == 0x7F
+    }
+
+    private static func hexByte(_ token: String) -> UInt8? {
+        guard token.count == 2 else { return nil }
+        return UInt8(token, radix: 16)
     }
 
     // MARK: - Helpers

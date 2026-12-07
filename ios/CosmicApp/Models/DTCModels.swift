@@ -78,6 +78,12 @@ struct ScanResult {
     var modulesScanned: [String] = []
     var milOn: Bool = false
     var scanTimestamp: Date = Date()
+    /// A DTC read failed (timeout / no reply), so an empty list means
+    /// "couldn't read", not "no codes". Never present as clear.
+    var dtcReadFailed: Bool = false
+    /// The check-engine light read failed, so milOn == false means
+    /// "couldn't read", not "light off".
+    var milUnknown: Bool = false
 
     var totalDTCs: Int { storedDTCs.count + pendingDTCs.count + permanentDTCs.count }
     var allDTCs: [DTC] { storedDTCs + pendingDTCs + permanentDTCs }
@@ -88,6 +94,8 @@ struct ScanResult {
         if hasCritical { return .critical }
         if hasHigh || milOn { return .attention }
         if totalDTCs > 0 { return .monitor }
+        // A failed read is unknown, never good.
+        if dtcReadFailed || milUnknown { return .monitor }
         return .good
     }
 }

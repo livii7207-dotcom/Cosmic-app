@@ -240,7 +240,15 @@ struct DashboardView: View {
                 }
             }
 
-            if vm.scanResult.totalDTCs == 0 {
+            if vm.scanResult.dtcReadFailed {
+                HStack {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(AppTheme.statusWarning)
+                    Text("Couldn't read the fault codes — try the scan again")
+                        .font(.system(size: 14))
+                        .foregroundColor(AppTheme.textSecondary)
+                }
+            } else if vm.scanResult.totalDTCs == 0 {
                 HStack {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundColor(AppTheme.statusGood)

@@ -36,9 +36,11 @@ struct MechanicView: View {
                                 Text("\(score.score)/100 — \(score.verdict)")
                                     .font(.system(size: 17, weight: .semibold))
                                     .foregroundColor(AppTheme.textPrimary)
-                                Text(scan.totalDTCs == 0
+                                Text(scan.dtcReadFailed
+                                     ? "The fault codes couldn't be read — try the check again."
+                                     : (scan.totalDTCs == 0
                                      ? "No fault codes in the latest scan."
-                                     : "\(scan.totalDTCs) fault code\(scan.totalDTCs == 1 ? "" : "s"): \(scan.allDTCs.map(\.code).joined(separator: ", "))")
+                                     : "\(scan.totalDTCs) fault code\(scan.totalDTCs == 1 ? "" : "s"): \(scan.allDTCs.map(\.code).joined(separator: ", "))"))
                                     .font(.system(size: 14))
                                     .foregroundColor(AppTheme.textSecondary)
                             }

@@ -15,6 +15,24 @@ struct PrePurchaseView: View {
     @State private var reportText = ""
     @State private var showShare = false
     @State private var errorMessage: String?
+    /// Set only when the user explicitly confirms a VIN the car did not
+    /// verify. Reset whenever the typed VIN changes.
+    @State private var vinConfirmed = false
+
+    /// The VIN the connected car reported (empty when the car never shared one).
+    private var carVIN: String { obdManager.session.vehicleInfo.vin }
+    private var typedVIN: String { vin.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+
+    private enum VINStatus { case verified, mismatch, unverified }
+    private var vinStatus: VINStatus {
+        if typedVIN.isEmpty { return .unverified }
+        if carVIN.isEmpty { return .unverified }
+        return typedVIN == carVIN.uppercased() ? .verified : .mismatch
+    }
+    private var vinVerified: Bool { vinStatus == .verified }
+    /// Results (and the Share button) appear only once the VIN is verified
+    /// or the user has explicitly confirmed an unverified one.
+    private var canShowResults: Bool { checked && (vinVerified || vinConfirmed) }
 
     private var score: HealthScore {
         HealthScore.compute(
@@ -43,6 +61,7 @@ struct PrePurchaseView: View {
                             .padding()
                             .background(AppTheme.surfaceVariant)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .onChange(of: vin) { _ in vinConfirmed = false }
 
                         CosmicButton(
                             title: isChecking ? "Checking…" : "Check this car",
@@ -58,7 +77,11 @@ struct PrePurchaseView: View {
                                 .foregroundColor(AppTheme.statusCritical)
                         }
 
-                        if checked {
+                        if checked && !vinVerified && !vinConfirmed {
+                            vinWarningCard
+                        }
+
+                        if canShowResults {
                             resultCard
                         }
 
@@ -86,6 +109,48 @@ struct PrePurchaseView: View {
         }
     }
 
+    // The typed VIN does not match the car that was scanned (or the car
+    // never shared a VIN), so the report must not be labelled with it
+    // until the user says so on purpose.
+    private var vinWarningCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(AppTheme.statusWarning)
+                Text("This VIN doesn't match the car")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(AppTheme.textPrimary)
+            }
+            Text(vinWarningText)
+                .font(.system(size: 14))
+                .foregroundColor(AppTheme.textSecondary)
+            CosmicButton(title: "Use this VIN anyway", icon: "exclamationmark.shield.fill", style: .secondary) {
+                vinConfirmed = true
+            }
+            .frame(maxWidth: .infinity)
+            Button("Let me fix the VIN") { checked = false }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(AppTheme.neonBlue)
+                .frame(maxWidth: .infinity)
+        }
+        .padding()
+        .cosmicCard(elevated: true)
+    }
+
+    private var vinWarningText: String {
+        switch vinStatus {
+        case .mismatch:
+            return "You typed \(typedVIN), but the car that was scanned reports \(carVIN). The report would be about the wrong car if the VIN is mistyped."
+        case .unverified:
+            if typedVIN.isEmpty {
+                return "No VIN was typed, and the car didn't share one, so the report can't name a car."
+            }
+            return "The car that was scanned didn't share a VIN, so this one can't be checked against it. Make sure it matches the plate on the car before sharing."
+        case .verified:
+            return ""
+        }
+    }
+
     private var resultCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -96,12 +161,24 @@ struct PrePurchaseView: View {
                     Text(score.verdict)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(AppTheme.textPrimary)
-                    Text(scan.totalDTCs == 0
-                         ? "No fault codes found"
-                         : "\(scan.totalDTCs) fault code\(scan.totalDTCs == 1 ? "" : "s") found")
+                    Text(scan.dtcReadFailed
+                         ? "Couldn't read the fault codes"
+                         : (scan.totalDTCs == 0
+                            ? "No fault codes found"
+                            : "\(scan.totalDTCs) fault code\(scan.totalDTCs == 1 ? "" : "s") found"))
                         .font(.system(size: 13))
                         .foregroundColor(AppTheme.textSecondary)
                 }
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: vinVerified ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                    .foregroundColor(vinVerified ? AppTheme.statusGood : AppTheme.statusWarning)
+                Text(vinVerified
+                     ? "VIN matches the car that was scanned."
+                     : "VIN typed by hand — not checked against the car.")
+                    .font(.system(size: 13))
+                    .foregroundColor(AppTheme.textSecondary)
             }
 
             let flags = VehicleReport.redFlags(scan: scan, batteryVoltage: obdManager.batteryVoltage, emissions: emissions)
@@ -134,12 +211,14 @@ struct PrePurchaseView: View {
 
             CosmicButton(title: "Share report", icon: "square.and.arrow.up", style: .secondary) {
                 reportText = VehicleReport.prePurchaseText(
-                    vin: vin,
+                    vin: typedVIN,
                     vehicleName: obdManager.session.vehicleInfo.displayName,
                     scan: scan,
                     emissions: emissions,
                     batteryVoltage: obdManager.batteryVoltage,
-                    score: score
+                    score: score,
+                    vinVerified: vinVerified,
+                    connectedVIN: carVIN.isEmpty ? nil : carVIN
                 )
                 showShare = true
             }

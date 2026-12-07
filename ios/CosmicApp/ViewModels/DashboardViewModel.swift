@@ -64,7 +64,11 @@ final class DashboardViewModel: ObservableObject {
 
     private func analyzeHealth() async {
         guard let obd = obdManager, !scanResult.allDTCs.isEmpty else {
-            healthAssessment = scanResult.totalDTCs == 0 ? "No fault codes detected. Vehicle appears healthy." : ""
+            if scanResult.dtcReadFailed {
+                healthAssessment = "Couldn't read the fault codes — try the check again."
+            } else {
+                healthAssessment = scanResult.totalDTCs == 0 ? "No fault codes detected. Vehicle appears healthy." : ""
+            }
             return
         }
         isAnalyzing = true

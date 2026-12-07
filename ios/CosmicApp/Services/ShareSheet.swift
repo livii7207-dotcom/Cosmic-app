@@ -35,22 +35,35 @@ enum VehicleReport {
         scan: ScanResult,
         emissions: EmissionsStatus?,
         batteryVoltage: Double,
-        score: HealthScore
+        score: HealthScore,
+        vinVerified: Bool = false,
+        connectedVIN: String? = nil
     ) -> String {
         var lines: [String] = []
         lines.append("USED-CAR CHECK — Cosmic")
         lines.append("Car: \(vehicleName)")
-        lines.append("VIN: \(vin.isEmpty ? "Not given" : vin)")
+        if vin.isEmpty {
+            lines.append("VIN: Not given")
+        } else if vinVerified {
+            lines.append("VIN: \(vin) (matches the car that was scanned)")
+        } else {
+            // A typed VIN the car did not confirm is labelled as typed,
+            // never as verified.
+            lines.append("VIN: \(vin) (typed by hand — not checked against the car that was scanned)")
+            if let connected = connectedVIN, !connected.isEmpty, connected != vin {
+                lines.append("The car that was scanned reports VIN \(connected) — these don't match, so check the VIN before sharing this report.")
+            }
+        }
         lines.append("Checked: \(DateFormatter.localizedString(from: Date(), dateStyle: .medium, timeStyle: .short))")
         lines.append("")
         lines.append("Health score: \(score.score)/100 — \(score.verdict)")
         lines.append("")
-        lines.append("Fault codes: \(scan.totalDTCs == 0 ? "None found" : "\(scan.totalDTCs)")")
+        lines.append("Fault codes: \(scan.dtcReadFailed ? "couldn't read — try the check again" : (scan.totalDTCs == 0 ? "None found" : "\(scan.totalDTCs)"))")
         for dtc in scan.allDTCs {
             let info = DTCInfo.info(for: dtc)
             lines.append("- \(dtc.code): \(info.plainEnglish) (\(info.urgency) Cost \(info.costRange) — estimate.)")
         }
-        lines.append("Check-engine light: \(scan.milOn ? "ON" : "Off")")
+        lines.append("Check-engine light: \(scan.milUnknown ? "couldn't read" : (scan.milOn ? "ON" : "Off"))")
         lines.append(batteryVoltage > 0
             ? String(format: "Battery: %.1fV", batteryVoltage)
             : "Battery: not read")
@@ -90,7 +103,9 @@ enum VehicleReport {
         lines.append("Health score: \(score.score)/100 — \(score.verdict)")
         lines.append("")
         if scan.allDTCs.isEmpty {
-            lines.append("No fault codes found in the scan.")
+            lines.append(scan.dtcReadFailed
+                ? "The fault codes couldn't be read — try the check again."
+                : "No fault codes found in the scan.")
         } else {
             lines.append("Fault codes from the scan:")
             for dtc in scan.allDTCs {
@@ -109,7 +124,8 @@ enum VehicleReport {
 
     static func redFlags(scan: ScanResult, batteryVoltage: Double, emissions: EmissionsStatus?) -> [String] {
         var flags: [String] = []
-        if scan.hasCritical { flags.append("A critical fault code — get help before driving far.") }
+        if scan.dtcReadFailed { flags.append("The fault codes couldn't be read — try the check again.") }
+        if scan.milUnknown { flags.append("The check-engine light couldn't be read.") }
         if scan.milOn { flags.append("Check-engine light is on.") }
         if batteryVoltage > 0, batteryVoltage < 11.5 { flags.append("Battery voltage is low.") }
         if let emissions, !emissions.incompleteMonitors.isEmpty {

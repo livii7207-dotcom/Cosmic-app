@@ -17,6 +17,9 @@ struct HealthScore {
     var score: Int
     var verdict: String
     var rows: [HealthScoreRow]
+    /// True when a read failed, so the score is incomplete: it is capped
+    /// and never presented as clear, even if nothing bad was found.
+    var readFailed: Bool = false
 
     static func compute(
         scan: ScanResult,
@@ -27,8 +30,17 @@ struct HealthScore {
         var score = 100
         var rows: [HealthScoreRow] = []
 
-        // Fault codes
+        // Fault codes — but a failed read is "couldn't read", never "none".
         var codePoints = 0
+        var faultCodesText: String
+        if scan.dtcReadFailed {
+            faultCodesText = "Couldn't read the fault codes — try the check again"
+        } else if scan.totalDTCs == 0 {
+            faultCodesText = "No fault codes"
+        } else {
+            faultCodesText = "\(scan.totalDTCs) code\(scan.totalDTCs == 1 ? "" : "s")"
+                + (scan.hasCritical ? " — one is critical" : "")
+        }
         for dtc in scan.allDTCs {
             switch dtc.severity {
             case .critical: codePoints += 30
@@ -46,15 +58,16 @@ struct HealthScore {
         score -= codePoints
         rows.append(HealthScoreRow(
             label: "Fault codes",
-            text: scan.totalDTCs == 0
-                ? "No fault codes"
-                : "\(scan.totalDTCs) code\(scan.totalDTCs == 1 ? "" : "s")"
-                  + (scan.hasCritical ? " — one is critical" : ""),
+            text: faultCodesText,
             pointsLost: codePoints
         ))
 
         // Check-engine light on its own is a warning even with no codes read.
-        if scan.milOn {
+        // A failed light read is unknown — it costs nothing, but the score
+        // is capped below (see readFailed) so it never reads as clear.
+        if scan.milUnknown {
+            rows.append(HealthScoreRow(label: "Check-engine light", text: "Couldn't read", pointsLost: 0))
+        } else if scan.milOn {
             score -= 5
             rows.append(HealthScoreRow(label: "Check-engine light", text: "On", pointsLost: 5))
         }
@@ -104,14 +117,23 @@ struct HealthScore {
         }
 
         score = max(0, min(100, score))
-        let verdict: String
-        switch score {
-        case 90...100: verdict = "Looks good"
-        case 70..<90:  verdict = "Needs a look soon"
-        case 50..<70:  verdict = "Get it checked"
-        default:        verdict = "Get help soon — don't ignore this"
+        let readFailed = scan.dtcReadFailed || scan.milUnknown
+        if readFailed {
+            // An incomplete check must not read as clear or 100.
+            score = min(score, 69)
         }
-        return HealthScore(score: score, verdict: verdict, rows: rows)
+        let verdict: String
+        if readFailed {
+            verdict = "Check incomplete — try again"
+        } else {
+            switch score {
+            case 90...100: verdict = "Looks good"
+            case 70..<90:  verdict = "Needs a look soon"
+            case 50..<70:  verdict = "Get it checked"
+            default:        verdict = "Get help soon — don't ignore this"
+            }
+        }
+        return HealthScore(score: score, verdict: verdict, rows: rows, readFailed: readFailed)
     }
 }
 
