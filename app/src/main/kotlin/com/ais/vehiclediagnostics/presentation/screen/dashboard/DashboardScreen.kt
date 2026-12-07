@@ -85,7 +85,20 @@ fun DashboardScreen(
                 ErrorBanner(message = error, onRetry = viewModel::refreshScan)
             }
 
-            // ── Four essential health cards ────────────────────────────────
+            // ── Vehicle health map — silhouette coloured by real statuses ───
+            VehicleHealthMap(
+                vehicle = uiState.vehicleInfo,
+                areas = areaStatuses(
+                    voltage = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
+                    fuelLevel = uiState.liveValues[PID.FUEL_LEVEL]?.value,
+                    coolantTemp = uiState.liveValues[PID.COOLANT_TEMP]?.value,
+                    dtcCount = dtcCount
+                )
+            )
+
+            // ── Four essential health cards — bento grid ────────────────────
+            // Engine is the hero tile (larger, first, full width), then
+            // Battery + Fuel side by side, then Tires full width.
             Text(
                 "Vehicle health",
                 style = MaterialTheme.typography.titleMedium,
@@ -93,8 +106,13 @@ fun DashboardScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                EngineCard(
+                    coolantTemp = uiState.liveValues[PID.COOLANT_TEMP],
+                    engineLoad = uiState.liveValues[PID.ENGINE_LOAD],
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     BatteryCard(
                         value = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE],
                         modifier = Modifier.weight(1f)
@@ -104,27 +122,20 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EngineCard(
-                        coolantTemp = uiState.liveValues[PID.COOLANT_TEMP],
-                        engineLoad = uiState.liveValues[PID.ENGINE_LOAD],
-                        modifier = Modifier.weight(1f)
-                    )
-                    TireCard(modifier = Modifier.weight(1f))
-                }
+                TireCard(modifier = Modifier.fillMaxWidth())
             }
 
-            // ── One clear primary action ────────────────────────────────────
+            // ── One clear primary action — the expressive pill button ───────
             if (!uiState.isConnected) {
                 Button(
                     onClick = { navController.navigate("connection") },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
+                        .height(56.dp),
+                    shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AISBlue,
-                        contentColor = Color(0xFF080C10)
+                        contentColor = Color(0xFF0B0E14)
                     )
                 ) {
                     Text("Connect your adapter", fontWeight = FontWeight.Bold)
@@ -135,17 +146,17 @@ fun DashboardScreen(
                     enabled = !uiState.isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
+                        .height(56.dp),
+                    shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AISBlue,
-                        contentColor = Color(0xFF080C10),
+                        contentColor = Color(0xFF0B0E14),
                         disabledContainerColor = SurfaceVariant,
                         disabledContentColor = TextDim
                     )
                 ) {
                     if (uiState.isLoading) {
-                        LoadingSpinner(size = 18.dp, color = Color(0xFF080C10))
+                        LoadingSpinner(size = 18.dp, color = Color(0xFF0B0E14))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text("Run health scan", fontWeight = FontWeight.Bold)
@@ -261,15 +272,15 @@ private fun VehicleHeroCard(
                 Box(
                     modifier = Modifier
                         .size(64.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AISBlue.copy(alpha = 0.08f))
-                        .border(1.dp, AISBlue.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(SurfaceVariant)
+                        .border(1.dp, DividerColor, RoundedCornerShape(20.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Default.DirectionsCar,
                         contentDescription = null,
-                        tint = AISBlue.copy(alpha = 0.8f),
+                        tint = TextDim,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -281,14 +292,51 @@ private fun VehicleHeroCard(
                     modifier = Modifier.size(36.dp)
                 ) {
                     if (isLoading) {
-                        LoadingSpinner(size = 18.dp, color = AISBlue)
+                        LoadingSpinner(size = 18.dp, color = TextSecondary)
                     } else {
-                        Icon(Icons.Default.Refresh, "Refresh", tint = AISBlue, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Refresh, "Refresh", tint = TextSecondary, modifier = Modifier.size(20.dp))
                     }
                 }
             }
         }
     }
+}
+
+// ── Health-map statuses — same thresholds as the cards, so the map and
+// the cards can never disagree. Colours come only from live readings and
+// the DTC count; nothing is invented. ──────────────────────────────────────
+
+private fun areaStatuses(
+    voltage: Float?,
+    fuelLevel: Float?,
+    coolantTemp: Float?,
+    dtcCount: Int
+): List<AreaHealth> {
+    val engine = when {
+        coolantTemp == null && dtcCount == 0 -> AreaHealth("Engine", "No data", TextDim)
+        coolantTemp != null && coolantTemp > 110.0 -> AreaHealth("Engine", "Overheating", StatusCritical)
+        dtcCount > 0 -> AreaHealth(
+            "Engine",
+            "Check — $dtcCount fault${if (dtcCount != 1) "s" else ""}",
+            StatusWarning
+        )
+        coolantTemp != null && coolantTemp < 80.0 -> AreaHealth("Engine", "Warming up", TextSecondary)
+        else -> AreaHealth("Engine", "Normal", StatusGood)
+    }
+    val battery = when {
+        voltage == null -> AreaHealth("Battery", "No data", TextDim)
+        voltage >= 12.4 -> AreaHealth("Battery", "Good", StatusGood)
+        voltage >= 11.8 -> AreaHealth("Battery", "Monitor", StatusWarning)
+        else -> AreaHealth("Battery", "Low", StatusCritical)
+    }
+    val fuel = when {
+        fuelLevel == null -> AreaHealth("Fuel", "No data", TextDim)
+        fuelLevel < 15.0 -> AreaHealth("Fuel", "Low", StatusWarning)
+        else -> AreaHealth("Fuel", "OK", StatusGood)
+    }
+    // Standard OBD-II does not report tire pressure — always "Not reported".
+    val tires = AreaHealth("Tires", "Not reported", TextDim)
+    return listOf(engine, battery, fuel, tires)
 }
 
 // ── Health cards ──────────────────────────────────────────────────────────────
@@ -300,21 +348,64 @@ private fun HealthCard(
     value: String,
     status: String,
     statusColor: Color,
+    context: String,
+    progress: Float? = null,
     modifier: Modifier = Modifier
 ) {
+    // Bento health card: small uppercase muted label, one big number,
+    // status as a word + dot (never colour alone), one short context line,
+    // thin progress bar under Battery/Fuel only. Muted monochrome icon.
     AISCard(modifier = modifier) {
-        Icon(icon, null, tint = AISBlue, modifier = Modifier.size(22.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = TextDim, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                label.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = TextDim,
+                letterSpacing = 1.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
         Spacer(Modifier.height(10.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-        Spacer(Modifier.height(2.dp))
         Text(
             value,
-            style = MaterialTheme.typography.headlineSmall,
+            fontSize = 30.sp,
             color = TextPrimary,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            lineHeight = 34.sp
         )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(status, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
         Spacer(Modifier.height(4.dp))
-        Text(status, style = MaterialTheme.typography.bodySmall, color = statusColor)
+        Text(context, style = MaterialTheme.typography.bodySmall, color = TextDim)
+        if (progress != null) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(DividerColor)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(statusColor)
+                )
+            }
+        }
     }
 }
 
@@ -327,7 +418,12 @@ private fun BatteryCard(value: LiveDataParameter?, modifier: Modifier = Modifier
         volts >= 11.8 -> Triple("%.1f V".format(volts), "Monitor", StatusWarning)
         else -> Triple("%.1f V".format(volts), "Low — check battery", StatusCritical)
     }
-    HealthCard(Icons.Default.BatteryChargingFull, "Battery", display, status, color, modifier)
+    // Progress across a 11–13 V window; hidden until a reading exists.
+    val progress = volts?.let { ((it - 11f) / 2f).toFloat().coerceIn(0f, 1f) }
+    HealthCard(
+        Icons.Default.BatteryChargingFull, "Battery", display, status, color,
+        context = "Normal is 12.4–12.7 V", progress = progress, modifier = modifier
+    )
 }
 
 @Composable
@@ -338,7 +434,11 @@ private fun FuelCard(value: LiveDataParameter?, modifier: Modifier = Modifier) {
         level < 15.0 -> Triple("%.0f%%".format(level), "Low fuel", StatusWarning)
         else -> Triple("%.0f%%".format(level), "OK", StatusGood)
     }
-    HealthCard(Icons.Default.LocalGasStation, "Fuel", display, status, color, modifier)
+    val progress = level?.let { (it / 100f).toFloat().coerceIn(0f, 1f) }
+    HealthCard(
+        Icons.Default.LocalGasStation, "Fuel", display, status, color,
+        context = "Refuel below 15%", progress = progress, modifier = modifier
+    )
 }
 
 @Composable
@@ -356,7 +456,10 @@ private fun EngineCard(
         temp < 80.0 -> Triple("%.0f°C".format(temp), "Warming up$loadSuffix", TextSecondary)
         else -> Triple("%.0f°C".format(temp), "Overheating — check now$loadSuffix", StatusCritical)
     }
-    HealthCard(Icons.Default.Thermostat, "Engine", display, status, color, modifier)
+    HealthCard(
+        Icons.Default.Thermostat, "Engine", display, status, color,
+        context = "Normal is 80–110 °C", modifier = modifier
+    )
 }
 
 @Composable
@@ -368,8 +471,9 @@ private fun TireCard(modifier: Modifier = Modifier) {
         Icons.Default.Circle,
         "Tires",
         "—",
-        "Not readable via standard OBD-II",
+        "Not reported by OBD-II",
         TextDim,
-        modifier
+        context = "Needs manufacturer TPMS access",
+        modifier = modifier
     )
 }
