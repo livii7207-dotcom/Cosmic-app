@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -11,7 +12,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
+import com.ais.vehiclediagnostics.domain.model.HealthScore
 import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
@@ -39,6 +45,7 @@ import com.ais.vehiclediagnostics.presentation.theme.*
 // one clear primary action, plenty of spacing. Chat and detail screens live
 // behind the bottom tabs and the quiet links below — not on this screen.
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     navController: NavController,
@@ -46,6 +53,9 @@ fun DashboardScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dtcCount = uiState.scanResult?.totalDTCs ?: 0
+
+    // Re-read the active car when coming back from My cars.
+    LaunchedEffect(Unit) { viewModel.refreshActiveProfile() }
 
     val (statusText, statusColor) = when {
         !uiState.isConnected -> "Not connected" to TextDim
@@ -77,6 +87,8 @@ fun DashboardScreen(
                 statusText = statusText,
                 statusColor = statusColor,
                 isLoading = uiState.isLoading,
+                profileNickname = uiState.activeProfile?.nickname,
+                onSwitchCar = { navController.navigate("vehicles") },
                 onRefresh = viewModel::refreshScan
             )
 
@@ -84,6 +96,10 @@ fun DashboardScreen(
             uiState.error?.let { error ->
                 ErrorBanner(message = error, onRetry = viewModel::refreshScan)
             }
+
+            // ── Health score — one number, one plain verdict, details
+            // behind a single "See why" tap. ────────────────────────────
+            HealthScoreCard(healthScore = uiState.healthScore)
 
             // ── Vehicle health map — silhouette coloured by real statuses ───
             VehicleHealthMap(
@@ -164,22 +180,20 @@ fun DashboardScreen(
             }
 
             // ── Quiet links to detail screens ───────────────────────────────
-            Row(
+            // Two short rows, wrapping if needed — nothing here is a big
+            // button, so the home screen stays calm.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.Center
             ) {
-                TextButton(onClick = { navController.navigate("security") }) {
-                    Text("Security", color = TextSecondary)
-                }
-                Text("·", color = TextDim)
-                TextButton(onClick = { navController.navigate("emissions") }) {
-                    Text("Emissions", color = TextSecondary)
-                }
-                Text("·", color = TextDim)
-                TextButton(onClick = { navController.navigate("settings") }) {
-                    Text("Settings", color = TextSecondary)
-                }
+                QuietLink("Buying a car?", onClick = { navController.navigate("prepurchase") })
+                QuietLink("Trips", onClick = { navController.navigate("trips") })
+                QuietLink("My cars", onClick = { navController.navigate("vehicles") })
+                QuietLink("My keys", onClick = { navController.navigate("keyvault") })
+                QuietLink("Security", onClick = { navController.navigate("security") })
+                QuietLink("Emissions", onClick = { navController.navigate("emissions") })
+                QuietLink("Settings", onClick = { navController.navigate("settings") })
             }
 
             Spacer(Modifier.height(80.dp))
@@ -197,6 +211,8 @@ private fun VehicleHeroCard(
     statusText: String,
     statusColor: Color,
     isLoading: Boolean,
+    profileNickname: String?,
+    onSwitchCar: () -> Unit,
     onRefresh: () -> Unit
 ) {
     AISCard(modifier = Modifier.fillMaxWidth()) {
@@ -230,6 +246,23 @@ private fun VehicleHeroCard(
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold
                 )
+
+                if (profileNickname != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = profileNickname,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        TextButton(
+                            onClick = onSwitchCar,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("Switch car", color = AISBlue, fontSize = 12.sp)
+                        }
+                    }
+                }
 
                 if (vehicleInfo.hasVin) {
                     Spacer(Modifier.height(2.dp))
@@ -337,6 +370,118 @@ private fun areaStatuses(
     // Standard OBD-II does not report tire pressure — always "Not reported".
     val tires = AreaHealth("Tires", "Not reported", TextDim)
     return listOf(engine, battery, fuel, tires)
+}
+
+@Composable
+private fun QuietLink(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(label, color = TextSecondary)
+    }
+}
+
+// ── Health score — one number, one verdict, details behind one tap ────────
+
+@Composable
+private fun HealthScoreCard(healthScore: HealthScore) {
+    var showWhy by remember { mutableStateOf(false) }
+    val score = healthScore.score
+    val scoreColor = when {
+        score == null -> TextDim
+        score >= 90 -> StatusGood
+        score >= 75 -> StatusGood
+        score >= 50 -> StatusWarning
+        else -> StatusCritical
+    }
+
+    AISCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "CAR HEALTH",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextDim,
+                    letterSpacing = 1.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (score == null) "—" else "$score / 100",
+                    fontSize = 30.sp,
+                    color = if (score == null) TextDim else TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 34.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(scoreColor)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        healthScore.verdict,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+            if (score != null && healthScore.deductions.isNotEmpty()) {
+                TextButton(onClick = { showWhy = !showWhy }) {
+                    Text(
+                        if (showWhy) "Hide why" else "See why",
+                        color = AISBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        if (showWhy) {
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = DividerColor)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "What cost points (from the last scan):",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(6.dp))
+            healthScore.deductions.forEach { deduction ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        deduction.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "−${deduction.pointsLost}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            if (healthScore.deductions.isEmpty()) {
+                Text(
+                    "Nothing cost points — everything the car reported looked good.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
+    }
 }
 
 // ── Health cards ──────────────────────────────────────────────────────────────

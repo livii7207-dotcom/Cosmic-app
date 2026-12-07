@@ -1,0 +1,247 @@
+package com.ais.vehiclediagnostics.presentation.screen.prepurchase
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.report.ShareHelper
+import com.ais.vehiclediagnostics.domain.model.DtcGuide
+import com.ais.vehiclediagnostics.presentation.components.AISCard
+import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
+import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
+import com.ais.vehiclediagnostics.presentation.theme.*
+
+/**
+ * Pre-purchase check — one clear action per step, plain English.
+ * 1. VIN (type it or scan it with the camera).
+ * 2. One big button: "Check this car" (plug the adapter into the car
+ *    you're buying first).
+ * 3. A short report with red flags up front, and one "Share report"
+ *    button. Text only.
+ */
+@Composable
+fun PrePurchaseScreen(
+    navController: NavController,
+    viewModel: PrePurchaseViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    state.reportToShare?.let { report ->
+        LaunchedEffect(report) {
+            ShareHelper.shareText(context, "Share report", report)
+            viewModel.reportShared()
+        }
+    }
+
+    val scan = state.scanResult
+    val flags = mutableListOf<String>()
+    if (scan != null) {
+        if (scan.milOn) flags.add("Check-engine light is on")
+        if (scan.hasCritical) flags.add("Serious fault code present")
+        if (scan.totalDTCs > 0) flags.add("${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""} stored")
+        val volts = state.batteryVolts
+        if (volts != null && volts < 11.8) flags.add("Battery low (${"%.1f".format(volts)} V)")
+        val temp = state.coolantTempC
+        if (temp != null && temp > 110.0) flags.add("Engine overheating (${"%.0f".format(temp)}°C)")
+        val incomplete = state.emissions?.incompleteMonitors?.size ?: 0
+        if (incomplete > 0) flags.add("$incomplete emissions check${if (incomplete != 1) "s" else ""} not finished")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundDark)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        AISTopBar(
+            title = "Buying a car?",
+            subtitle = "Check it before you pay",
+            onBackClick = { navController.popBackStack() }
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Which car?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Type the VIN, or scan it with the camera.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = state.vin,
+                    onValueChange = { viewModel.updateVin(it) },
+                    label = { Text("VIN (17 characters)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedLabelColor = TextSecondary,
+                        unfocusedLabelColor = TextDim
+                    )
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { navController.navigate("vinscan") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = ButtonDefaults.outlinedButtonBorder.copy(
+                        brush = androidx.compose.ui.graphics.SolidColor(AISBlue.copy(alpha = 0.5f))
+                    )
+                ) {
+                    Icon(Icons.Default.CameraAlt, null, tint = AISBlue, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Scan VIN with camera", color = AISBlue, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            state.error?.let { error ->
+                ErrorBanner(message = error, onRetry = { viewModel.runCheck() })
+            }
+
+            Button(
+                onClick = { viewModel.runCheck() },
+                enabled = !state.isChecking,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AISBlue,
+                    contentColor = Color(0xFF0B0E14)
+                )
+            ) {
+                if (state.isChecking) {
+                    LoadingSpinner(size = 18.dp, color = Color(0xFF0B0E14))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Checking…", fontWeight = FontWeight.Bold)
+                } else {
+                    Text("Check this car", fontWeight = FontWeight.Bold)
+                }
+            }
+            Text(
+                "Plug the adapter into the car you're buying first.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextDim,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+
+            if (scan != null) {
+                AISCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "What we found",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (flags.isEmpty()) {
+                        Text(
+                            "No red flags on this scan.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StatusGood, fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        flags.forEach { flag ->
+                            Row(modifier = Modifier.padding(vertical = 2.dp)) {
+                                Text("•  ", color = StatusWarning, style = MaterialTheme.typography.bodyMedium)
+                                Text(flag, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Fault codes: " + if (scan.totalDTCs == 0) "none found" else "${scan.totalDTCs} found",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    scan.allDTCs.take(5).forEach { dtc ->
+                        val guide = DtcGuide.explain(dtc)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "${dtc.code} — ${guide.plainEnglish}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                    }
+                    if (scan.totalDTCs > 5) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "…and ${scan.totalDTCs - 5} more — see the full report.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextDim
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Battery: " + (state.batteryVolts?.let { "${"%.1f".format(it)} V" } ?: "not read"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Text(
+                        "Emissions checks: " + (state.emissions?.let {
+                            "${it.completedMonitors} of ${it.totalMonitors} finished"
+                        } ?: "not read"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "This only shows what the car's computer reported. It is not a full inspection — have a mechanic look at the car before you buy it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextDim
+                    )
+                }
+
+                Button(
+                    onClick = { viewModel.shareReport() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AISBlue,
+                        contentColor = Color(0xFF0B0E14)
+                    )
+                ) {
+                    Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share report", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(Modifier.height(80.dp))
+        }
+    }
+}

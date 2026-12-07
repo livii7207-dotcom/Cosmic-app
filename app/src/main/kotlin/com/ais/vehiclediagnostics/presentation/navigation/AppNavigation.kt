@@ -28,10 +28,14 @@ import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScree
 import com.ais.vehiclediagnostics.presentation.screen.dashboard.DashboardScreen
 import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScreen
 import com.ais.vehiclediagnostics.presentation.screen.emissions.EmissionsScreen
+import com.ais.vehiclediagnostics.presentation.screen.keyvault.KeyVaultScreen
 import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
 import com.ais.vehiclediagnostics.presentation.screen.payperkey.PayPerKeyScreen
+import com.ais.vehiclediagnostics.presentation.screen.prepurchase.PrePurchaseScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
+import com.ais.vehiclediagnostics.presentation.screen.trips.TripsScreen
+import com.ais.vehiclediagnostics.presentation.screen.vehicles.VehiclesScreen
 import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
 
 object Routes {
@@ -45,6 +49,10 @@ object Routes {
     const val VIN_SCAN   = "vinscan"
     const val PAY_PER_KEY = "payperkey"
     const val SETTINGS   = "settings"
+    const val PRE_PURCHASE = "prepurchase"
+    const val TRIPS = "trips"
+    const val KEY_VAULT = "keyvault"
+    const val VEHICLES = "vehicles"
 }
 
 private val navEnter = fadeIn(tween(300)) + slideInHorizontally(tween(300)) { it / 6 }
@@ -120,6 +128,26 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 enterTransition = { navEnter }, exitTransition = { navExit },
                 popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
             ) { SettingsScreen(navController) }
+
+            composable(Routes.PRE_PURCHASE,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { PrePurchaseScreen(navController) }
+
+            composable(Routes.TRIPS,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { TripsScreen(navController) }
+
+            composable(Routes.KEY_VAULT,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { KeyVaultScreen(navController) }
+
+            composable(Routes.VEHICLES,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { VehiclesScreen(navController) }
         }
 
         // Floating bottom nav — visible on all sub-screens (not on home or connection)

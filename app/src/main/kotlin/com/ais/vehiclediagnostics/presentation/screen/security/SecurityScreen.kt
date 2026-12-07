@@ -135,6 +135,18 @@ fun SecurityScreen(
                     }
                 }
 
+                // Key vault: photos and notes for your keys, on this phone only.
+                OutlinedButton(
+                    onClick = { navController.navigate("keyvault") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
+                ) {
+                    Icon(Icons.Default.VpnKey, null, tint = AISBlue, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("My saved keys", color = AISBlue, fontWeight = FontWeight.SemiBold)
+                }
+
                 state.error?.let { error ->
                     ErrorBanner(message = error, onRetry = { viewModel.loadSecurityStatus() })
                 }

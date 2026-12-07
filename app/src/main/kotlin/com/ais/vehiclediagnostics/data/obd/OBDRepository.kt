@@ -372,6 +372,7 @@ class OBDRepository @Inject constructor(
             PID.CONTROL_MODULE_VOLTAGE -> OBDResponseParser.parseControlModuleVoltage(response)
             PID.OIL_TEMP -> OBDResponseParser.parseOilTemp(response)
             PID.MAF_RATE -> OBDResponseParser.parseMAFRate(response)
+            PID.FUEL_RATE -> OBDResponseParser.parseFuelRate(response)
             PID.TIMING_ADVANCE -> OBDResponseParser.parseTimingAdvance(response)
             PID.BAROMETRIC_PRESSURE -> OBDResponseParser.parseBarometricPressure(response)
             PID.SHORT_FUEL_TRIM_1 -> OBDResponseParser.parseFuelTrim(response, "06")

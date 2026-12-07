@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.presentation.screen.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.diagnostics.AutoSanitizeEngine
+import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.BluetoothOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
@@ -19,7 +20,9 @@ import javax.inject.Inject
 data class SettingsUiState(
     val autoSanitizeEnabled: Boolean = false,
     val isConnected: Boolean = false,
-    val adapterName: String = ""
+    val adapterName: String = "",
+    /** Blank = not set. Trip costs stay hidden until the user enters one. */
+    val gasPriceText: String = ""
 )
 
 /**
@@ -34,11 +37,15 @@ class SettingsViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
     private val activeOBDManager: ActiveOBDManager,
     private val bluetoothOBDManager: BluetoothOBDManager,
-    private val usbOBDManager: UsbOBDManager
+    private val usbOBDManager: UsbOBDManager,
+    private val localStore: LocalStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        SettingsUiState(autoSanitizeEnabled = autoSanitizeEngine.isAutoSanitizeEnabled())
+        SettingsUiState(
+            autoSanitizeEnabled = autoSanitizeEngine.isAutoSanitizeEnabled(),
+            gasPriceText = localStore.getGasPriceText()
+        )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
@@ -65,6 +72,13 @@ class SettingsViewModel @Inject constructor(
             autoSanitizeEngine.stopMonitoring()
         }
         _uiState.update { it.copy(autoSanitizeEnabled = enabled) }
+    }
+
+    fun setGasPrice(text: String) {
+        // Only digits and one decimal point — a price, not a guess.
+        val cleaned = text.filter { it.isDigit() || it == '.' }
+        localStore.setGasPrice(cleaned)
+        _uiState.update { it.copy(gasPriceText = cleaned) }
     }
 
     fun disconnect() {

@@ -13,16 +13,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.report.ShareHelper
 import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
@@ -44,6 +47,16 @@ fun AssistantScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
     val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
+    val context = LocalContext.current
+
+    // A mechanic summary, once built, goes straight to the share sheet.
+    // Nothing is sent by the app — the user picks who gets it.
+    state.mechanicSummary?.let { summary ->
+        LaunchedEffect(summary) {
+            ShareHelper.shareText(context, "Share with a mechanic", summary)
+            viewModel.mechanicSummaryShared()
+        }
+    }
 
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
@@ -101,6 +114,37 @@ fun AssistantScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Talk to a mechanic / find shops — one quiet row above the
+            // input. Sharing opens the share sheet; shops open Maps.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.buildMechanicSummary() },
+                    enabled = !state.isBuildingSummary,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(vertical = 6.dp)
+                ) {
+                    Text(
+                        if (state.isBuildingSummary) "Building summary…" else "Talk to a mechanic",
+                        color = AISBlue,
+                        fontSize = 12.sp
+                    )
+                }
+                OutlinedButton(
+                    onClick = { ShareHelper.openAutoRepairMaps(context) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(vertical = 6.dp)
+                ) {
+                    Text("Repair shops near me", color = AISBlue, fontSize = 12.sp)
                 }
             }
 

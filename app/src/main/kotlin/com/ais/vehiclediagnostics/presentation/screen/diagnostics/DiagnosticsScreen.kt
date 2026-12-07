@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.ai.AIInsight
 import com.ais.vehiclediagnostics.data.ai.InsightType
+import com.ais.vehiclediagnostics.data.report.ShareHelper
 import com.ais.vehiclediagnostics.domain.model.*
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
@@ -35,6 +37,7 @@ fun DiagnosticsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val orbState by viewModel.orbState.collectAsStateWithLifecycle()
     var showClearDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     Box(
         modifier = Modifier
@@ -208,6 +211,53 @@ fun DiagnosticsScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text("Clear Stored & Pending DTCs", fontWeight = FontWeight.SemiBold)
                             }
+                        }
+                    }
+
+                    // Talk to a mechanic: shares a plain summary of this
+                    // scan + a quote request. Nothing is sent by the app —
+                    // the user picks who gets it in the share sheet.
+                    // "Find repair shops" opens Maps; the app has no live
+                    // shop data, so it never fakes a shop listing.
+                    item {
+                        Spacer(Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                val summary = ShareHelper.mechanicSummary(
+                                    vehicle = state.vehicleInfo,
+                                    scan = result,
+                                    batteryVolts = null,
+                                    coolantTempC = null,
+                                    incompleteReadiness = null
+                                )
+                                ShareHelper.shareText(context, "Share with a mechanic", summary)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AISBlue,
+                                contentColor = Color(0xFF0B0E14)
+                            )
+                        ) {
+                            Icon(Icons.Default.Chat, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Talk to a mechanic", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    item {
+                        OutlinedButton(
+                            onClick = { ShareHelper.openAutoRepairMaps(context) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
+                        ) {
+                            Icon(Icons.Default.Place, null, tint = AISBlue, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Find repair shops near me", color = AISBlue, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -575,15 +625,42 @@ private fun DTCCard(dtc: DTC) {
             AnimatedVisibility(visible = expanded) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
                     HorizontalDivider(color = DividerColor, modifier = Modifier.padding(bottom = 12.dp))
+                    // Plain-English help: what it means, how urgent it is,
+                    // and a rough cost range — from the code's own system
+                    // only, never a made-up repair for a specific code.
+                    val guide = DtcGuide.explain(dtc)
+                    Text(
+                        guide.plainEnglish,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        guide.urgency,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when (guide.urgencyLevel) {
+                            Urgency.HIGH -> StatusCritical
+                            Urgency.MEDIUM -> StatusWarning
+                            Urgency.LOW -> StatusGood
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        guide.costEstimate,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                     if (dtc.description.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             dtc.description,
                             style = MaterialTheme.typography.bodySmall,
                             color = TextPrimary
                         )
-                        Spacer(Modifier.height(8.dp))
                     }
                     if (dtc.aiExplanation.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
                         AIInsightCard(text = dtc.aiExplanation)
                     }
                     if (dtc.possibleCauses.isNotEmpty()) {

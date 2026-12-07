@@ -5,8 +5,11 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.ai.GeminiApiService
+import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.OBDConnection
+import com.ais.vehiclediagnostics.data.trips.TripTracker
 import com.ais.vehiclediagnostics.data.voice.VoiceManager
 import dagger.Binds
 import dagger.Module
@@ -76,6 +79,24 @@ abstract class AppModule {
     @Singleton
     fun provideVoiceManager(@ApplicationContext context: Context): VoiceManager {
         return VoiceManager(context)
+    }
+
+    /** Local-only storage for profiles, trips, saved keys and gas price. */
+    @Provides
+    @Singleton
+    fun provideLocalStore(@ApplicationContext context: Context): LocalStore {
+        return LocalStore(context)
+    }
+
+    /** Automatic trip recorder — started once from the Application. */
+    @Provides
+    @Singleton
+    fun provideTripTracker(
+        obdRepository: OBDRepository,
+        activeOBDManager: ActiveOBDManager,
+        localStore: LocalStore
+    ): TripTracker {
+        return TripTracker(obdRepository, activeOBDManager, localStore)
     }
     }
 }

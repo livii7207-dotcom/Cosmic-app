@@ -2,10 +2,15 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.data.local.VehicleProfile
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.EmissionsStatus
+import com.ais.vehiclediagnostics.domain.model.HealthScore
+import com.ais.vehiclediagnostics.domain.model.HealthScoreCalculator
 import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.ScanResult
@@ -22,17 +27,29 @@ import javax.inject.Inject
 data class DashboardUiState(
     val vehicleInfo: VehicleInfo = VehicleInfo(),
     val scanResult: ScanResult? = null,
+    val emissionsStatus: EmissionsStatus? = null,
     val adapterCapability: AdapterCapability = AdapterCapability(),
     val isConnected: Boolean = false,
     val liveValues: Map<PID, LiveDataParameter> = emptyMap(),
     val isLoading: Boolean = false,
-    val error: String? = null
-)
+    val error: String? = null,
+    val activeProfile: VehicleProfile? = null
+) {
+    /** Health score from the real scan + readings; null until a scan runs. */
+    val healthScore: HealthScore
+        get() = HealthScoreCalculator.compute(
+            scanResult = scanResult,
+            emissions = emissionsStatus,
+            batteryVolts = liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
+            coolantTempC = liveValues[PID.COOLANT_TEMP]?.value
+        )
+}
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
-    private val activeOBDManager: ActiveOBDManager
+    private val activeOBDManager: ActiveOBDManager,
+    private val localStore: LocalStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -49,6 +66,7 @@ class DashboardViewModel @Inject constructor(
     }
 
     init {
+        _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
         // Real connection state — the old dashboard showed "Connected" and a
         // tier badge from default values even with no adapter at all.
         viewModelScope.launch {
@@ -82,7 +100,9 @@ class DashboardViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val scanResult = obdRepository.performFullScan()
-                _uiState.update { it.copy(scanResult = scanResult, isLoading = false) }
+                val emissions = runCatching { obdRepository.getEmissionsStatus() }.getOrNull()
+                _uiState.update { it.copy(scanResult = scanResult, emissionsStatus = emissions, isLoading = false) }
+                rememberHealth(scanResult, emissions)
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -92,6 +112,24 @@ class DashboardViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** Remember this car's health on its profile, so My cars can warn later. */
+    private fun rememberHealth(scanResult: ScanResult, emissions: EmissionsStatus?) {
+        val vin = _uiState.value.vehicleInfo.vin
+        if (vin.isBlank()) return
+        localStore.updateProfileHealth(
+            vin = vin,
+            dtcCount = scanResult.totalDTCs,
+            batteryVolts = _uiState.value.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
+            incompleteReadiness = emissions?.incompleteMonitors?.size ?: -1
+        )
+        _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
+    }
+
+    /** Re-read the active car when coming back from My cars. */
+    fun refreshActiveProfile() {
+        _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
     }
 
     private fun readLiveValues() {
@@ -113,19 +151,25 @@ class DashboardViewModel @Inject constructor(
                 val vehicleInfoDeferred = async { obdRepository.fetchVehicleInfo() }
                 val scanResultDeferred = async { obdRepository.performFullScan() }
                 val liveValuesDeferred = async { obdRepository.readLiveValues(HEALTH_PIDS) }
+                val emissionsDeferred = async {
+                    runCatching { obdRepository.getEmissionsStatus() }.getOrNull()
+                }
 
                 val vehicleInfo = vehicleInfoDeferred.await()
                 val scanResult = scanResultDeferred.await()
                 val liveValues = liveValuesDeferred.await()
+                val emissions = emissionsDeferred.await()
 
                 _uiState.update {
                     it.copy(
                         vehicleInfo = vehicleInfo,
                         scanResult = scanResult,
+                        emissionsStatus = emissions,
                         liveValues = liveValues,
                         isLoading = false
                     )
                 }
+                rememberHealth(scanResult, emissions)
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(

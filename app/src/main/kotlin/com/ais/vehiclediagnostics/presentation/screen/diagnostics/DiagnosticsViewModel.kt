@@ -66,7 +66,16 @@ class DiagnosticsViewModel @Inject constructor(
             _uiState.update { it.copy(isScanning = true, error = null, clearSuccess = null) }
             try {
                 val result = obdRepository.performFullScan()
-                _uiState.update { it.copy(scanResult = result, isScanning = false) }
+                // VIN for the mechanic summary / share text; a failure here
+                // must not fail the scan itself.
+                val vehicle = runCatching { obdRepository.fetchVehicleInfo() }.getOrNull()
+                _uiState.update {
+                    it.copy(
+                        scanResult = result,
+                        vehicleInfo = vehicle ?: it.vehicleInfo,
+                        isScanning = false
+                    )
+                }
                 autonomousEngine.analyzeScanResult(viewModelScope, result)
             } catch (e: Exception) {
                 _uiState.update {

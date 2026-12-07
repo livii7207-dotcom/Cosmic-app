@@ -3,9 +3,12 @@ package com.ais.vehiclediagnostics.presentation.screen.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,6 +83,38 @@ fun SettingsScreen(
                         "and only works while an adapter is connected.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
+                )
+            }
+
+            // Gas price — one field, blank by default. Trip costs only
+            // show when the user enters a price; the app never invents one.
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Gas price",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "What you pay per gallon. Used only to show what each trip cost.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = state.gasPriceText,
+                    onValueChange = { viewModel.setGasPrice(it) },
+                    label = { Text("Price per gallon ($)") },
+                    placeholder = { Text("e.g. 3.49") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedLabelColor = TextSecondary,
+                        unfocusedLabelColor = TextDim
+                    )
                 )
             }
 

@@ -184,6 +184,15 @@ object OBDResponseParser {
         return ((a * 256) + b) / 100.0
     }
 
+    /** PID 5E: engine fuel rate, 2 bytes × 0.05 L/h. Null when the car doesn't report it. */
+    fun parseFuelRate(response: OBDResponse): Double? {
+        val bytes = extractDataBytes(response, "415E") ?: return null
+        if (bytes.size < 2) return null
+        val a = bytes[0].toIntOrNull(16) ?: return null
+        val b = bytes[1].toIntOrNull(16) ?: return null
+        return ((a * 256) + b) * 0.05
+    }
+
     fun parseTimingAdvance(response: OBDResponse): Double? {
         val bytes = extractDataBytes(response, "410E") ?: return null
         if (bytes.isEmpty()) return null

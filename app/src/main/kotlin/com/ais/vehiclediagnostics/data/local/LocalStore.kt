@@ -1,0 +1,186 @@
+package com.ais.vehiclediagnostics.data.local
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Local-only storage for the simple features: vehicle profiles,
+ * trip history, saved keys and the gas price. Everything lives in
+ * SharedPreferences on this phone — no server, no account, nothing
+ * leaves the device. Gson (already a dependency) handles the lists.
+ */
+data class VehicleProfile(
+    val id: String,
+    val nickname: String,
+    val vin: String,
+    val year: String = "",
+    val carDescription: String = "",
+    /** -1 = never scanned. Updated after each health scan of this car. */
+    val lastDtcCount: Int = -1,
+    val lastBatteryVolts: Double? = null,
+    /** -1 = unknown. */
+    val lastIncompleteReadiness: Int = -1,
+    val lastCheckedAt: Long = 0L
+) {
+    /** One plain line for the list: what needs attention, if anything. */
+    val alertText: String
+        get() = when {
+            lastDtcCount < 0 -> "Not checked yet"
+            lastDtcCount > 0 -> "Needs attention — $lastDtcCount fault code${if (lastDtcCount != 1) "s" else ""}"
+            lastBatteryVolts != null && lastBatteryVolts < 11.8 -> "Battery low"
+            lastIncompleteReadiness > 0 -> "$lastIncompleteReadiness emissions check${if (lastIncompleteReadiness != 1) "s" else ""} not finished"
+            else -> "All clear"
+        }
+    val hasAlert: Boolean
+        get() = lastDtcCount > 0 ||
+            (lastBatteryVolts != null && lastBatteryVolts < 11.8) ||
+            lastIncompleteReadiness > 0
+}
+
+data class TripRecord(
+    val id: String,
+    val startTime: Long,
+    val endTime: Long,
+    val distanceMiles: Double,
+    /** Null when the car doesn't report fuel use — MPG is then unknown, not guessed. */
+    val fuelGallons: Double?,
+    val vin: String = ""
+) {
+    val mpg: Double? get() = if (fuelGallons != null && fuelGallons > 0) distanceMiles / fuelGallons else null
+    val durationMinutes: Long get() = ((endTime - startTime) / 60_000L).coerceAtLeast(0L)
+}
+
+data class SavedKey(
+    val id: String,
+    val nickname: String,
+    val carDescription: String,
+    val vin: String,
+    val keyType: String,
+    /** Only ever what the user typed — never filled in by the app. */
+    val cutCode: String = "",
+    /** File name (in the app-private keyvault folder) of the key photo, if any. */
+    val photoFileName: String? = null
+)
+
+@Singleton
+class LocalStore @Inject constructor(
+    @ApplicationContext context: Context
+) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val gson = Gson()
+
+    companion object {
+        private const val PREFS_NAME = "cosmic_local"
+        private const val KEY_PROFILES = "vehicle_profiles"
+        private const val KEY_ACTIVE_PROFILE = "active_profile_id"
+        private const val KEY_TRIPS = "trips"
+        private const val KEY_KEYS = "saved_keys"
+        private const val KEY_GAS_PRICE = "gas_price_per_gallon"
+        const val MAX_TRIPS = 100
+    }
+
+    // ── Vehicle profiles (family / fleet) ──
+
+    fun getProfiles(): List<VehicleProfile> =
+        readList(KEY_PROFILES, object : TypeToken<List<VehicleProfile>>() {}.type)
+
+    fun saveProfile(profile: VehicleProfile) {
+        val updated = getProfiles().filter { it.id != profile.id } + profile
+        writeList(KEY_PROFILES, updated)
+    }
+
+    fun deleteProfile(id: String) {
+        writeList(KEY_PROFILES, getProfiles().filter { it.id != id })
+        if (getActiveProfileId() == id) setActiveProfileId(null)
+    }
+
+    fun getActiveProfileId(): String? = prefs.getString(KEY_ACTIVE_PROFILE, null)
+
+    fun setActiveProfileId(id: String?) {
+        prefs.edit().putString(KEY_ACTIVE_PROFILE, id).apply()
+    }
+
+    fun getActiveProfile(): VehicleProfile? =
+        getProfiles().firstOrNull { it.id == getActiveProfileId() }
+
+    /** After a scan, remember this car's health so its profile can warn later. */
+    fun updateProfileHealth(
+        vin: String,
+        dtcCount: Int,
+        batteryVolts: Double?,
+        incompleteReadiness: Int
+    ) {
+        val now = System.currentTimeMillis()
+        val updated = getProfiles().map { profile ->
+            if (profile.vin.equals(vin, ignoreCase = true) && vin.isNotBlank()) {
+                profile.copy(
+                    lastDtcCount = dtcCount,
+                    lastBatteryVolts = batteryVolts,
+                    lastIncompleteReadiness = incompleteReadiness,
+                    lastCheckedAt = now
+                )
+            } else profile
+        }
+        writeList(KEY_PROFILES, updated)
+    }
+
+    // ── Trips ──
+
+    fun getTrips(): List<TripRecord> =
+        readList(KEY_TRIPS, object : TypeToken<List<TripRecord>>() {}.type)
+
+    fun addTrip(trip: TripRecord) {
+        val updated = (listOf(trip) + getTrips()).take(MAX_TRIPS)
+        writeList(KEY_TRIPS, updated)
+    }
+
+    // ── Saved keys (key vault) ──
+
+    fun getSavedKeys(): List<SavedKey> =
+        readList(KEY_KEYS, object : TypeToken<List<SavedKey>>() {}.type)
+
+    fun saveKey(key: SavedKey) {
+        val updated = getSavedKeys().filter { it.id != key.id } + key
+        writeList(KEY_KEYS, updated)
+    }
+
+    fun deleteKey(id: String) {
+        writeList(KEY_KEYS, getSavedKeys().filter { it.id != id })
+    }
+
+    // ── Gas price (blank = not set; never invented) ──
+
+    /** Dollars per gallon, or null when the user hasn't entered one. */
+    fun getGasPrice(): Double? {
+        val raw = prefs.getString(KEY_GAS_PRICE, null)?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        return raw.toDoubleOrNull()
+    }
+
+    fun getGasPriceText(): String = prefs.getString(KEY_GAS_PRICE, null) ?: ""
+
+    fun setGasPrice(text: String) {
+        prefs.edit().putString(KEY_GAS_PRICE, text.trim()).apply()
+    }
+
+    // ── Helpers ──
+
+    private fun <T> readList(key: String, type: java.lang.reflect.Type): List<T> {
+        val json = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            gson.fromJson<List<T>>(json, type) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun <T> writeList(key: String, list: List<T>) {
+        prefs.edit().putString(key, gson.toJson(list)).apply()
+    }
+}

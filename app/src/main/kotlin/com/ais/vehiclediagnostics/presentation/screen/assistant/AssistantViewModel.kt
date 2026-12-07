@@ -29,7 +29,10 @@ data class AssistantUiState(
     val isMuted: Boolean = false,
     val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "BYPASS"),
     val liveMetrics: Map<String, String> = emptyMap(),
-    val voiceState: VoiceState = VoiceState()
+    val voiceState: VoiceState = VoiceState(),
+    /** A mechanic summary built from the latest scan; the screen shares it once. */
+    val mechanicSummary: String? = null,
+    val isBuildingSummary: Boolean = false
 )
 
 @HiltViewModel
@@ -256,6 +259,50 @@ class AssistantViewModel @Inject constructor(
             }
             _orbState.value = OrbState.ALERT
         }
+    }
+
+    /**
+     * "Talk to a mechanic": runs a scan and packages it into a short
+     * summary + quote request. The app sends nothing — the screen hands
+     * the text to the Android share sheet and the user picks who gets it.
+     */
+    fun buildMechanicSummary() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBuildingSummary = true) }
+            try {
+                val scan = obdRepository.performFullScan()
+                val vehicle = runCatching { obdRepository.fetchVehicleInfo() }.getOrNull()
+                val live = runCatching {
+                    obdRepository.readLiveValues(
+                        listOf(PID.CONTROL_MODULE_VOLTAGE, PID.COOLANT_TEMP)
+                    )
+                }.getOrNull().orEmpty()
+                val emissions = runCatching { obdRepository.getEmissionsStatus() }.getOrNull()
+                val summary = com.ais.vehiclediagnostics.data.report.ShareHelper.mechanicSummary(
+                    vehicle = vehicle ?: com.ais.vehiclediagnostics.domain.model.VehicleInfo(),
+                    scan = scan,
+                    batteryVolts = live[PID.CONTROL_MODULE_VOLTAGE]?.value,
+                    coolantTempC = live[PID.COOLANT_TEMP]?.value,
+                    incompleteReadiness = emissions?.incompleteMonitors?.size
+                )
+                _uiState.update { it.copy(mechanicSummary = summary, isBuildingSummary = false) }
+            } catch (e: Exception) {
+                _uiState.update { state ->
+                    state.copy(
+                        isBuildingSummary = false,
+                        messages = state.messages + ChatMessage(
+                            MessageRole.ASSISTANT,
+                            "I couldn't run a scan for the mechanic summary: ${e.message} " +
+                                "Connect your adapter and try again."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun mechanicSummaryShared() {
+        _uiState.update { it.copy(mechanicSummary = null) }
     }
 
     fun toggleListening() {
