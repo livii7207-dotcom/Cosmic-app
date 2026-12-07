@@ -27,7 +27,7 @@ data class AssistantUiState(
     val inputText: String = "",
     val isTyping: Boolean = false,
     val isMuted: Boolean = false,
-    val floatingSuggestions: List<String> = listOf("BYPASS", "DASH CLEAR", "PROGRAM KEY", "HEALTH SCAN"),
+    val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "BYPASS"),
     val liveMetrics: Map<String, String> = emptyMap(),
     val voiceState: VoiceState = VoiceState()
 )
