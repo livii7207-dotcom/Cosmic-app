@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.*
 
 /**
@@ -141,6 +142,28 @@ fun SettingsScreen(
                             Text("Disconnect", color = TextSecondary)
                         }
                     }
+                }
+            }
+
+            // Legal — Terms of Use, Privacy Policy summary and Liability
+            // Disclaimer, all in plain English. Same text as the
+            // first-run screen.
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Legal",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Terms of Use, Privacy Policy and Liability Disclaimer — " +
+                        "in plain English.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { navController.navigate(Routes.LEGAL) }) {
+                    Text("Read legal info", color = AISBlue)
                 }
             }
 

@@ -35,6 +35,7 @@ import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.components.KeyCoverageCard
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
+import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.*
 
 /**
@@ -108,6 +109,19 @@ fun PayPerKeyScreen(
 
             // Honest coverage: who can actually get a key programmed.
             KeyCoverageCard()
+
+            // Legal, before any programming: terms, privacy and the
+            // key-programming risks, in plain English.
+            OutlinedButton(
+                onClick = { navController.navigate(Routes.LEGAL) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    "Legal: terms, privacy and key-programming risks",
+                    color = AISBlue
+                )
+            }
 
             // Key type — transponder key or push-to-start smart fob.
             // The programming sequence is the same skeleton, but the

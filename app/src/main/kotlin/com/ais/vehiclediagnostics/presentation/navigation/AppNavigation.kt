@@ -14,15 +14,20 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.presentation.components.BottomNavBar
+import com.ais.vehiclediagnostics.presentation.screen.legal.LegalFirstRunScreen
+import com.ais.vehiclediagnostics.presentation.screen.legal.LegalScreen
 import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
 import com.ais.vehiclediagnostics.presentation.screen.dashboard.DashboardScreen
@@ -53,6 +58,8 @@ object Routes {
     const val TRIPS = "trips"
     const val KEY_VAULT = "keyvault"
     const val VEHICLES = "vehicles"
+    const val LEGAL = "legal"
+    const val LEGAL_FIRST_RUN = "legal_first_run"
 }
 
 private val navEnter = fadeIn(tween(300)) + slideInHorizontally(tween(300)) { it / 6 }
@@ -71,14 +78,44 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
         && currentRoute != Routes.VIN_SCAN
         && currentRoute != Routes.PAY_PER_KEY
         && currentRoute != Routes.SETTINGS
+        && currentRoute != Routes.LEGAL
+        && currentRoute != Routes.LEGAL_FIRST_RUN
+
+    // First run shows the legal screen once, before anything else.
+    // Returning users who already accepted go straight to connection.
+    // Acceptance lives in SharedPreferences (LocalStore), so it
+    // survives app restarts.
+    val context = LocalContext.current
+    val legalStore = remember { LocalStore(context.applicationContext) }
+    val startDestination = remember {
+        if (legalStore.hasAcceptedLegal()) Routes.CONNECTION else Routes.LEGAL_FIRST_RUN
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
-            // First run starts on the connection guide: connect the adapter
-            // first, then the dashboard. The chat stays one tab away.
-            startDestination = Routes.CONNECTION
+            // First run starts on the legal screen; after that, on the
+            // connection guide: connect the adapter first, then the
+            // dashboard. The chat stays one tab away.
+            startDestination = startDestination
         ) {
+            composable(Routes.LEGAL_FIRST_RUN,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) {
+                LegalFirstRunScreen(onAgreed = {
+                    legalStore.acceptLegal()
+                    navController.navigate(Routes.CONNECTION) {
+                        popUpTo(Routes.LEGAL_FIRST_RUN) { inclusive = true }
+                    }
+                })
+            }
+
+            composable(Routes.LEGAL,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { LegalScreen(navController) }
+
             composable(Routes.CONNECTION,
                 enterTransition = { navEnter }, exitTransition = { navExit },
                 popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }

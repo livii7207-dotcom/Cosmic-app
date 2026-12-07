@@ -82,7 +82,21 @@ class LocalStore @Inject constructor(
         private const val KEY_TRIPS = "trips"
         private const val KEY_KEYS = "saved_keys"
         private const val KEY_GAS_PRICE = "gas_price_per_gallon"
+        private const val KEY_LEGAL_VERSION = "legal_accepted_version"
         const val MAX_TRIPS = 100
+        /** Bump when the legal text changes — users must accept again. */
+        const val CURRENT_LEGAL_VERSION = 1
+    }
+
+    // ── Legal acceptance (first-run screen, stored on this phone) ──
+
+    /** True once the user has agreed to the current legal text. */
+    fun hasAcceptedLegal(): Boolean =
+        prefs.getInt(KEY_LEGAL_VERSION, 0) >= CURRENT_LEGAL_VERSION
+
+    /** Records that the user agreed to the current legal text. */
+    fun acceptLegal() {
+        prefs.edit().putInt(KEY_LEGAL_VERSION, CURRENT_LEGAL_VERSION).apply()
     }
 
     // ── Vehicle profiles (family / fleet) ──
