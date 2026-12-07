@@ -6,15 +6,24 @@ import java.io.IOException
 /**
  * Orion_2.pdf — the adapter layer.
  *
- * The app talks to classic Bluetooth SPP (UUID
- * 00001101-0000-1000-8000-00805F9B34FB). Every piece of hardware
- * communication goes through this one interface, so the rest of the
- * app never touches a BluetoothSocket directly. That is what makes
- * the app adapter-agnostic: OBDLink LX / MX+, Vgate iCar Pro,
- * UniCarScan UCSI-2000 all speak through the same four functions.
+ * The app talks to an ELM327-compatible adapter over one of three
+ * transports: classic Bluetooth SPP (UUID
+ * 00001101-0000-1000-8000-00805F9B34FB), Bluetooth LE GATT
+ * ([BleObdAdapter]) or WiFi TCP ([WifiObdAdapter]). Every piece of
+ * hardware communication goes through this one interface, so the
+ * rest of the app never touches a BluetoothSocket, a BluetoothGatt
+ * or a TCP socket directly. That is what makes the app
+ * adapter-agnostic: OBDLink LX / MX+, Vgate iCar Pro, UniCarScan
+ * UCSI-2000 and WiFi ELM327 adapters all speak through the same
+ * four functions, and the same AT init / ISO-TP stack ([Elm327Session],
+ * [IsoTpChannel], [ElmCanAdapter]) runs on top of each.
  *
- * BLE-only adapters cannot implement this interface — they have no
- * SPP socket — which is exactly why they are not compatible.
+ * A BLE adapter implements this interface through GATT
+ * notifications and characteristic writes, not an SPP socket —
+ * the old claim that BLE-only adapters cannot implement it is
+ * gone, along with the code that said so. What has NOT changed:
+ * a cheap BLE-only clone still gets the BASIC tier from the
+ * compatibility catalog, because it cannot do stable ISO-TP.
  */
 interface ObdAdapter {
     /** Write bytes to the adapter (the caller appends "\r" for AT commands). */

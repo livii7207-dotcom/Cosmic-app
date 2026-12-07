@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Bluetooth permissions for Android 12+ -->
+    <!-- BLUETOOTH_SCAN is declared neverForLocation and minSdk is 33,
+         so BLE scanning needs no location permission: ACCESS_FINE_LOCATION
+         is intentionally NOT declared (Android 12+ only requires it when
+         scan results are used to derive physical location, which this app
+         never does). INTERNET below covers WiFi OBD adapters (plain TCP). -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />

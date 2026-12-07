@@ -5,9 +5,11 @@ import android.hardware.usb.UsbDevice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.BleOBDManager
 import com.ais.vehiclediagnostics.data.obd.BluetoothOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.UsbOBDManager
+import com.ais.vehiclediagnostics.data.obd.WifiOBDManager
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import com.ais.vehiclediagnostics.domain.model.OBDProtocol
@@ -28,9 +30,19 @@ sealed class ConnectionUiState {
     data class Error(val message: String) : ConnectionUiState()
 }
 
+/** Which transport the user picked on the Connection screen. */
+enum class ConnectionTransport {
+    CLASSIC, BLE, WIFI, USB
+}
+
 data class ConnectionScreenState(
     val pairedDevices: List<BluetoothDevice> = emptyList(),
+    val bleDevices: List<BluetoothDevice> = emptyList(),
+    val bleScanning: Boolean = false,
     val usbDevices: List<UsbDevice> = emptyList(),
+    val selectedTransport: ConnectionTransport = ConnectionTransport.CLASSIC,
+    val wifiHost: String = WifiOBDManager.DEFAULT_HOST,
+    val wifiPort: String = WifiOBDManager.DEFAULT_PORT.toString(),
     val connectionState: ConnectionState = ConnectionState.Disconnected,
     val adapterCapability: AdapterCapability? = null,
     val uiState: ConnectionUiState = ConnectionUiState.Idle
@@ -39,11 +51,18 @@ data class ConnectionScreenState(
 @HiltViewModel
 class ConnectionViewModel @Inject constructor(
     private val bluetoothOBDManager: BluetoothOBDManager,
+    private val bleOBDManager: BleOBDManager,
+    private val wifiOBDManager: WifiOBDManager,
     private val usbOBDManager: UsbOBDManager,
     private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
 
-    private val _screenState = MutableStateFlow(ConnectionScreenState())
+    private val _screenState = MutableStateFlow(
+        ConnectionScreenState(
+            wifiHost = wifiOBDManager.savedHost,
+            wifiPort = wifiOBDManager.savedPort.toString()
+        )
+    )
     val screenState: StateFlow<ConnectionScreenState> = _screenState.asStateFlow()
 
     // Tracks which physical connection the user is currently attempting
@@ -51,6 +70,8 @@ class ConnectionViewModel @Inject constructor(
 
     init {
         observeBluetoothState()
+        observeBleState()
+        observeWifiState()
         observeUsbState()
         refreshUsbDevices()
     }
@@ -66,8 +87,47 @@ class ConnectionViewModel @Inject constructor(
                 bluetoothOBDManager.adapterCapability
             ) { state, cap -> state to cap }
                 .collect { (state, cap) ->
-                    if (currentSource != ActiveOBDManager.ConnectionType.USB) {
+                    if (currentSource == ActiveOBDManager.ConnectionType.BLUETOOTH) {
                         handleConnectionUpdate(state, cap, ActiveOBDManager.ConnectionType.BLUETOOTH)
+                    }
+                }
+        }
+    }
+
+    private fun observeBleState() {
+        viewModelScope.launch {
+            combine(
+                bleOBDManager.connectionState,
+                bleOBDManager.adapterCapability
+            ) { state, cap -> state to cap }
+                .collect { (state, cap) ->
+                    if (currentSource == ActiveOBDManager.ConnectionType.BLE) {
+                        handleConnectionUpdate(state, cap, ActiveOBDManager.ConnectionType.BLE)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            combine(
+                bleOBDManager.discoveredDevices,
+                bleOBDManager.isScanning
+            ) { devices, scanning -> devices to scanning }
+                .collect { (devices, scanning) ->
+                    _screenState.update {
+                        it.copy(bleDevices = devices, bleScanning = scanning)
+                    }
+                }
+        }
+    }
+
+    private fun observeWifiState() {
+        viewModelScope.launch {
+            combine(
+                wifiOBDManager.connectionState,
+                wifiOBDManager.adapterCapability
+            ) { state, cap -> state to cap }
+                .collect { (state, cap) ->
+                    if (currentSource == ActiveOBDManager.ConnectionType.WIFI) {
+                        handleConnectionUpdate(state, cap, ActiveOBDManager.ConnectionType.WIFI)
                     }
                 }
         }
@@ -127,7 +187,15 @@ class ConnectionViewModel @Inject constructor(
     }
 
     // -------------------------------------------------------------------------
-    // Bluetooth
+    // Transport picker
+    // -------------------------------------------------------------------------
+
+    fun selectTransport(transport: ConnectionTransport) {
+        _screenState.update { it.copy(selectedTransport = transport) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Classic Bluetooth
     // -------------------------------------------------------------------------
 
     fun getPairedDevices() {
@@ -163,6 +231,77 @@ class ConnectionViewModel @Inject constructor(
         currentSource = ActiveOBDManager.ConnectionType.BLUETOOTH
         viewModelScope.launch {
             bluetoothOBDManager.connect(device)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Bluetooth LE
+    // -------------------------------------------------------------------------
+
+    /**
+     * Scans for BLE OBD adapters (10s, like iOS). BLE adapters are
+     * not paired — they advertise — so this lists what is actually
+     * in range instead of the bonded-device list.
+     */
+    fun startBleScan() {
+        if (!bleOBDManager.isBluetoothEnabled()) {
+            _screenState.update { current ->
+                current.copy(
+                    uiState = ConnectionUiState.Error(
+                        "Bluetooth is off. Turn on Bluetooth in your phone settings, " +
+                            "then tap Scan again."
+                    )
+                )
+            }
+            return
+        }
+        _screenState.update { it.copy(uiState = ConnectionUiState.Scanning) }
+        viewModelScope.launch {
+            val devices = bleOBDManager.startScan()
+            _screenState.update { current ->
+                current.copy(
+                    bleDevices = devices,
+                    uiState = if (devices.isEmpty()) {
+                        ConnectionUiState.Error(
+                            "No BLE OBD adapters found. Make sure the adapter is " +
+                                "plugged in and powered, then tap Scan again. " +
+                                "Only adapters advertising an ELM327 BLE service " +
+                                "(OBDLink MX+, Viecar, …) appear here."
+                        )
+                    } else {
+                        ConnectionUiState.Idle
+                    }
+                )
+            }
+        }
+    }
+
+    fun connectToBleDevice(device: BluetoothDevice) {
+        currentSource = ActiveOBDManager.ConnectionType.BLE
+        viewModelScope.launch {
+            bleOBDManager.connect(device)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // WiFi
+    // -------------------------------------------------------------------------
+
+    fun updateWifiHost(host: String) {
+        _screenState.update { it.copy(wifiHost = host) }
+    }
+
+    fun updateWifiPort(port: String) {
+        _screenState.update { it.copy(wifiPort = port.filter { it.isDigit() }.take(5)) }
+    }
+
+    fun connectToWifi() {
+        val host = _screenState.value.wifiHost.trim()
+        val port = _screenState.value.wifiPort.toIntOrNull()
+            ?: WifiOBDManager.DEFAULT_PORT
+        currentSource = ActiveOBDManager.ConnectionType.WIFI
+        viewModelScope.launch {
+            wifiOBDManager.connect(host, port)
         }
     }
 
@@ -204,6 +343,8 @@ class ConnectionViewModel @Inject constructor(
 
     fun disconnect() {
         bluetoothOBDManager.disconnect()
+        bleOBDManager.disconnect()
+        wifiOBDManager.disconnect()
         usbOBDManager.disconnect()
         activeOBDManager.deactivate()
         currentSource = ActiveOBDManager.ConnectionType.NONE
@@ -219,6 +360,8 @@ class ConnectionViewModel @Inject constructor(
     fun clearError() {
         if (_screenState.value.connectionState is ConnectionState.Error) {
             bluetoothOBDManager.disconnect()
+            bleOBDManager.disconnect()
+            wifiOBDManager.disconnect()
             usbOBDManager.disconnect()
         }
         currentSource = ActiveOBDManager.ConnectionType.NONE

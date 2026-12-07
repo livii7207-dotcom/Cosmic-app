@@ -4,31 +4,40 @@ import com.ais.vehiclediagnostics.domain.model.AdapterCompatibility
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 
 /**
- * Orion_2.pdf — which Bluetooth adapters work with this app.
+ * Orion_2.pdf — which adapters work with this app, and on which
+ * transport.
  *
- * The app uses classic Bluetooth SPP. That single fact decides
- * compatibility: BLE-only adapters have no SPP socket, and cheap
- * ELM327 clones break ISO-TP multi-frame, VIN reads and UDS
- * session transitions. The names below are the PDF's exact names —
- * the Connection screen shows these lists verbatim.
+ * The app speaks ELM327 over classic Bluetooth SPP, Bluetooth LE
+ * GATT and WiFi TCP. Which transport an adapter uses never
+ * upgrades it: the tier comes from the adapter's own identity
+ * (its AT I string, see [classify]) — only the named Full
+ * adapters get Full, and a transport can only downgrade (see
+ * Elm327Session: an LX over BLE is untrusted, WiFi caps at MID).
+ * Cheap ELM327 clones break ISO-TP multi-frame, VIN reads and
+ * UDS session transitions on every transport, and cheap BLE-only
+ * clones still cannot do key programming.
+ *
+ * The names below are the PDF's exact names — the Connection
+ * screen shows these lists verbatim.
  */
 object AdapterCompatibilityCatalog {
 
     /** Fully compatible (best choice) — everything the app needs. */
     val fullAdapters: List<String> = listOf(
-        "OBDLink LX (Bluetooth)",
-        "OBDLink MX+ (Bluetooth + BLE)"
+        "OBDLink MX+ (Bluetooth + BLE)",
+        "OBDLink LX (Bluetooth classic only)"
     )
 
     /** Compatible for diagnostics only — not stable enough for programming. */
     val diagnosticsOnlyAdapters: List<String> = listOf(
         "Vgate iCar Pro Bluetooth 4.0",
-        "UniCarScan UCSI-2000"
+        "UniCarScan UCSI-2000",
+        "WiFi ELM327 (WiFi — diagnostics only)"
     )
 
     /** Not compatible — the app will fail with these. */
     val notCompatibleAdapters: List<String> = listOf(
-        "BLE-only adapters",
+        "Cheap BLE-only clones",
         "Cheap ELM327 clones",
         "\"v2.1\" / \"v1.5\" firmware",
         "Generic blue plastic dongles"
