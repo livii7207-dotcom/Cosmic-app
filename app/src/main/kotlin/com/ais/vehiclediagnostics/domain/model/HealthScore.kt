@@ -148,7 +148,7 @@ object HealthScoreCalculator {
  * a made-up repair for a specific code. The cost is a broad range,
  * always labelled as a rough estimate.
  */
-data class DtcGuide(
+data class DtcGuideResult(
     val plainEnglish: String,
     val urgency: String,
     val urgencyLevel: Urgency,
@@ -159,7 +159,7 @@ enum class Urgency { LOW, MEDIUM, HIGH }
 
 object DtcGuide {
 
-    fun explain(dtc: DTC): DtcGuide {
+    fun explain(dtc: DTC): DtcGuideResult {
         val systemText = when (dtc.system) {
             DTCSystem.POWERTRAIN -> "something in the engine or transmission area"
             DTCSystem.CHASSIS -> "something in the steering, suspension or brakes area"
@@ -197,7 +197,7 @@ object DtcGuide {
             DTCSeverity.LOW -> "$0–$150"
             DTCSeverity.UNKNOWN -> "$150–$800"
         }
-        return DtcGuide(
+        return DtcGuideResult(
             plainEnglish = plain,
             urgency = urgency,
             urgencyLevel = level,

@@ -311,7 +311,7 @@ fun VinScanScreen(
                                                     point,
                                                     FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
                                                 ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-                                                boundCamera.cameraControl.setFocusMeteringAction(action)
+                                                boundCamera.cameraControl.startFocusAndMeter(action)
                                                 focusPoint = Offset(e.x, e.y)
                                                 return true
                                             }

@@ -42,6 +42,7 @@ class SecurityProtocol @Inject constructor(
             // OBD-II Mode 04 command. Its positive response is 0x44 —
             // an empty reply, "NO DATA" or an ELM "OK" is not proof the
             // codes were cleared.
+            val command = "04"
             val response = obdConnection.sendCommand(command)
 
             if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x44)) {

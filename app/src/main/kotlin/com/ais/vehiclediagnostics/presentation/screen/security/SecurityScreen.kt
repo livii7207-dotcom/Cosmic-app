@@ -93,9 +93,10 @@ fun SecurityScreen(
                 // brands (Honda, Nissan, Hyundai/Kia, Mercedes, Tesla…)
                 // are "check by VIN — may need a locksmith/dealer",
                 // never a promise the app can program the key.
+                val modelYear = state.modelYear
                 val keyCoverageText = when {
-                    state.modelYear != null && state.modelYear >= 2020 ->
-                        "Key programming: check by VIN — this is a ${state.modelYear} " +
+                    modelYear != null && modelYear >= 2020 ->
+                        "Key programming: check by VIN — this is a $modelYear " +
                             "and may need a locksmith/dealer"
                     state.seedKeySupport == OemSeedKeyCalculator.SeedKeySupport.SUPPORTED ->
                         "Key programming: supported for this brand (pre-2018 Level-1)"
@@ -106,7 +107,7 @@ fun SecurityScreen(
                     text = keyCoverageText,
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
-                        state.modelYear != null && state.modelYear >= 2020 -> StatusWarning
+                        modelYear != null && modelYear >= 2020 -> StatusWarning
                         state.seedKeySupport == OemSeedKeyCalculator.SeedKeySupport.SUPPORTED -> StatusGood
                         else -> StatusWarning
                     }
