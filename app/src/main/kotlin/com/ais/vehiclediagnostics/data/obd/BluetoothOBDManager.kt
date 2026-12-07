@@ -95,9 +95,13 @@ class BluetoothOBDManager @Inject constructor(
     }
 
     private fun detectCapability(deviceInfo: String, protocolResponse: String): AdapterCapability {
+        // Only an adapter that actually reports "MX+" is an MX+.
+        // The old code named ANY OBDLink device "OBDLink MX+", which
+        // wrongly gave non-MX+ OBDLink adapters the Full tier (and
+        // with it, UDS security access they may not support).
         val adapterName = when {
-            deviceInfo.contains("OBDLink", ignoreCase = true) -> "OBDLink MX+"
-            deviceInfo.contains("OBDLINK", ignoreCase = true) -> "OBDLink"
+            deviceInfo.contains("MX+", ignoreCase = true) -> "OBDLink MX+"
+            deviceInfo.contains("OBDLink", ignoreCase = true) -> "OBDLink"
             deviceInfo.contains("vLinker", ignoreCase = true) -> "vLinker"
             deviceInfo.contains("v2.2", ignoreCase = true) -> "ELM327 v2.2"
             deviceInfo.contains("v1.5", ignoreCase = true) -> "ELM327 v1.5"

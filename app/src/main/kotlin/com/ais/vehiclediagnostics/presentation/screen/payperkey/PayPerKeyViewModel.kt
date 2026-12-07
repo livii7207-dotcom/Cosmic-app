@@ -5,7 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
 import com.ais.vehiclediagnostics.data.billing.PaymentStatus
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.SecurityProtocol
+import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +20,7 @@ import javax.inject.Inject
 data class PayPerKeyUiState(
     val paymentStatus: PaymentStatus = PaymentStatus.NOT_CONFIGURED,
     val keyCredits: Int = 0,
+    val selectedKeyType: KeyType = KeyType.TRANSPONDER,
     val isWorking: Boolean = false,
     val resultMessage: String? = null,
     val errorMessage: String? = null
@@ -34,7 +38,8 @@ data class PayPerKeyUiState(
 class PayPerKeyViewModel @Inject constructor(
     private val payPerKeyManager: PayPerKeyManager,
     private val securityProtocol: SecurityProtocol,
-    private val voltageWatchdog: VoltageWatchdog
+    private val voltageWatchdog: VoltageWatchdog,
+    private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PayPerKeyUiState())
@@ -51,6 +56,10 @@ class PayPerKeyViewModel @Inject constructor(
                 _uiState.update { it.copy(keyCredits = credits) }
             }
         }
+    }
+
+    fun selectKeyType(keyType: KeyType) {
+        _uiState.update { it.copy(selectedKeyType = keyType, resultMessage = null, errorMessage = null) }
     }
 
     fun grantTestCredit() {
@@ -70,6 +79,30 @@ class PayPerKeyViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isWorking = true, resultMessage = null, errorMessage = null) }
             try {
+                // Key programming needs UDS security access, which only a
+                // Full-tier adapter supports. The Security screen already
+                // gates on this — the pay-per-key flow used to skip the
+                // check and attempt programming on any adapter, then fail
+                // with a confusing error. Fail clearly up front instead.
+                if (activeOBDManager.activeType == ActiveOBDManager.ConnectionType.NONE) {
+                    _uiState.update {
+                        it.copy(
+                            isWorking = false,
+                            errorMessage = "No adapter connected. Connect your OBD-II adapter first."
+                        )
+                    }
+                    return@launch
+                }
+                if (activeOBDManager.adapterCapability.value.tier != AdapterTier.FULL) {
+                    _uiState.update {
+                        it.copy(
+                            isWorking = false,
+                            errorMessage = "Key programming needs a Full-tier adapter (e.g. OBDLink MX+). " +
+                                "Your adapter is ${activeOBDManager.adapterCapability.value.tier}."
+                        )
+                    }
+                    return@launch
+                }
                 if (!voltageWatchdog.isOperationSafe()) {
                     _uiState.update {
                         it.copy(
@@ -82,7 +115,10 @@ class PayPerKeyViewModel @Inject constructor(
                 }
                 securityProtocol.extractSecurityPIN()
                     .onSuccess { pin ->
-                        securityProtocol.addNewTransponder(pin)
+                        // Transponder or push-to-start smart fob, as picked
+                        // on the screen — same security-access skeleton,
+                        // different car-side steps (see SecurityProtocol).
+                        securityProtocol.programKey(pin, _uiState.value.selectedKeyType)
                             .onSuccess {
                                 payPerKeyManager.consumeCredit()
                                 _uiState.update {

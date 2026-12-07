@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.VehicleOem
+import com.ais.vehiclediagnostics.data.security.detectKeyType
 import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,6 +24,9 @@ data class SecurityUiState(
     val vehicleInfo: VehicleInfo = VehicleInfo(),
     val adapterCapability: AdapterCapability = AdapterCapability(),
     val detectedOem: VehicleOem = VehicleOem.GENERIC,
+    val seedKeySupport: OemSeedKeyCalculator.SeedKeySupport =
+        OemSeedKeyCalculator.SeedKeySupport.UNVALIDATED,
+    val keyType: KeyType = KeyType.UNKNOWN,
     val scannedVin: String = "",
     val isLoading: Boolean = false,
     val aiExplanation: String = "",
@@ -79,6 +84,14 @@ class SecurityViewModel @Inject constructor(
                         securityStatus = status,
                         vehicleInfo = vehicleInfo,
                         detectedOem = oem,
+                        // Honest key-programming support for this brand:
+                        // Honda and several others have no OEM algorithm
+                        // in the app and fall back to a generic key.
+                        seedKeySupport = OemSeedKeyCalculator.seedKeySupport(oem),
+                        // Best-effort key-type hint from the BCM readings
+                        // (key pin present = transponder; ignition on with
+                        // no key in the cylinder = push-to-start).
+                        keyType = detectKeyType(status.ignitionState, status.keyPinState),
                         scannedVin = scannedVin,
                         isLoading = false
                     )

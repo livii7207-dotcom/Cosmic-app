@@ -14,6 +14,11 @@ enum class VehicleOem(val displayName: String) {
     VOLVO("Volvo"),
     MAZDA("Mazda"),
     SUBARU("Subaru"),
+    // Detected from the VIN, but with no OEM seed-key algorithm in the
+    // app — these fall back to the generic key (see seedKeySupport).
+    MERCEDES("Mercedes-Benz"),
+    FERRARI("Ferrari"),
+    MASERATI("Maserati"),
     GENERIC("Unknown / Generic");
 }
 
@@ -31,7 +36,9 @@ object OemSeedKeyCalculator {
         put("1F", VehicleOem.FORD)
 
         // Stellantis (Chrysler / Dodge / Ram / Jeep / Fiat)
-        for (wmi in listOf("1C3","1C4","1C6","1C8","2C3","2C4","3C4","4C1","ZAM","ZFF","ZAR")) put(wmi, VehicleOem.STELLANTIS)
+        // ZAR is Alfa Romeo, which is Stellantis. ZAM (Maserati) and
+        // ZFF (Ferrari) are NOT Stellantis — they have their own entries below.
+        for (wmi in listOf("1C3","1C4","1C6","1C8","1J4","1J8","2C3","2C4","3C4","4C1","ZAR")) put(wmi, VehicleOem.STELLANTIS)
         put("1C", VehicleOem.STELLANTIS); put("2C", VehicleOem.STELLANTIS)
 
         // Toyota
@@ -49,8 +56,8 @@ object OemSeedKeyCalculator {
         // Audi
         for (wmi in listOf("WAU","WA1","AAU","TRU")) put(wmi, VehicleOem.AUDI)
 
-        // BMW
-        for (wmi in listOf("WBA","WBX","WBS","WBY","WBN","WDD","WMW")) put(wmi, VehicleOem.BMW)
+        // BMW — WDD is Mercedes-Benz, not BMW; it has its own entry below.
+        for (wmi in listOf("WBA","WBX","WBS","WBY","WBN","WMW")) put(wmi, VehicleOem.BMW)
 
         // Hyundai / Kia
         for (wmi in listOf("KM8","KMH","KNA","KND","KNE","5NP","5NPE","5XY")) put(wmi, VehicleOem.HYUNDAI_KIA)
@@ -63,6 +70,13 @@ object OemSeedKeyCalculator {
 
         // Subaru
         for (wmi in listOf("JF1","JF2","4S3","4S4")) put(wmi, VehicleOem.SUBARU)
+
+        // Mercedes-Benz (WDD/WDB/WDC — previously misfiled under BMW)
+        for (wmi in listOf("WDD","WDB","WDC")) put(wmi, VehicleOem.MERCEDES)
+
+        // Ferrari (ZFF) and Maserati (ZAM) — previously misfiled under Stellantis
+        put("ZFF", VehicleOem.FERRARI)
+        put("ZAM", VehicleOem.MASERATI)
     }
 
     fun detectFromVin(vin: String): VehicleOem {
@@ -75,12 +89,41 @@ object OemSeedKeyCalculator {
     }
 
     /**
+     * Honest support level for key programming, per OEM. Used by the UI
+     * so a brand is never presented as supported when it is not.
+     * - SUPPORTED: a real OEM Level-1 algorithm exists in this file,
+     *   for pre-2018 vehicles (see calculateKey).
+     * - UNVALIDATED: detected from the VIN, but no OEM algorithm exists
+     *   — [calculateKey] falls back to the generic XOR mask, which a real
+     *   ECU will probably reject. Honda/Acura is in this group: there is
+     *   NO Honda seed-key algorithm in the app. Do not invent one; a
+     *   Honda algorithm may only be added from a documented public
+     *   source, verified on a real car.
+     */
+    enum class SeedKeySupport(val label: String) {
+        SUPPORTED("Key programming supported (pre-2018 Level-1)"),
+        UNVALIDATED("Key programming unvalidated for this brand — generic key only, may not work")
+    }
+
+    fun seedKeySupport(oem: VehicleOem): SeedKeySupport = when (oem) {
+        VehicleOem.GM, VehicleOem.FORD, VehicleOem.STELLANTIS,
+        VehicleOem.VW, VehicleOem.AUDI, VehicleOem.TOYOTA, VehicleOem.BMW ->
+            SeedKeySupport.SUPPORTED
+        else -> SeedKeySupport.UNVALIDATED
+    }
+
+    /**
      * Dispatches to OEM-specific seed-key algorithms.
      *
      * These are simplified/documented public variants. Real-world ECUs (especially
      * post-2018 vehicles with enhanced security) use OEM-proprietary algorithms that
      * may require licensed tool access or module-specific reverse engineering.
      * The algorithms below work on a large subset of pre-2018 vehicles.
+     *
+     * Honda/Acura, Nissan/Infiniti, Hyundai/Kia/Genesis, Volvo, Mazda,
+     * Subaru, Mercedes-Benz, Ferrari, Maserati and unknown OEMs have no
+     * algorithm here and fall through to [calculateGenericKey] — see
+     * [seedKeySupport]. No Honda algorithm was invented for this file.
      */
     fun calculateKey(seed: ByteArray, oem: VehicleOem): ByteArray = when (oem) {
         VehicleOem.GM          -> calculateGmKey(seed)

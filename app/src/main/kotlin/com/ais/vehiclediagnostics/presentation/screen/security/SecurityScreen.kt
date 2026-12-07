@@ -21,6 +21,7 @@ import androidx.compose.animation.core.*
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.domain.model.*
 import com.ais.vehiclediagnostics.presentation.components.*
@@ -84,6 +85,24 @@ fun SecurityScreen(
                     }
                     MiniOrb(state = if (state.isLoading) OrbState.THINKING else orbState, size = 36.dp)
                 }
+
+                // Honest key-programming support for the detected brand.
+                // Honda and several other brands have no OEM seed-key
+                // algorithm in the app — the generic key probably will
+                // not work, and the app says so instead of pretending.
+                Text(
+                    text = when (state.seedKeySupport) {
+                        OemSeedKeyCalculator.SeedKeySupport.SUPPORTED ->
+                            "Key programming: supported for this brand (pre-2018 Level-1)"
+                        OemSeedKeyCalculator.SeedKeySupport.UNVALIDATED ->
+                            "Key programming: unvalidated for this brand — generic key only, may not work"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (state.seedKeySupport) {
+                        OemSeedKeyCalculator.SeedKeySupport.SUPPORTED -> StatusGood
+                        OemSeedKeyCalculator.SeedKeySupport.UNVALIDATED -> StatusWarning
+                    }
+                )
 
                 // Scanned VIN + entry point to the camera scan
                 Row(
@@ -227,6 +246,22 @@ fun SecurityScreen(
                                     else -> StatusUnknown
                                 },
                                 description = "Physical key-in-ignition cylinder switch (BCM)"
+                            )
+                            SecurityStatusTile(
+                                icon = Icons.Default.Key,
+                                label = "Key Type",
+                                value = when (state.keyType) {
+                                    com.ais.vehiclediagnostics.data.security.KeyType.TRANSPONDER -> "Transponder key"
+                                    com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START -> "Push-to-start smart fob"
+                                    com.ais.vehiclediagnostics.data.security.KeyType.UNKNOWN -> "Unknown"
+                                },
+                                statusColor = when (state.keyType) {
+                                    com.ais.vehiclediagnostics.data.security.KeyType.UNKNOWN -> StatusUnknown
+                                    else -> StatusGood
+                                },
+                                description = "Detected from key pin + ignition: a push-start car has no key cylinder, " +
+                                    "so ignition can be on with no key in the switch. Pick the key type " +
+                                    "when programming — the picker wins over this guess."
                             )
                         }
 

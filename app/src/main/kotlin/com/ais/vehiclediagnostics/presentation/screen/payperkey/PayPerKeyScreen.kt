@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.presentation.screen.payperkey
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -90,11 +92,53 @@ fun PayPerKeyScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Programs one blank fob or transponder key for your vehicle " +
+                        "Programs one blank key for your vehicle " +
                             "using the OBD adapter. Needs a Full-tier adapter and a " +
                             "readable security PIN — most 2016+ cars need dealer tools instead.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary, textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Key type — transponder key or push-to-start smart fob.
+            // The programming sequence is the same skeleton, but the
+            // car-side steps differ (ignition cylinder vs. fob held
+            // against the start button), so the app has to know which.
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "What kind of key?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    KeyTypeChoice(
+                        label = "Transponder key",
+                        sublabel = "Turn in ignition",
+                        selected = state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.TRANSPONDER,
+                        onClick = { viewModel.selectKeyType(com.ais.vehiclediagnostics.data.security.KeyType.TRANSPONDER) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KeyTypeChoice(
+                        label = "Push-to-start fob",
+                        sublabel = "Smart key, no ignition",
+                        selected = state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START,
+                        onClick = { viewModel.selectKeyType(com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Push-start fobs are learned by holding the fob against the start " +
+                            "button. The small emergency blade hidden inside the fob still " +
+                            "needs to be cut separately — the app cannot cut metal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
                     )
                 }
             }
@@ -217,6 +261,46 @@ fun PayPerKeyScreen(
             )
 
             Spacer(Modifier.height(80.dp))
+        }
+    }
+}
+
+@Composable
+private fun KeyTypeChoice(
+    label: String,
+    sublabel: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) AISBlue.copy(alpha = 0.14f) else SurfaceVariant)
+            .border(
+                1.dp,
+                if (selected) AISBlue else BorderColor,
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) AISBlue else TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                sublabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

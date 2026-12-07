@@ -1,5 +1,7 @@
 package com.ais.vehiclediagnostics.data.security
 
+import com.ais.vehiclediagnostics.domain.model.IgnitionState
+import com.ais.vehiclediagnostics.domain.model.KeyPinState
 import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -7,6 +9,23 @@ import javax.inject.Singleton
 /**
  * SecurityProtocol: Handles OBD-II Mode 04 (Clear Codes), UDS 0x27 (Seed-Key Bypass),
  * and advanced immobilizer/anti-theft operations.
+ *
+ * UDS framing rule (ISO 14229): a request is sent with its own service ID
+ * (0x10, 0x14, 0x23, 0x27, 0x2F, 0x31, 0x3E). The positive response to a
+ * request is the service ID + 0x40 — so 0x62 is the *response* to a
+ * ReadDataByIdentifier (0x22) request, never a request itself. An earlier
+ * version of this file prefixed several requests with "62"; a real ECU
+ * rejects those. Every command below uses the correct request SID.
+ *
+ * Two honest limits, kept in the code on purpose:
+ * - Routine IDs and memory addresses used here (e.g. the key-learning
+ *   routine 0x0101, the PIN address 0xF190) are OEM-specific and
+ *   UNVALIDATED. They are the common documented values; a given ECU may
+ *   use a different routine or address, and only a real-car test proves it.
+ * - The seed-key algorithms behind [performSeedKeyBypass] are Level-1
+ *   public variants for pre-2018 vehicles (see OemSeedKeyCalculator).
+ *   Honda/Acura and several other brands have no OEM algorithm in the
+ *   app and fall back to a generic key — see [OemSeedKeyCalculator.seedKeySupport].
  */
 @Singleton
 class SecurityProtocol @Inject constructor(
@@ -22,7 +41,7 @@ class SecurityProtocol @Inject constructor(
             // OBD-II Mode 04 command
             val command = "04"
             val response = obdConnection.sendCommand(command)
-            
+
             if (response.contains("OK") || response.isEmpty()) {
                 Result.success("All diagnostic codes cleared successfully.")
             } else {
@@ -34,8 +53,18 @@ class SecurityProtocol @Inject constructor(
     }
 
     /**
-     * Global Module Clear: Sends Mode 04 to all vehicle modules (ECM, BCM, TCM, ABS, SRS)
-     * This is the "Total Dash Clear" / "Total Wipe" function.
+     * Global Module Clear: Sends UDS ClearDiagnosticInformation (0x14) to
+     * each vehicle module (ECM, BCM, TCM, ABS, SRS). This is the
+     * "Total Dash Clear" / "Total Wipe" function.
+     *
+     * Per-module addressing: the ELM327 is told which module to talk to
+     * with AT SH before each clear. The IDs below are the modules'
+     * *response* CAN IDs (0x18DA<ECU>F1, tester address F1); the request
+     * header is 0x18DAF1<ECU> — see [requestHeaderForResponseId]. The
+     * TCM entry is already in request form and is used as-is. After the
+     * loop the standard OBD-II functional header (0x18DB33F1) is restored
+     * so later commands go back to normal broadcast addressing.
+     * Positive response to 0x14 is 0x54.
      */
     suspend fun globalModuleClear(): Result<String> {
         return try {
@@ -50,19 +79,45 @@ class SecurityProtocol @Inject constructor(
             val results = mutableListOf<String>()
             for ((moduleName, moduleId) in modules) {
                 try {
-                    // Send UDS Clear DTC command (Service 0x14)
-                    val command = "62 14 FF 00"
-                    val response = obdConnection.sendCommand(command)
-                    results.add("$moduleName: Cleared")
+                    // Address this module, then send UDS Clear DTC (Service 0x14,
+                    // group FFFFFF = all DTC groups).
+                    val requestHeader = requestHeaderForResponseId(moduleId)
+                    obdConnection.sendCommand("AT SH $requestHeader")
+                    val response = obdConnection.sendCommand("14 FF FF FF")
+                    if (response.contains("54") || response.contains("OK")) {
+                        results.add("$moduleName: Cleared")
+                    } else {
+                        results.add("$moduleName: Not cleared ($response)")
+                    }
                 } catch (e: Exception) {
                     results.add("$moduleName: Failed - ${e.message}")
                 }
                 delay(100) // Brief delay between module clears
             }
 
+            // Restore the default OBD-II functional request header.
+            try { obdConnection.sendCommand("AT SH 18DB33F1") } catch (_: Exception) {}
+
             Result.success(results.joinToString("\n"))
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Turns a module's response CAN ID into the request header the ELM327
+     * needs. Response form is 0x18DA<ECU>F1 (tester = F1); request form is
+     * 0x18DAF1<ECU>. An ID already in request form (third byte F1) is
+     * returned unchanged.
+     */
+    fun requestHeaderForResponseId(responseId: String): String {
+        val hex = responseId.removePrefix("0x").uppercase()
+        if (hex.length != 8) return hex
+        val bytes = hex.chunked(2)
+        return if (bytes[2] == "F1") {
+            hex
+        } else {
+            listOf(bytes[0], bytes[1], "F1", bytes[2]).joinToString("")
         }
     }
 
@@ -122,21 +177,48 @@ class SecurityProtocol @Inject constructor(
     /**
      * Extract PIN from BCM Memory
      * Uses Service 0x23 (Read Memory by Address) to pull the security PIN.
+     *
+     * Correct UDS framing: 0x23, then one addressAndSizeFormat byte
+     * (high nibble = size-field length, low nibble = address-field length),
+     * then the address, then the size. Address 0xF190 is 2 bytes and the
+     * size (4 bytes) is 1 byte, so the format byte is 0x12 — the old
+     * "AA" value was not a valid format byte. Positive response is 0x63
+     * and the PIN bytes follow it; the old code read every hex byte in
+     * the reply (including the header) as the PIN, which was wrong.
+     *
+     * The address itself is a GM/Sierra example only — PIN storage
+     * addresses are OEM-specific and unvalidated for other brands.
      */
     suspend fun extractSecurityPIN(): Result<String> {
         return try {
-            // Common BCM PIN storage address (varies by OEM)
-            val pinAddress = "0xF190"  // Example: GM/Sierra typical address
-            val command = "62 23 AA 00 00 00 $pinAddress 00 04"  // Read 4 bytes
+            // Common BCM PIN storage address (varies by OEM — GM example only)
+            val command = "23 12 F1 90 04"  // ReadMemoryByAddress, addr 0xF190, 4 bytes
             val response = obdConnection.sendCommand(command)
 
-            val pinHex = extractHexFromResponse(response)
-            val pinDecimal = pinHex.toInt(16)
+            val pinDecimal = parsePinFromReadMemoryResponse(response)
+                ?: return Result.failure(Exception("No PIN in response: $response"))
 
             Result.success(String.format("%04d", pinDecimal))
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * Parses the PIN out of a ReadMemoryByAddress positive response
+     * ("63 <pin bytes...>"). Returns null when there is no 0x63 response.
+     * Visible for unit tests.
+     */
+    fun parsePinFromReadMemoryResponse(response: String): Int? {
+        val clean = response.replace(Regex("[^0-9A-Fa-f]"), "").uppercase()
+        val idx = clean.indexOf("63")
+        if (idx < 0) return null
+        val dataHex = clean.substring(idx + 2)
+        val bytes = dataHex.chunked(2).mapNotNull { it.toIntOrNull(16) }.take(4)
+        if (bytes.isEmpty()) return null
+        var value = 0
+        for (b in bytes) value = (value shl 8) or b
+        return value
     }
 
     /**
@@ -149,9 +231,10 @@ class SecurityProtocol @Inject constructor(
             val endTime = startTime + (durationSeconds * 1000)
 
             while (System.currentTimeMillis() < endTime) {
-                // Send periodic "Keep-Alive" security access packets
-                val keepAliveCommand = "62 3E 00"  // Tester Present (Service 0x3E)
-                obdConnection.sendCommand(keepAliveCommand)
+                // TesterPresent (Service 0x3E, sub-function 0x00). The
+                // old "62 3E 00" prefixed the request with the 0x22
+                // positive-response SID — a real ECU rejects that.
+                obdConnection.sendCommand("3E 00")
                 delay(500) // Send every 500ms to maintain the bypass
             }
 
@@ -164,14 +247,20 @@ class SecurityProtocol @Inject constructor(
     /**
      * All Keys Lost (AKL) Protocol: Wipes all registered transponder keys from memory
      * WARNING: This is a destructive operation. User must confirm.
+     *
+     * RoutineControl (0x31), start routine (0x01). The routine identifier
+     * is 2 bytes — the old single-byte "FF" was malformed. 0xFFFF here is
+     * an OEM-specific placeholder: the real "erase key memory" routine ID
+     * varies by OEM and is UNVALIDATED. Do not run this on a customer's
+     * car until the routine is verified for that OEM. Positive response
+     * to 0x31 is 0x71.
      */
     suspend fun allKeysLostReset(): Result<String> {
         return try {
-            // Service 0x31: Routine Control - Erase Key Memory
-            val command = "62 31 01 FF"  // Erase routine
+            val command = "31 01 FF FF"  // RoutineControl, start routine 0xFFFF (OEM-specific, unvalidated)
             val response = obdConnection.sendCommand(command)
 
-            if (response.contains("OK") || response.isEmpty()) {
+            if (response.contains("71") || response.contains("OK") || response.isEmpty()) {
                 Result.success("All registered keys have been erased. Vehicle is ready for new key programming.")
             } else {
                 Result.failure(Exception("AKL reset failed: $response"))
@@ -183,14 +272,17 @@ class SecurityProtocol @Inject constructor(
 
     /**
      * Alarm Silence & Disarm: Sends Device Control command to suppress sirens/horns
+     *
+     * InputOutputControlByIdentifier (0x2F). DID 0x0001 here is an
+     * OEM-specific placeholder — the alarm output DID varies by OEM and
+     * is unvalidated. Positive response to 0x2F is 0x6F.
      */
     suspend fun silenceAlarm(): Result<String> {
         return try {
-            // Service 0x2F: Input Output Control by Identifier
-            val command = "62 2F 00 01 00"  // Disable alarm output
+            val command = "2F 00 01 00"  // Disable alarm output (DID 0001, OEM-specific)
             val response = obdConnection.sendCommand(command)
 
-            if (response.contains("OK") || response.isEmpty()) {
+            if (response.contains("6F") || response.contains("OK") || response.isEmpty()) {
                 Result.success("Alarm silenced and disarmed.")
             } else {
                 Result.failure(Exception("Alarm silence failed: $response"))
@@ -201,30 +293,115 @@ class SecurityProtocol @Inject constructor(
     }
 
     /**
-     * Transponder Learning: Add a new key to the vehicle
-     * Requires the security PIN and opens a "Learning Window" for the new key.
+     * Program one key — routes to the transponder or push-start flow
+     * based on [keyType]. The security PIN is used as the learning
+     * routine's option record where the OEM expects one.
+     */
+    suspend fun programKey(pin: String, keyType: KeyType): Result<String> =
+        when (keyType) {
+            KeyType.PUSH_START -> addNewPushStartKey(pin)
+            KeyType.TRANSPONDER, KeyType.UNKNOWN -> addNewTransponder(pin)
+        }
+
+    /**
+     * Transponder Learning: Add a new physical key to the vehicle.
+     *
+     * Correct sequence (the old code sent the PIN as if it were the
+     * 0x27 seed-key — a PIN is not a seed-key):
+     * 1. Extended diagnostic session (0x10 0x03) — programming needs
+     *    the extended session, not the default session.
+     * 2. Real security access via [performSeedKeyBypass] (0x27 01 / 0x27 02).
+     * 3. RoutineControl (0x31 0x01) to open the learning window. The
+     *    routine ID 0x0101 and the PIN option record are OEM-specific
+     *    and unvalidated — see the class doc.
      */
     suspend fun addNewTransponder(pin: String): Result<String> {
         return try {
-            // Step 1: Enter Programming Session
-            val sessionCommand = "62 10 01"  // Service 0x10: Diagnostic Session Control
-            obdConnection.sendCommand(sessionCommand)
+            // Step 1: Extended diagnostic session
+            val sessionResponse = obdConnection.sendCommand("10 03")
+            if (sessionResponse.isNotEmpty() && !sessionResponse.contains("50") &&
+                !sessionResponse.contains("OK")
+            ) {
+                return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
+            }
             delay(100)
 
-            // Step 2: Send PIN for access
-            val pinBytes = pin.toByteArray()
-            val pinCommand = "62 27 02 ${pinBytes.joinToString(" ") { "%02X".format(it) }}"
-            obdConnection.sendCommand(pinCommand)
+            // Step 2: Security access (seed-key, not the PIN)
+            val bypass = performSeedKeyBypass()
+            if (bypass.isFailure) {
+                return Result.failure(bypass.exceptionOrNull() ?: Exception("Security access failed"))
+            }
             delay(100)
 
             // Step 3: Open transponder learning window
-            val learnCommand = "62 31 01 01"  // Service 0x31: Open Learning Window
+            val pinBytes = pin.toByteArray()
+            val learnCommand =
+                "31 01 01 01 ${pinBytes.joinToString(" ") { "%02X".format(it) }}"
             val response = obdConnection.sendCommand(learnCommand)
 
-            if (response.contains("OK") || response.isEmpty()) {
+            if (response.contains("71") || response.contains("OK") || response.isEmpty()) {
                 Result.success("Learning window opened. Place new key in ignition coil. Waiting 40 seconds...")
             } else {
                 Result.failure(Exception("Failed to open learning window: $response"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Push-to-Start / Smart-Key Learning: Add a new proximity smart fob
+     * to a push-button-start vehicle.
+     *
+     * The bus sequence is the same skeleton as a transponder key
+     * (extended session → seed-key security access → learning routine),
+     * because a smart fob is learned by the same immobilizer/BCM. What
+     * differs is the car, not the protocol: there is no ignition cylinder
+     * and no key-in-ignition switch. The fob is woken by holding it
+     * against the start button (or in the fob slot, if the car has one)
+     * and the start button is pressed once *without* the brake so the
+     * BCM is awake to learn it.
+     *
+     * The learning routine (0x0101) is the same OEM-specific,
+     * unvalidated routine as [addNewTransponder] — it has not been
+     * proven on a real push-start car yet. The small emergency blade
+     * hidden inside a smart fob still has to be cut separately; the app
+     * cannot cut metal.
+     */
+    suspend fun addNewPushStartKey(pin: String): Result<String> {
+        return try {
+            // Step 1: Extended diagnostic session
+            val sessionResponse = obdConnection.sendCommand("10 03")
+            if (sessionResponse.isNotEmpty() && !sessionResponse.contains("50") &&
+                !sessionResponse.contains("OK")
+            ) {
+                return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
+            }
+            delay(100)
+
+            // Step 2: Security access (seed-key)
+            val bypass = performSeedKeyBypass()
+            if (bypass.isFailure) {
+                return Result.failure(bypass.exceptionOrNull() ?: Exception("Security access failed"))
+            }
+            delay(100)
+
+            // Step 3: Open smart-key learning window
+            val pinBytes = pin.toByteArray()
+            val learnCommand =
+                "31 01 01 01 ${pinBytes.joinToString(" ") { "%02X".format(it) }}"
+            val response = obdConnection.sendCommand(learnCommand)
+
+            if (response.contains("71") || response.contains("OK") || response.isEmpty()) {
+                Result.success(
+                    "Smart-key learning window opened. Hold the new fob against the " +
+                        "start button (or place it in the fob slot), then press the start " +
+                        "button once WITHOUT the brake. The fob should be learned within " +
+                        "40 seconds. Remember: the emergency blade inside the fob still " +
+                        "needs to be cut separately."
+                )
+            } else {
+                Result.failure(Exception("Failed to open smart-key learning window: $response"))
             }
         } catch (e: Exception) {
             Result.failure(e)
