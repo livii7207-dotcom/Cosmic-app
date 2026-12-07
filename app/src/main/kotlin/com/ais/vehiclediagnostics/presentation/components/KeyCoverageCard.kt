@@ -1,0 +1,55 @@
+package com.ais.vehiclediagnostics.presentation.components
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
+import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+
+/**
+ * KeyCoverageCard: The honest answer to "which cars can this app
+ * program a key for?" — shown on the Security screen and in the
+ * pay-per-key flow so nobody pays $19.99 expecting a key the app
+ * cannot program.
+ *
+ * Only the six OEM groups with a real seed-key algorithm in
+ * OemSeedKeyCalculator are named as supported, and only for older
+ * cars (mostly pre-2018). Diagnostics are separate: any 1996+
+ * OBD-II car can be diagnosed. Everything else — 2020+ cars and
+ * brands like Honda, Nissan, Hyundai/Kia, Mercedes and Tesla — is
+ * "check by VIN, may need a locksmith/dealer", never a promise.
+ * No coverage is claimed here that the app does not actually have.
+ */
+@Composable
+fun KeyCoverageCard(modifier: Modifier = Modifier) {
+    AISCard(modifier = modifier.fillMaxWidth()) {
+        Text(
+            "Which cars can it program a key for?",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary, fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Diagnostics work on any 1996+ car (OBD-II). Key programming " +
+                "works on older cars — mostly pre-2018 — for GM, Ford, " +
+                "Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, " +
+                "VW / Audi, and BMW / Mini.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "For 2020+ cars, and for brands like Honda, Nissan, " +
+                "Hyundai / Kia, Mercedes, and Tesla: check by VIN — " +
+                "you may need a locksmith or dealer.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+    }
+}

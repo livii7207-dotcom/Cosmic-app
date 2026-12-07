@@ -33,6 +33,7 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.billing.PaymentStatus
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.components.KeyCoverageCard
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.theme.*
 
@@ -95,12 +96,18 @@ fun PayPerKeyScreen(
                     Text(
                         "Programs one blank key for your vehicle " +
                             "using the OBD adapter. Needs a Full-tier adapter and a " +
-                            "readable security PIN — most 2016+ cars need dealer tools instead.",
+                            "readable security PIN. Key programming works on older cars — " +
+                            "mostly pre-2018 — for GM, Ford, Stellantis, Toyota / Lexus, " +
+                            "VW / Audi, and BMW / Mini. 2020+ cars and other brands: " +
+                            "check by VIN — you may need a locksmith or dealer.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary, textAlign = TextAlign.Center
                     )
                 }
             }
+
+            // Honest coverage: who can actually get a key programmed.
+            KeyCoverageCard()
 
             // Key type — transponder key or push-to-start smart fob.
             // The programming sequence is the same skeleton, but the

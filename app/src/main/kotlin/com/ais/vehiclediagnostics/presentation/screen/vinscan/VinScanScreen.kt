@@ -1,8 +1,16 @@
 package com.ais.vehiclediagnostics.presentation.screen.vinscan
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -12,23 +20,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -46,12 +59,17 @@ import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.theme.*
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 
 /**
  * VinScanScreen: Point the phone camera at the VIN barcode or the printed
@@ -62,6 +80,12 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
  * The scan fills in the VIN only. It does not — and cannot — discover live
  * fault codes, key codes or start codes for the car; those still need an
  * OBD read once an adapter is connected.
+ *
+ * Camera help built in: tap to focus, pinch to zoom, flashlight toggle,
+ * and a guide frame. While scanning, the screen shows live feedback —
+ * what the camera can see so far — instead of silently rejecting reads
+ * the OCR got almost right; a fuzzy best-guess VIN is offered for
+ * confirmation rather than discarded.
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -74,8 +98,28 @@ fun VinScanScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA)
 
+    // Text recognition runs on a background thread, never on main.
+    val analysisExecutor: ExecutorService = remember { Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) { onDispose { analysisExecutor.shutdown() } }
+
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var torchOn by remember { mutableStateOf(false) }
+    var hasFlashUnit by remember { mutableStateOf(false) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    var minZoom by remember { mutableFloatStateOf(1f) }
+    var maxZoom by remember { mutableFloatStateOf(1f) }
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var permissionRequested by remember { mutableStateOf(false) }
+
+    val analyzer = remember {
+        VinAnalyzer(
+            callbackExecutor = analysisExecutor,
+            onVinFound = { vin -> viewModel.onVinDetected(vin) },
+            onCandidateSeen = { candidate, sawText -> viewModel.onCandidateSeen(candidate, sawText) }
+        )
+    }
 
     // Once the VIN is confirmed, go to the Security screen where the
     // one-time start options for that vehicle are shown.
@@ -87,28 +131,47 @@ fun VinScanScreen(
         }
     }
 
+    // Focus ring fades shortly after a tap.
+    LaunchedEffect(focusPoint) {
+        if (focusPoint != null) {
+            delay(1500)
+            focusPoint = null
+        }
+    }
+
     // Bind CameraX once permission is granted and the preview exists.
-    LaunchedEffect(cameraPermission.status.isGranted, previewView) {
+    // Re-runs on "Scan again" (scanNonce): the analyzer is reset and
+    // CameraX is rebound, so scanning actually restarts.
+    LaunchedEffect(cameraPermission.status.isGranted, previewView, state.scanNonce) {
         val pv = previewView ?: return@LaunchedEffect
         if (!cameraPermission.status.isGranted) return@LaunchedEffect
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
             val provider = providerFuture.get()
             cameraProvider = provider
+            analyzer.reset()
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(pv.surfaceProvider)
             }
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build().also {
-                    it.setAnalyzer(
-                        ContextCompat.getMainExecutor(context),
-                        VinAnalyzer { vin -> viewModel.onVinDetected(vin) }
-                    )
+                    it.setAnalyzer(analysisExecutor, analyzer)
                 }
             try {
                 provider.unbindAll()
-                provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                camera = provider.bindToLifecycle(
+                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
+                )
+                camera?.let { bound ->
+                    hasFlashUnit = bound.cameraInfo.hasFlashUnit()
+                    if (torchOn) bound.cameraControl.enableTorch(true)
+                    bound.cameraInfo.zoomState.value?.let { zoomState ->
+                        minZoom = zoomState.minZoomRatio
+                        maxZoom = zoomState.maxZoomRatio
+                        zoomRatio = zoomState.zoomRatio
+                    }
+                }
             } catch (_: Exception) {
                 viewModel.onCameraError()
             }
@@ -118,6 +181,12 @@ fun VinScanScreen(
     DisposableEffect(cameraProvider) {
         onDispose { cameraProvider?.unbindAll() }
     }
+
+    // Permanently denied = the user denied twice / chose "don't ask
+    // again": asking again is dead, so send them to app Settings.
+    val deniedStatus = cameraPermission.status as? PermissionStatus.Denied
+    val permanentlyDenied = deniedStatus != null &&
+        !deniedStatus.shouldShowRationale && permissionRequested
 
     Box(
         modifier = Modifier
@@ -146,44 +215,153 @@ fun VinScanScreen(
                                 tint = AISBlue, modifier = Modifier.size(36.dp)
                             )
                             Spacer(Modifier.height(12.dp))
-                            Text(
-                                "Camera access needed",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary, fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "The camera reads the VIN barcode or the printed VIN " +
-                                    "on your windshield or door jamb. You can also type the VIN in below.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary, textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Button(
-                                onClick = { cameraPermission.launchPermissionRequest() },
-                                colors = ButtonDefaults.buttonColors(containerColor = AISBlue),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Allow camera", color = Color(0xFF080C10), fontWeight = FontWeight.SemiBold)
+                            if (permanentlyDenied) {
+                                Text(
+                                    "Camera is turned off for Cosmic",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary, fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Camera access was denied and Android won't ask again. " +
+                                        "Turn it back on in app Settings, or type the VIN in below.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary, textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Button(
+                                    onClick = {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", context.packageName, null)
+                                            )
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AISBlue),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Default.Settings, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Open Settings", color = Color(0xFF080C10), fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                Text(
+                                    "Camera access needed",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary, fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "The camera reads the VIN barcode or the printed VIN " +
+                                        "on your windshield or door jamb. You can also type the VIN in below.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary, textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Button(
+                                    onClick = {
+                                        permissionRequested = true
+                                        cameraPermission.launchPermissionRequest()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AISBlue),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Allow camera", color = Color(0xFF080C10), fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
                 } else {
-                    // Camera preview
+                    // Camera preview — large, with a guide frame, tap to
+                    // focus, pinch to zoom, and a flashlight toggle.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(300.dp)
+                            .aspectRatio(3f / 4f)
                             .clip(RoundedCornerShape(16.dp))
                             .border(1.dp, AISBlue.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                     ) {
                         AndroidView(
-                            factory = { ctx -> PreviewView(ctx).also { previewView = it } },
+                            factory = { ctx ->
+                                PreviewView(ctx).also { pv ->
+                                    previewView = pv
+                                    val scaleDetector = ScaleGestureDetector(
+                                        ctx,
+                                        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                                            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                                                val boundCamera = camera ?: return true
+                                                val newRatio = (zoomRatio * detector.scaleFactor)
+                                                    .coerceIn(minZoom, maxZoom)
+                                                zoomRatio = newRatio
+                                                boundCamera.cameraControl.setZoomRatio(newRatio)
+                                                return true
+                                            }
+                                        }
+                                    )
+                                    val tapDetector = GestureDetector(
+                                        ctx,
+                                        object : GestureDetector.SimpleOnGestureListener() {
+                                            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                                                val boundCamera = camera ?: return false
+                                                val point = pv.meteringPointFactory.createPoint(e.x, e.y)
+                                                val action = FocusMeteringAction.Builder(
+                                                    point,
+                                                    FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                                                ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                                                boundCamera.cameraControl.setFocusMeteringAction(action)
+                                                focusPoint = Offset(e.x, e.y)
+                                                return true
+                                            }
+                                        }
+                                    )
+                                    pv.setOnTouchListener { _, event ->
+                                        scaleDetector.onTouchEvent(event)
+                                        tapDetector.onTouchEvent(event)
+                                        true
+                                    }
+                                }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
+                        // Guide frame: keep the VIN plate inside this box.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth(0.86f)
+                                .aspectRatio(2.4f)
+                                .border(2.dp, AISBlue, RoundedCornerShape(12.dp))
+                        )
+                        focusPoint?.let { point ->
+                            Box(
+                                modifier = Modifier
+                                    .offset { androidx.compose.ui.unit.IntOffset(point.x.toInt() - 30, point.y.toInt() - 30) }
+                                    .size(60.dp)
+                                    .border(2.dp, Color.White, CircleShape)
+                            )
+                        }
+                        if (hasFlashUnit) {
+                            IconButton(
+                                onClick = {
+                                    torchOn = !torchOn
+                                    camera?.cameraControl?.enableTorch(torchOn)
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                            ) {
+                                Icon(
+                                    if (torchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                                    contentDescription = if (torchOn) "Turn flashlight off" else "Turn flashlight on",
+                                    tint = Color.White
+                                )
+                            }
+                        }
                         Text(
-                            "Point at the VIN barcode or printed VIN",
+                            "Fit the VIN plate inside the frame — tap to focus, pinch to zoom",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White,
                             textAlign = TextAlign.Center,
@@ -191,7 +369,7 @@ fun VinScanScreen(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .background(Color.Black.copy(alpha = 0.45f))
-                                .padding(vertical = 8.dp)
+                                .padding(vertical = 8.dp, horizontal = 8.dp)
                         )
                     }
 
@@ -201,6 +379,69 @@ fun VinScanScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = StatusWarning
                         )
+                    }
+
+                    // Live feedback while scanning.
+                    if (state.scannedVin.isBlank() && state.candidateVin.isBlank() && state.liveHint.isNotBlank()) {
+                        Text(
+                            state.liveHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Fuzzy-OCR candidate: the camera almost read a VIN.
+                // Offer it for confirmation instead of discarding it.
+                if (state.candidateVin.isNotBlank() && state.scannedVin.isBlank()) {
+                    AISCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, StatusWarning.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    ) {
+                        Text(
+                            "Is this your VIN?",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            state.candidateVin,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AISBlue, fontWeight = FontWeight.Bold, letterSpacing = 2.sp
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (state.candidateCheckDigitOk)
+                                "The check digit matches, so this read is very likely correct — " +
+                                    "please still compare it with the plate."
+                            else
+                                "The check digit doesn't match, so a character may be misread " +
+                                    "(0/O, 1/I, 5/S and 8/B look alike) — compare it with the plate.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.candidateCheckDigitOk) TextSecondary else StatusWarning
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = { viewModel.confirmCandidate() },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AISBlue, contentColor = Color(0xFF080C10)
+                            )
+                        ) {
+                            Text("Yes, use this VIN", fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { viewModel.dismissCandidate() },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("No — keep scanning", color = TextSecondary)
+                        }
                     }
                 }
 
@@ -277,7 +518,7 @@ fun VinScanScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary, fontWeight = FontWeight.SemiBold
                 )
-                OutlinedTextField(
+                androidx.compose.material3.OutlinedTextField(
                     value = state.manualVin,
                     onValueChange = { viewModel.updateManualVin(it) },
                     label = { Text("17-character VIN") },
@@ -311,24 +552,44 @@ fun VinScanScreen(
 /**
  * Reads VINs from camera frames: first the VIN barcode (Code 39 on the
  * door-jamb / windshield label), then the printed VIN characters via text
- * recognition. Throttled to about one frame per 700 ms and stops as soon
- * as a structurally valid 17-character VIN is found.
+ * recognition. Runs on a background executor, throttled to every 3rd
+ * frame, and stops as soon as a structurally valid 17-character VIN is
+ * found. Frames that don't yield a clean VIN still report their best
+ * fuzzy candidate (see [VinValidator.bestCandidate]) so the UI can show
+ * live feedback instead of silently rejecting a near-miss read.
  */
 private class VinAnalyzer(
-    private val onVinFound: (String) -> Unit
+    /** ML Kit callbacks run here too — nothing in the analyzer touches main. */
+    private val callbackExecutor: java.util.concurrent.Executor,
+    private val onVinFound: (String) -> Unit,
+    private val onCandidateSeen: (VinValidator.OcrCandidate?, Boolean) -> Unit
 ) : ImageAnalysis.Analyzer {
 
     private val barcodeScanner = BarcodeScanning.getClient()
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var lastAnalyzedMs = 0L
+    private var frameCount = 0
 
     @Volatile
     private var found = false
 
+    /**
+     * Restart scanning after a "Scan again": without this the [found]
+     * flag stays set from the first read and every frame is dropped.
+     * Called before CameraX is rebound on scan-again.
+     */
+    fun reset() {
+        found = false
+        frameCount = 0
+        lastAnalyzedMs = 0L
+    }
+
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
+        frameCount++
         val now = System.currentTimeMillis()
-        if (found || now - lastAnalyzedMs < 700) {
+        // Throttle: every 3rd frame, at most ~2 recognitions per second.
+        if (found || frameCount % 3 != 0 || now - lastAnalyzedMs < 500) {
             imageProxy.close()
             return
         }
@@ -340,7 +601,7 @@ private class VinAnalyzer(
         }
         val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
         barcodeScanner.process(inputImage)
-            .addOnSuccessListener { barcodes ->
+            .addOnSuccessListener(callbackExecutor) { barcodes ->
                 for (barcode in barcodes) {
                     val vin = VinValidator.normalize(barcode.rawValue ?: continue)
                     if (VinValidator.isValidStructure(vin)) {
@@ -352,18 +613,25 @@ private class VinAnalyzer(
                 }
                 runTextRecognition(inputImage, imageProxy)
             }
-            .addOnFailureListener { runTextRecognition(inputImage, imageProxy) }
+            .addOnFailureListener(callbackExecutor) { runTextRecognition(inputImage, imageProxy) }
     }
 
     private fun runTextRecognition(image: InputImage, imageProxy: ImageProxy) {
         textRecognizer.process(image)
-            .addOnSuccessListener { visionText ->
+            .addOnSuccessListener(callbackExecutor) { visionText ->
                 findVinInText(visionText.text)?.let { vin ->
                     found = true
                     onVinFound(vin)
+                    return@addOnSuccessListener
                 }
+                // No clean VIN — report the best fuzzy candidate (or that
+                // text was visible at all) so the UI can give live feedback.
+                onCandidateSeen(
+                    VinValidator.bestCandidate(visionText.text),
+                    visionText.text.isNotBlank()
+                )
             }
-            .addOnCompleteListener { imageProxy.close() }
+            .addOnCompleteListener(callbackExecutor) { imageProxy.close() }
     }
 
     private fun findVinInText(text: String): String? {

@@ -14,6 +14,7 @@ import com.ais.vehiclediagnostics.data.security.WorkflowContext
 import com.ais.vehiclediagnostics.data.security.WorkflowNames
 import com.ais.vehiclediagnostics.data.security.detectKeyType
 import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
+import com.ais.vehiclediagnostics.data.vin.VinValidator
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -30,6 +31,8 @@ data class SecurityUiState(
     val detectedOem: VehicleOem = VehicleOem.GENERIC,
     val seedKeySupport: OemSeedKeyCalculator.SeedKeySupport =
         OemSeedKeyCalculator.SeedKeySupport.UNVALIDATED,
+    /** Model year decoded from the VIN (position 10), null when unknown. */
+    val modelYear: Int? = null,
     val keyType: KeyType = KeyType.UNKNOWN,
     val scannedVin: String = "",
     val isLoading: Boolean = false,
@@ -87,6 +90,7 @@ class SecurityViewModel @Inject constructor(
                     obdVehicleInfo
                 }
                 val oem = OemSeedKeyCalculator.detectFromVin(vehicleInfo.vin)
+                val modelYear = VinValidator.modelYear(vehicleInfo.vin)
 
                 val status = obdRepository.getSecurityStatus()
                 _uiState.update {
@@ -98,6 +102,7 @@ class SecurityViewModel @Inject constructor(
                         // Honda and several others have no OEM algorithm
                         // in the app and fall back to a generic key.
                         seedKeySupport = OemSeedKeyCalculator.seedKeySupport(oem),
+                        modelYear = modelYear,
                         // Best-effort key-type hint from the BCM readings
                         // (key pin present = transponder; ignition on with
                         // no key in the cylinder = push-to-start).

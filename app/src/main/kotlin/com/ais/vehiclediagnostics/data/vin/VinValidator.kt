@@ -33,6 +33,99 @@ object VinValidator {
     fun normalize(raw: String): String =
         raw.uppercase().filter { it.isLetterOrDigit() }
 
+    /** ISO 3779 model-year code (VIN position 10). 30-year cycle: A=1980 … 9=2009, then repeats. */
+    private val YEAR_CODES: Map<Char, Int> = mapOf(
+        'A' to 1980, 'B' to 1981, 'C' to 1982, 'D' to 1983, 'E' to 1984,
+        'F' to 1985, 'G' to 1986, 'H' to 1987, 'J' to 1988, 'K' to 1989,
+        'L' to 1990, 'M' to 1991, 'N' to 1992, 'P' to 1993, 'R' to 1994,
+        'S' to 1995, 'T' to 1996, 'V' to 1997, 'W' to 1998, 'X' to 1999,
+        'Y' to 2000, '1' to 2001, '2' to 2002, '3' to 2003, '4' to 2004,
+        '5' to 2005, '6' to 2006, '7' to 2007, '8' to 2008, '9' to 2009
+    )
+
+    /**
+     * Model year decoded from VIN position 10, resolved to the most
+     * recent year in the 30-year cycle (e.g. 'A' is 2010, not 1980, for
+     * a car on the road today). Null when the VIN is malformed or the
+     * year code is not a valid year character. Used only to present
+     * honest key-programming coverage — never to invent vehicle data.
+     */
+    fun modelYear(vin: String): Int? {
+        if (vin.length != 17) return null
+        val base = YEAR_CODES[vin[9]] ?: return null
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        var year = base
+        while (year + 30 <= currentYear + 1) year += 30
+        return year
+    }
+
+    /**
+     * Best-effort VIN read from OCR text that is NOT yet a clean valid
+     * VIN — the camera often confuses lookalike characters (0/O, 1/I,
+     * 5/S, 8/B). Returns the most plausible 17-character candidate, or
+     * null when nothing in the text is even close. The caller shows it
+     * to the user for confirmation instead of silently discarding it;
+     * [checkDigitOk] is the advisory check-digit signal — a candidate
+     * whose check digit matches is very likely a correct read.
+     */
+    data class OcrCandidate(val vin: String, val checkDigitOk: Boolean)
+
+    fun bestCandidate(text: String): OcrCandidate? {
+        val tokens = text.uppercase()
+            .split(Regex("\\s+"))
+            .map { token -> token.filter { ch -> ch.isLetterOrDigit() } }
+            .filter { it.isNotEmpty() }
+        val joined = buildList {
+            addAll(tokens)
+            for (i in 0 until tokens.size - 1) add(tokens[i] + tokens[i + 1])
+        }
+        var fallback: OcrCandidate? = null
+        for (token in joined) {
+            if (token.length != 17) continue
+            val corrected = correctOcrConfusions(token) ?: continue
+            val candidate = OcrCandidate(corrected, hasValidCheckDigit(corrected))
+            if (candidate.checkDigitOk) return candidate
+            if (fallback == null) fallback = candidate
+        }
+        return fallback
+    }
+
+    /**
+     * Repairs common OCR misreads in a 17-character token. I, O and Q
+     * never appear in a real VIN, so I→1, O→0 and Q→0 are unambiguous.
+     * 5/S and 8/B are genuinely ambiguous, so each position is tried
+     * once and the variant whose check digit matches wins; otherwise
+     * the first structurally valid variant is returned for the user
+     * to confirm. Null when no repair yields a valid VIN structure.
+     */
+    private fun correctOcrConfusions(token: String): String? {
+        val step1 = token.map { ch ->
+            when (ch) {
+                'I' -> '1'
+                'O' -> '0'
+                'Q' -> '0'
+                else -> ch
+            }
+        }.joinToString("")
+        if (isValidStructure(step1)) return step1
+        var fallback: String? = null
+        for (i in step1.indices) {
+            val swapped = when (step1[i]) {
+                '5' -> 'S'
+                'S' -> '5'
+                '8' -> 'B'
+                'B' -> '8'
+                else -> continue
+            }
+            val variant = step1.substring(0, i) + swapped + step1.substring(i + 1)
+            if (isValidStructure(variant)) {
+                if (hasValidCheckDigit(variant)) return variant
+                if (fallback == null) fallback = variant
+            }
+        }
+        return fallback
+    }
+
     /** True when the value is 17 characters from the VIN alphabet. */
     fun isValidStructure(vin: String): Boolean =
         vin.length == 17 && vin.all { it in VIN_CHARSET }

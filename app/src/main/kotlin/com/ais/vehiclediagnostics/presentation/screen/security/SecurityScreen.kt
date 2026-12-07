@@ -86,23 +86,33 @@ fun SecurityScreen(
                     MiniOrb(state = if (state.isLoading) OrbState.THINKING else orbState, size = 36.dp)
                 }
 
-                // Honest key-programming support for the detected brand.
-                // Honda and several other brands have no OEM seed-key
-                // algorithm in the app — the generic key probably will
-                // not work, and the app says so instead of pretending.
+                // Honest key-programming support for the detected vehicle.
+                // Diagnostics work on any 1996+ car, but key programming
+                // only has real algorithms for six OEM groups on older
+                // cars (mostly pre-2018). 2020+ cars and unvalidated
+                // brands (Honda, Nissan, Hyundai/Kia, Mercedes, Tesla…)
+                // are "check by VIN — may need a locksmith/dealer",
+                // never a promise the app can program the key.
+                val keyCoverageText = when {
+                    state.modelYear != null && state.modelYear >= 2020 ->
+                        "Key programming: check by VIN — this is a ${state.modelYear} " +
+                            "and may need a locksmith/dealer"
+                    state.seedKeySupport == OemSeedKeyCalculator.SeedKeySupport.SUPPORTED ->
+                        "Key programming: supported for this brand (pre-2018 Level-1)"
+                    else ->
+                        "Key programming: check by VIN — may need a locksmith/dealer"
+                }
                 Text(
-                    text = when (state.seedKeySupport) {
-                        OemSeedKeyCalculator.SeedKeySupport.SUPPORTED ->
-                            "Key programming: supported for this brand (pre-2018 Level-1)"
-                        OemSeedKeyCalculator.SeedKeySupport.UNVALIDATED ->
-                            "Key programming: unvalidated for this brand — generic key only, may not work"
-                    },
+                    text = keyCoverageText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = when (state.seedKeySupport) {
-                        OemSeedKeyCalculator.SeedKeySupport.SUPPORTED -> StatusGood
-                        OemSeedKeyCalculator.SeedKeySupport.UNVALIDATED -> StatusWarning
+                    color = when {
+                        state.modelYear != null && state.modelYear >= 2020 -> StatusWarning
+                        state.seedKeySupport == OemSeedKeyCalculator.SeedKeySupport.SUPPORTED -> StatusGood
+                        else -> StatusWarning
                     }
                 )
+
+                KeyCoverageCard()
 
                 // Scanned VIN + entry point to the camera scan
                 Row(
