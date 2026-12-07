@@ -89,9 +89,9 @@ fun DashboardScreen(
             VehicleHealthMap(
                 vehicle = uiState.vehicleInfo,
                 areas = areaStatuses(
-                    voltage = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
-                    fuelLevel = uiState.liveValues[PID.FUEL_LEVEL]?.value,
-                    coolantTemp = uiState.liveValues[PID.COOLANT_TEMP]?.value,
+                    voltage = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value?.toFloat(),
+                    fuelLevel = uiState.liveValues[PID.FUEL_LEVEL]?.value?.toFloat(),
+                    coolantTemp = uiState.liveValues[PID.COOLANT_TEMP]?.value?.toFloat(),
                     dtcCount = dtcCount
                 )
             )

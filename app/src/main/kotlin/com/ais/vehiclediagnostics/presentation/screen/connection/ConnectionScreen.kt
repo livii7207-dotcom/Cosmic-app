@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -80,6 +82,8 @@ import com.ais.vehiclediagnostics.presentation.theme.DividerColor
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
 import com.ais.vehiclediagnostics.presentation.theme.StatusGood
 import com.ais.vehiclediagnostics.presentation.theme.StatusWarning
+import com.ais.vehiclediagnostics.presentation.theme.SurfaceVariant
+import com.ais.vehiclediagnostics.presentation.theme.TextDim
 import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
 import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
