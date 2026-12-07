@@ -12,7 +12,7 @@ final class ConnectionViewModel: ObservableObject {
     @Published var selectedTab: ConnectionTab = .wifi
 
     private let bleManager = BLEOBDManager()
-    let obdManager: ActiveOBDManager
+    var obdManager: ActiveOBDManager
 
     enum ConnectionTab: String, CaseIterable {
         case wifi = "WiFi"

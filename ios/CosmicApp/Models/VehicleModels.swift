@@ -86,7 +86,7 @@ enum ConnectionType: String {
     case demo      = "Demo"
 }
 
-enum ConnectionState {
+enum ConnectionState: Equatable {
     case disconnected
     case scanning
     case connecting
