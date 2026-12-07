@@ -57,7 +57,7 @@ fun AssistantScreen(
     // The connect button opens the real connection screen. It used to fake
     // a connection with a local toggle and a "Vehicle diagnostics ready"
     // notification while no adapter was connected at all.
-    val onConnectClick = {
+    val onConnectClick: () -> Unit = {
         navController?.navigate("connection")
     }
 
