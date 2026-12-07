@@ -24,10 +24,26 @@ android {
         buildConfigField("String", "AI_MODEL", "\"gemini-2.5-flash\"")
     }
 
+    signingConfigs {
+        // Release signing is wired to environment variables so no keystore or
+        // password is ever committed to the repo. See RELEASE_CHECKLIST.md:
+        // a keystore must be created (with Liv's approval) and uploaded to
+        // Codemagic before a signed release build can run. Without those
+        // variables set, assembleRelease produces an unsigned APK and the
+        // signing step fails with a clear error. Debug builds are unaffected.
+        create("release") {
+            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "keystore/release.keystore")
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -112,6 +128,13 @@ dependencies {
 
     // Permissions
     implementation(libs.accompanist.permissions)
+
+    // Camera VIN scan (CameraX + ML Kit)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.barcode.scanning)
 
     // Charts
     implementation(libs.vico.compose.m3)

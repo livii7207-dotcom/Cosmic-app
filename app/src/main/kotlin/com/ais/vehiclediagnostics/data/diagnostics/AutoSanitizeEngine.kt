@@ -92,6 +92,9 @@ class AutoSanitizeEngine @Inject constructor(
         isEnabled = enabled
     }
 
+    /** True when the user has turned Auto-Sanitize on in Settings. */
+    fun isAutoSanitizeEnabled(): Boolean = isEnabled
+
     /**
      * Determine if a DTC should be auto-cleared
      * Filters out critical faults that require user attention.

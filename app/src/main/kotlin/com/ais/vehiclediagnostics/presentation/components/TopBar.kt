@@ -16,15 +16,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -294,13 +295,11 @@ fun SideMenu(
                     SideNavItem(Icons.Default.Security, "SECURITY", AISViolet) {
                         navController?.navigate("security"); onClose()
                     }
-                    SideNavItem(
-                        icon = Icons.Default.ElectricBolt,
-                        label = "ECU FLASH",
-                        color = StatusWarning,
-                        isHighlighted = true
-                    ) {
-                        onItemClick("ecu_flash"); onClose()
+                    SideNavItem(Icons.Default.Air, "EMISSIONS", AISBlue) {
+                        navController?.navigate("emissions"); onClose()
+                    }
+                    SideNavItem(Icons.Default.VpnKey, "PROGRAM A KEY · \$19.99", AISBlue) {
+                        navController?.navigate("payperkey"); onClose()
                     }
 
                     Spacer(Modifier.weight(1f))
@@ -314,7 +313,7 @@ fun SideMenu(
                     Spacer(Modifier.height(16.dp))
 
                     SideNavItem(Icons.Default.Settings, "SETTINGS", TextDim) {
-                        onItemClick("settings"); onClose()
+                        navController?.navigate("settings"); onClose()
                     }
 
                     Spacer(Modifier.height(12.dp))

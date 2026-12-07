@@ -46,6 +46,9 @@ class BluetoothOBDManager @Inject constructor(
 
     val isConnected: Boolean get() = socket?.isConnected == true
 
+    /** True when the phone's Bluetooth radio is switched on. */
+    fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
+
     @SuppressLint("MissingPermission")
     fun getPairedDevices(): List<BluetoothDevice> {
         return bluetoothAdapter?.bondedDevices?.toList() ?: emptyList()

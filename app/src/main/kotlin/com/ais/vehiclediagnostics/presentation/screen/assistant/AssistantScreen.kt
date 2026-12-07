@@ -50,8 +50,8 @@ fun AssistantScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val orbState by viewModel.orbState.collectAsStateWithLifecycle()
+    val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
     val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
-    val bluetoothPermission = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
 
     var showChatHistory by remember { mutableStateOf(false) }
 
@@ -60,25 +60,19 @@ fun AssistantScreen(
         if (state.messages.size > 1) showChatHistory = true
     }
     var showMenu by remember { mutableStateOf(false) }
-    var isConnected by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
+    var pendingAction by remember { mutableStateOf<String?>(null) }
 
     val onMicClick = {
         if (micPermission.status.isGranted) viewModel.toggleListening()
         else micPermission.launchPermissionRequest()
     }
 
+    // The connect button opens the real connection screen. It used to fake
+    // a connection with a local toggle and a "Vehicle diagnostics ready"
+    // notification while no adapter was connected at all.
     val onConnectClick = {
-        if (bluetoothPermission.status.isGranted) {
-            isConnected = !isConnected
-            currentNotification = NotificationData(
-                title = if (isConnected) "OBD Connected" else "OBD Disconnected",
-                message = if (isConnected) "Vehicle diagnostics ready" else "Connection closed",
-                type = if (isConnected) NotificationType.SUCCESS else NotificationType.INFO
-            )
-        } else {
-            bluetoothPermission.launchPermissionRequest()
-        }
+        navController?.navigate("connection")
     }
 
     Box(
@@ -173,7 +167,18 @@ fun AssistantScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(state.floatingSuggestions) { suggestion ->
-                        SuggestionChip(label = suggestion) { viewModel.updateInput(suggestion) }
+                        SuggestionChip(label = suggestion) {
+                            // The chips used to only type the word into the
+                            // chat box — the actions behind them never ran.
+                            // PROGRAM KEY goes to the $19.99 pay-per-key
+                            // screen; BYPASS / DASH CLEAR ask first because
+                            // they change the car; HEALTH SCAN just runs.
+                            when (suggestion) {
+                                "PROGRAM KEY" -> navController?.navigate("payperkey")
+                                "BYPASS", "DASH CLEAR" -> pendingAction = suggestion
+                                else -> viewModel.selectFloatingSuggestion(suggestion)
+                            }
+                        }
                     }
                 }
             }
@@ -219,6 +224,46 @@ fun AssistantScreen(
                 )
             }
         )
+
+        // ──────────────────────────────────────────────────────────────────────
+        // LAYER 8: Confirmation for one-tap security actions
+        // ──────────────────────────────────────────────────────────────────────
+        pendingAction?.let { action ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingAction = null },
+                title = {
+                    Text(
+                        if (action == "BYPASS") "Run immobilizer bypass?" else "Clear all fault codes?"
+                    )
+                },
+                text = {
+                    Text(
+                        if (action == "BYPASS") {
+                            "This runs the seed-key bypass and holds the immobilizer open. " +
+                                "The adapter must stay connected. Only do this on your own vehicle."
+                        } else {
+                            "This clears fault codes across all modules (ECM, BCM, TCM, ABS, SRS). " +
+                                "Only do this on your own vehicle."
+                        }
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            viewModel.selectFloatingSuggestion(action)
+                            pendingAction = null
+                        }
+                    ) {
+                        Text("Proceed")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { pendingAction = null }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
     }
 }
 

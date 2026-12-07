@@ -44,6 +44,9 @@ class MainActivity : ComponentActivity() {
         // Microphone for voice input
         permissionsToRequest.add(Manifest.permission.RECORD_AUDIO)
 
+        // Camera for VIN scanning
+        permissionsToRequest.add(Manifest.permission.CAMERA)
+
         // Bluetooth permissions (Android 12+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             permissionsToRequest.add(Manifest.permission.BLUETOOTH_SCAN)

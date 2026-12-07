@@ -1,0 +1,136 @@
+package com.ais.vehiclediagnostics.presentation.screen.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.presentation.components.AISCard
+import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.theme.*
+
+/**
+ * SettingsScreen: The missing settings page. Before this, Auto-Sanitize
+ * ("user must enable via Settings") had no settings screen to enable it
+ * from, and there was nowhere to see connection status or disconnect.
+ * Kept deliberately small and calm: one toggle, connection, about.
+ */
+@Composable
+fun SettingsScreen(
+    navController: NavController,
+    viewModel: SettingsViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundDark)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        AISTopBar(
+            title = "Settings",
+            subtitle = "App preferences",
+            onBackClick = { navController.popBackStack() }
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Auto-Sanitize
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Auto-Sanitize",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = state.autoSanitizeEnabled,
+                        onCheckedChange = { viewModel.setAutoSanitize(it) }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Automatically clears minor, non-critical fault codes (LOW severity only). " +
+                        "Never touches ABS, airbag, ECU or CAN-bus faults. Off by default, " +
+                        "and only works while an adapter is connected.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+
+            // Connection
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Connection",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (state.isConnected) "Connected — ${state.adapterName}" else "Not connected",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.isConnected) StatusGood else TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { navController.navigate("connection") }) {
+                        Text("Connect adapter", color = AISBlue)
+                    }
+                    if (state.isConnected) {
+                        OutlinedButton(onClick = { viewModel.disconnect() }) {
+                            Text("Disconnect", color = TextSecondary)
+                        }
+                    }
+                }
+            }
+
+            // About
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "About",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "ORION v1.0.0 — vehicle diagnostics, key programming and AI help.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Demo Mode is a UI preview only — it shows no live car data. " +
+                        "Connect a real adapter to read your vehicle.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+
+            Spacer(Modifier.height(80.dp))
+        }
+    }
+}

@@ -409,3 +409,45 @@ fun AdapterTierBadge(tier: com.ais.vehiclediagnostics.domain.model.AdapterTier) 
     }
     StatusBadge(text = label, color = color)
 }
+
+/**
+ * ErrorBanner: Shows a ViewModel error where the user can see it, with an
+ * optional retry. Several screens stored an `error` in state that no UI
+ * ever displayed, so failed scans looked like a blank screen.
+ */
+@Composable
+fun ErrorBanner(
+    message: String,
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    AISCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, StatusCritical.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Default.Error, null,
+                tint = StatusCritical, modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            if (onRetry != null) {
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text("Retry", color = AISBlue, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}

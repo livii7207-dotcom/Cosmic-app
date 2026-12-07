@@ -29,7 +29,10 @@ import com.ais.vehiclediagnostics.presentation.screen.dashboard.DashboardScreen
 import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScreen
 import com.ais.vehiclediagnostics.presentation.screen.emissions.EmissionsScreen
 import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
+import com.ais.vehiclediagnostics.presentation.screen.payperkey.PayPerKeyScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
+import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
+import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
 
 object Routes {
     const val CONNECTION = "connection"
@@ -39,6 +42,9 @@ object Routes {
     const val SECURITY   = "security"
     const val EMISSIONS  = "emissions"
     const val ASSISTANT  = "assistant"
+    const val VIN_SCAN   = "vinscan"
+    const val PAY_PER_KEY = "payperkey"
+    const val SETTINGS   = "settings"
 }
 
 private val navEnter = fadeIn(tween(300)) + slideInHorizontally(tween(300)) { it / 6 }
@@ -54,11 +60,16 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
     val showBottomNav = currentRoute != null
         && currentRoute != Routes.ASSISTANT
         && currentRoute != Routes.CONNECTION
+        && currentRoute != Routes.VIN_SCAN
+        && currentRoute != Routes.PAY_PER_KEY
+        && currentRoute != Routes.SETTINGS
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
-            startDestination = Routes.ASSISTANT
+            // First run starts on the connection guide: connect the adapter
+            // first, then the dashboard. The chat stays one tab away.
+            startDestination = Routes.CONNECTION
         ) {
             composable(Routes.CONNECTION,
                 enterTransition = { navEnter }, exitTransition = { navExit },
@@ -94,6 +105,21 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 enterTransition = { navEnter }, exitTransition = { navExit },
                 popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
             ) { AssistantScreen(navController) }
+
+            composable(Routes.VIN_SCAN,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { VinScanScreen(navController) }
+
+            composable(Routes.PAY_PER_KEY,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { PayPerKeyScreen(navController) }
+
+            composable(Routes.SETTINGS,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { SettingsScreen(navController) }
         }
 
         // Floating bottom nav — visible on all sub-screens (not on home or connection)

@@ -1,0 +1,75 @@
+package com.ais.vehiclediagnostics.presentation.screen.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.diagnostics.AutoSanitizeEngine
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.BluetoothOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
+import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.obd.UsbOBDManager
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class SettingsUiState(
+    val autoSanitizeEnabled: Boolean = false,
+    val isConnected: Boolean = false,
+    val adapterName: String = ""
+)
+
+/**
+ * SettingsViewModel: Owns the Auto-Sanitize toggle — the feature had no UI
+ * at all before this screen, so it could never be turned on (and its
+ * monitoring loop was starting anyway). Enabling it here is the only way
+ * the monitoring loop runs; disabling stops it.
+ */
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val autoSanitizeEngine: AutoSanitizeEngine,
+    private val obdRepository: OBDRepository,
+    private val activeOBDManager: ActiveOBDManager,
+    private val bluetoothOBDManager: BluetoothOBDManager,
+    private val usbOBDManager: UsbOBDManager
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        SettingsUiState(autoSanitizeEnabled = autoSanitizeEngine.isAutoSanitizeEnabled())
+    )
+    val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            activeOBDManager.connectionState.collect { state ->
+                _uiState.update { it.copy(isConnected = state is ConnectionState.Connected) }
+            }
+        }
+        viewModelScope.launch {
+            activeOBDManager.adapterCapability.collect { capability ->
+                _uiState.update { it.copy(adapterName = capability.adapterName) }
+            }
+        }
+    }
+
+    fun setAutoSanitize(enabled: Boolean) {
+        autoSanitizeEngine.setEnabled(enabled)
+        if (enabled) {
+            autoSanitizeEngine.startMonitoring(viewModelScope) {
+                obdRepository.performFullScan().storedDTCs
+            }
+        } else {
+            autoSanitizeEngine.stopMonitoring()
+        }
+        _uiState.update { it.copy(autoSanitizeEnabled = enabled) }
+    }
+
+    fun disconnect() {
+        bluetoothOBDManager.disconnect()
+        usbOBDManager.disconnect()
+        activeOBDManager.deactivate()
+    }
+}

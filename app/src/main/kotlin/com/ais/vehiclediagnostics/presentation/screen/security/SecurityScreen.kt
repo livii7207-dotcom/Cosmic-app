@@ -85,6 +85,31 @@ fun SecurityScreen(
                     MiniOrb(state = if (state.isLoading) OrbState.THINKING else orbState, size = 36.dp)
                 }
 
+                // Scanned VIN + entry point to the camera scan
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (state.scannedVin.isNotBlank()) "Scanned VIN: ${state.scannedVin}" else "No VIN scanned yet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.scannedVin.isNotBlank()) TextSecondary else TextDim,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = { navController.navigate("vinscan") },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text("Scan VIN", color = AISBlue, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                state.error?.let { error ->
+                    ErrorBanner(message = error, onRetry = { viewModel.loadSecurityStatus() })
+                }
+
                 if (state.isLoading) {
                     AISCard {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -356,8 +381,27 @@ fun SecurityScreen(
                         state.keyCodeResult?.let { kc ->
                             KeyCodeResultCard(kc)
                         }
+
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { navController.navigate("payperkey") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
+                        ) {
+                            Icon(Icons.Default.VpnKey, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Program a key — \$19.99", fontWeight = FontWeight.SemiBold, color = AISBlue)
+                        }
                     }
                 }
+
+                // One-Time Start — camera VIN scan result lands here.
+                OneTimeStartCard(
+                    scannedVin = state.scannedVin,
+                    detectedOem = state.detectedOem,
+                    onScanVin = { navController.navigate("vinscan") }
+                )
 
                 // Emergency Key Mode
                 EmergencyKeyModeCard(
@@ -598,6 +642,94 @@ private fun OemDetectionBadge(oem: VehicleOem) {
             color = color,
             letterSpacing = 0.5.sp
         )
+    }
+}
+
+/**
+ * OneTimeStartCard: What the camera VIN scan unlocks for a one-time start.
+ *
+ * Honest by design — no code or procedure is shown unless it actually
+ * exists in the app or is verified for the vehicle:
+ * - No VIN scanned yet: prompt to scan.
+ * - Honda detected: the app has NO verified Honda brake-pedal one-time
+ *   start code procedure, so it shows no code and no steps. A guessed
+ *   code could lock the car out. The working one-time start path today is
+ *   Emergency Key Mode (TesterPresent keepalive, adapter connected).
+ * - Other OEM: the Honda flow doesn't apply; Emergency Key Mode is the
+ *   available one-time start option.
+ */
+@Composable
+private fun OneTimeStartCard(
+    scannedVin: String,
+    detectedOem: VehicleOem,
+    onScanVin: () -> Unit
+) {
+    AISCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, AISBlue.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Key, null, tint = AISBlue, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "One-Time Start",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        when {
+            scannedVin.isBlank() -> {
+                Text(
+                    "Scan your VIN first — the app needs to know the vehicle before " +
+                        "it can show one-time start options.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onScanVin,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Scan VIN", color = AISBlue, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            detectedOem == VehicleOem.HONDA -> {
+                Text(
+                    "This VIN is a Honda / Acura. The app does not have a verified " +
+                        "Honda brake-pedal one-time start code procedure yet, so it " +
+                        "cannot show a code for this vehicle — never enter a guessed code.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "What works today: Emergency Key Mode below holds the immobilizer " +
+                        "open with the OBD adapter connected (TesterPresent keepalive). " +
+                        "Use that to start once without a working key.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "To add the brake-pedal code entry, the verified procedure for " +
+                        "this model and year is still needed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextDim
+                )
+            }
+            else -> {
+                Text(
+                    "This VIN is a ${detectedOem.displayName}, so the Honda one-time " +
+                        "start flow doesn't apply. Emergency Key Mode below is the " +
+                        "available one-time start option.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        }
     }
 }
 

@@ -53,6 +53,10 @@ fun EmissionsScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                state.error?.let { error ->
+                    ErrorBanner(message = error, onRetry = { viewModel.loadEmissionsStatus() })
+                }
+
                 if (state.isLoading) {
                     AISCard {
                         Row(verticalAlignment = Alignment.CenterVertically,
