@@ -7,6 +7,7 @@ import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.VehicleOem
+import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -21,6 +22,7 @@ data class SecurityUiState(
     val vehicleInfo: VehicleInfo = VehicleInfo(),
     val adapterCapability: AdapterCapability = AdapterCapability(),
     val detectedOem: VehicleOem = VehicleOem.GENERIC,
+    val scannedVin: String = "",
     val isLoading: Boolean = false,
     val aiExplanation: String = "",
     val isAiLoading: Boolean = false,
@@ -39,7 +41,8 @@ data class ClearResult(val success: Boolean, val message: String)
 class SecurityViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
     private val aiRepository: AIRepository,
-    private val autonomousEngine: AutonomousAIEngine
+    private val autonomousEngine: AutonomousAIEngine,
+    private val vehicleIdentity: VehicleIdentityRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SecurityUiState())
@@ -57,8 +60,17 @@ class SecurityViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
-                // Detect OEM from VIN in parallel with security status
-                val vehicleInfo = try { obdRepository.fetchVehicleInfo() } catch (e: Exception) { VehicleInfo() }
+                // Detect OEM from VIN in parallel with security status.
+                // A camera-scanned VIN fills in when the OBD VIN is blank
+                // (no adapter connected) — it never overrides a VIN read
+                // from the car itself.
+                val scannedVin = vehicleIdentity.scannedVin.value
+                val obdVehicleInfo = try { obdRepository.fetchVehicleInfo() } catch (e: Exception) { VehicleInfo() }
+                val vehicleInfo = if (obdVehicleInfo.vin.isBlank() && scannedVin.isNotBlank()) {
+                    obdVehicleInfo.copy(vin = scannedVin)
+                } else {
+                    obdVehicleInfo
+                }
                 val oem = OemSeedKeyCalculator.detectFromVin(vehicleInfo.vin)
 
                 val status = obdRepository.getSecurityStatus()
@@ -67,6 +79,7 @@ class SecurityViewModel @Inject constructor(
                         securityStatus = status,
                         vehicleInfo = vehicleInfo,
                         detectedOem = oem,
+                        scannedVin = scannedVin,
                         isLoading = false
                     )
                 }

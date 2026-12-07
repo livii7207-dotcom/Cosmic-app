@@ -132,6 +132,17 @@ class ConnectionViewModel @Inject constructor(
 
     fun getPairedDevices() {
         _screenState.update { it.copy(uiState = ConnectionUiState.Scanning) }
+        if (!bluetoothOBDManager.isBluetoothEnabled()) {
+            _screenState.update { current ->
+                current.copy(
+                    uiState = ConnectionUiState.Error(
+                        "Bluetooth is off. Turn on Bluetooth in your phone settings, " +
+                            "then tap Scan again."
+                    )
+                )
+            }
+            return
+        }
         val devices = bluetoothOBDManager.getPairedDevices()
         _screenState.update { current ->
             current.copy(

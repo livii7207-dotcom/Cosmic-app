@@ -2,9 +2,12 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ais.vehiclediagnostics.data.ai.AIRepository
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
+import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.ScanResult
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,23 +23,47 @@ data class DashboardUiState(
     val vehicleInfo: VehicleInfo = VehicleInfo(),
     val scanResult: ScanResult? = null,
     val adapterCapability: AdapterCapability = AdapterCapability(),
+    val isConnected: Boolean = false,
+    val liveValues: Map<PID, LiveDataParameter> = emptyMap(),
     val isLoading: Boolean = false,
-    val aiSummary: String = "",
     val error: String? = null
 )
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
-    private val aiRepository: AIRepository
+    private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
+    companion object {
+        /** The four health-card readings on the clean home screen. */
+        val HEALTH_PIDS = listOf(
+            PID.CONTROL_MODULE_VOLTAGE,
+            PID.FUEL_LEVEL,
+            PID.COOLANT_TEMP,
+            PID.ENGINE_LOAD
+        )
+    }
+
     init {
+        // Real connection state — the old dashboard showed "Connected" and a
+        // tier badge from default values even with no adapter at all.
+        viewModelScope.launch {
+            activeOBDManager.connectionState.collect { state ->
+                _uiState.update { it.copy(isConnected = state is ConnectionState.Connected) }
+            }
+        }
+        viewModelScope.launch {
+            activeOBDManager.adapterCapability.collect { capability ->
+                _uiState.update { it.copy(adapterCapability = capability) }
+            }
+        }
         fetchVehicleInfo()
         performFullScan()
+        readLiveValues()
     }
 
     private fun fetchVehicleInfo() {
@@ -56,16 +83,6 @@ class DashboardViewModel @Inject constructor(
             try {
                 val scanResult = obdRepository.performFullScan()
                 _uiState.update { it.copy(scanResult = scanResult, isLoading = false) }
-
-                if (scanResult.allDTCs.isNotEmpty()) {
-                    fetchAISummary(scanResult)
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            aiSummary = "No diagnostic trouble codes detected. Your vehicle systems are reporting normally."
-                        )
-                    }
-                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -77,51 +94,37 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    private fun fetchAISummary(scanResult: ScanResult) {
+    private fun readLiveValues() {
         viewModelScope.launch {
-            val currentVehicleInfo = _uiState.value.vehicleInfo
-            val result = aiRepository.explainDTCs(scanResult.allDTCs, currentVehicleInfo)
-            result.fold(
-                onSuccess = { summary ->
-                    _uiState.update { it.copy(aiSummary = summary) }
-                },
-                onFailure = { _ ->
-                    _uiState.update {
-                        it.copy(
-                            aiSummary = "AI analysis unavailable. ${scanResult.totalDTCs} code(s) detected. Check internet connection and try again."
-                        )
-                    }
-                }
-            )
+            try {
+                val values = obdRepository.readLiveValues(HEALTH_PIDS)
+                _uiState.update { it.copy(liveValues = values) }
+            } catch (_: Exception) {
+                // No adapter, or the car doesn't support a PID — the health
+                // cards show "—" instead of inventing a value.
+            }
         }
     }
 
     fun refreshScan() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null, aiSummary = "") }
+            _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val vehicleInfoDeferred = async { obdRepository.fetchVehicleInfo() }
                 val scanResultDeferred = async { obdRepository.performFullScan() }
+                val liveValuesDeferred = async { obdRepository.readLiveValues(HEALTH_PIDS) }
 
                 val vehicleInfo = vehicleInfoDeferred.await()
                 val scanResult = scanResultDeferred.await()
+                val liveValues = liveValuesDeferred.await()
 
                 _uiState.update {
                     it.copy(
                         vehicleInfo = vehicleInfo,
                         scanResult = scanResult,
+                        liveValues = liveValues,
                         isLoading = false
                     )
-                }
-
-                if (scanResult.allDTCs.isNotEmpty()) {
-                    fetchAISummary(scanResult)
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            aiSummary = "No diagnostic trouble codes detected. Your vehicle systems are reporting normally."
-                        )
-                    }
                 }
             } catch (e: Exception) {
                 _uiState.update {

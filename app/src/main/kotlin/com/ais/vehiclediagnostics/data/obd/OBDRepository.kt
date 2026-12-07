@@ -13,13 +13,28 @@ import javax.inject.Singleton
 class OBDRepository @Inject constructor(
     private val obdManager: ActiveOBDManager
 ) : OBDConnection {
-    
+
+    /**
+     * Guards against the "false healthy" bug: with no adapter connected the
+     * ELM responses come back as "NOT CONNECTED", which the parsers turn
+     * into empty DTC lists — and the Dashboard then reported "No trouble
+     * codes, your vehicle is fine" for a car that was never read. Throwing
+     * here makes the screens show an honest "connect your adapter" error
+     * instead.
+     */
+    private fun requireConnected() {
+        if (obdManager.activeType == ActiveOBDManager.ConnectionType.NONE) {
+            throw IOException("No OBD adapter connected. Connect an adapter first.")
+        }
+    }
+
     override suspend fun sendCommand(command: String): String {
         val response = obdManager.sendCommand(OBDCommand.Raw(command), 5000)
         return response.cleanResponse
     }
 
     suspend fun fetchVehicleInfo(): VehicleInfo {
+        requireConnected()
         val vinResponse = obdManager.sendCommand(OBDCommand.RequestVIN, 5000)
         val vin = OBDResponseParser.parseVIN(vinResponse) ?: ""
 
@@ -33,6 +48,7 @@ class OBDRepository @Inject constructor(
     }
 
     suspend fun performFullScan(): ScanResult {
+        requireConnected()
         val storedDTCResponse = obdManager.sendCommand(OBDCommand.RequestStoredDTCs, 10000)
         val pendingDTCResponse = obdManager.sendCommand(OBDCommand.RequestPendingDTCs, 10000)
         val permanentDTCResponse = obdManager.sendCommand(OBDCommand.RequestPermanentDTCs, 10000)
@@ -82,7 +98,32 @@ class OBDRepository @Inject constructor(
         }
     }
 
+    /**
+     * Reads a handful of live values in one pass (used by the clean home
+     * screen's health cards). Unlike [getLiveDataStream] this returns once
+     * instead of streaming forever.
+     */
+    suspend fun readLiveValues(pids: List<PID>): Map<PID, LiveDataParameter> {
+        requireConnected()
+        val results = mutableMapOf<PID, LiveDataParameter>()
+        for (pid in pids) {
+            val command = OBDCommand.Raw("${pid.mode} ${pid.code}")
+            val response = obdManager.sendCommand(command, 1000)
+            val value = parsePIDValue(pid, response)
+            if (value != null) {
+                results[pid] = LiveDataParameter(
+                    pid = pid,
+                    value = value,
+                    rawValue = response.cleanResponse,
+                    isAbnormal = pid.isAbnormal(value)
+                )
+            }
+        }
+        return results
+    }
+
     suspend fun getEmissionsStatus(): EmissionsStatus {
+        requireConnected()
         val readinessResponse = obdManager.sendCommand(OBDCommand.ReadinessMoniorsStatus, 2000)
         val milResponse = obdManager.sendCommand(OBDCommand.MonitorStatus, 2000)
 

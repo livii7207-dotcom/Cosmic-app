@@ -1,0 +1,222 @@
+package com.ais.vehiclediagnostics.presentation.screen.payperkey
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.billing.PaymentStatus
+import com.ais.vehiclediagnostics.presentation.components.AISCard
+import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
+import com.ais.vehiclediagnostics.presentation.theme.*
+
+/**
+ * PayPerKeyScreen: Program ONE key for $19.99, no subscription.
+ *
+ * The UI and the key-programming flow are wired, but no real payment is
+ * connected in this build — the pay button is disabled until Google Play
+ * Billing is set up (see RELEASE_CHECKLIST.md). Nothing here charges a
+ * card. A clearly labelled test credit lets Liv try the flow end to end
+ * for free; a credit is only spent after a key programs successfully.
+ */
+@Composable
+fun PayPerKeyScreen(
+    navController: NavController,
+    viewModel: PayPerKeyViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundDark)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        AISTopBar(
+            title = "Program a Key",
+            subtitle = "\$19.99 per key — no subscription",
+            onBackClick = { navController.popBackStack() }
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Price card
+            AISCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, AISBlue.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.VpnKey, null, tint = AISBlue, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "\$19.99",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = TextPrimary, fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "one key · pay per key · no subscription",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary, textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Programs one blank fob or transponder key for your vehicle " +
+                            "using the OBD adapter. Needs a Full-tier adapter and a " +
+                            "readable security PIN — most 2016+ cars need dealer tools instead.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary, textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Credits
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Key credits",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "${state.keyCredits}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = AISBlue, fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "A credit is spent only after a key programs successfully. " +
+                        "Failed attempts never use a credit.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+
+            // Payment status — honest placeholder, no real charging yet
+            if (state.paymentStatus == PaymentStatus.NOT_CONFIGURED) {
+                AISCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, StatusWarning.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                ) {
+                    Text(
+                        "Payments aren't connected yet",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = StatusWarning, fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Real \$19.99 payments need Google Play Billing set up first. " +
+                            "No card is charged in this build. Until then, use a free test " +
+                            "credit below to try the key-programming flow.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+
+            // Program button
+            Button(
+                onClick = { viewModel.programOneKey() },
+                enabled = state.keyCredits > 0 && !state.isWorking,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AISBlue,
+                    contentColor = Color(0xFF080C10),
+                    disabledContainerColor = SurfaceVariant,
+                    disabledContentColor = TextDim
+                )
+            ) {
+                if (state.isWorking) {
+                    LoadingSpinner(size = 18.dp, color = Color(0xFF080C10))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Programming key...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(Icons.Default.Key, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (state.keyCredits > 0) "Program one key  (1 credit)" else "Program one key",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Test credit (clearly labelled, no charge)
+            OutlinedButton(
+                onClick = { viewModel.grantTestCredit() },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Add a free test credit (no charge)", color = TextSecondary)
+            }
+
+            state.resultMessage?.let { message ->
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StatusGood,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            state.errorMessage?.let { message ->
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StatusCritical,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Text(
+                "Keep the OBD adapter plugged in and the ignition on while programming. " +
+                    "Programming at low battery voltage can corrupt the ECU — the app checks voltage first.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextDim,
+                textAlign = TextAlign.Center,
+                lineHeight = 18.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(80.dp))
+        }
+    }
+}

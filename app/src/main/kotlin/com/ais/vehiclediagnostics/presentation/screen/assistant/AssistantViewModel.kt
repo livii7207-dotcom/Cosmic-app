@@ -7,6 +7,8 @@ import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
 import com.ais.vehiclediagnostics.data.diagnostics.AutoSanitizeEngine
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.SecurityProtocol
 import com.ais.vehiclediagnostics.data.voice.ORIONVoiceEngine
@@ -25,7 +27,7 @@ data class AssistantUiState(
     val inputText: String = "",
     val isTyping: Boolean = false,
     val isMuted: Boolean = false,
-    val floatingSuggestions: List<String> = listOf("BYPASS", "DASH CLEAR", "PROGRAM KEY", "HEALTH SCAN"),
+    val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "BYPASS"),
     val liveMetrics: Map<String, String> = emptyMap(),
     val voiceState: VoiceState = VoiceState()
 )
@@ -34,6 +36,7 @@ data class AssistantUiState(
 class AssistantViewModel @Inject constructor(
     private val aiRepository: AIRepository,
     private val obdRepository: OBDRepository,
+    private val activeOBDManager: ActiveOBDManager,
     private val voiceManager: VoiceManager,
     private val orionVoiceEngine: ORIONVoiceEngine,
     private val securityProtocol: SecurityProtocol,
@@ -52,6 +55,11 @@ class AssistantViewModel @Inject constructor(
         if (inputState == VoiceInputState.LISTENING) OrbState.LISTENING else currentOrb
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OrbState.IDLE)
 
+    /** Real connection state — the old screen faked this with a local toggle. */
+    val isConnected: StateFlow<Boolean> = activeOBDManager.connectionState
+        .map { it is ConnectionState.Connected }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     init {
         // Wire voice recognition → sendMessage
         voiceManager.onSpeechResult = { recognized ->
@@ -66,10 +74,9 @@ class AssistantViewModel @Inject constructor(
             }
         }
 
-        // Start Auto-Sanitize Engine
-        autoSanitizeEngine.startMonitoring(viewModelScope) {
-            obdRepository.performFullScan().storedDTCs
-        }
+        // Auto-Sanitize is OFF by default and is only started from Settings
+        // when the user turns it on. Starting it here ran a full OBD scan
+        // every 2 seconds — even with no adapter connected.
 
         // Observe Auto-Sanitize events for voice feedback
         viewModelScope.launch {
@@ -78,24 +85,11 @@ class AssistantViewModel @Inject constructor(
             }
         }
 
-        // Initial Greeting with Status Report
+        // Short greeting — the old one was a wall of text listing every
+        // capability. Keep it to one line; the suggestions below show
+        // what to do next.
         viewModelScope.launch {
-            orionVoiceEngine.setUserName("Joshua")
-            
-            val initialMessage = "Welcome to ORION. I'm your vehicle diagnostics AI assistant.\n\n" +
-                "**Current Capabilities:**\n" +
-                "• Real-time OBD-II diagnostics and fault code analysis\n" +
-                "• Live vehicle data monitoring and interpretation\n" +
-                "• Immobilizer bypass and security code procedures\n" +
-                "• Dashboard clearing and module diagnostics\n" +
-                "• Key programming and transponder management\n" +
-                "• Battery and electrical system analysis\n" +
-                "• CAN-bus communication diagnostics\n\n" +
-                "**To get started:**\n" +
-                "1. Connect an OBD-II adapter via Bluetooth\n" +
-                "2. Ask me about your vehicle's status\n" +
-                "3. I'll provide real-time diagnostics and guidance\n\n" +
-                "What would you like to know about your vehicle?"
+            val initialMessage = "Hi, I'm ORION. Connect your adapter and ask me about your car — or tap a suggestion below."
             
             _uiState.update { state ->
                 state.copy(
@@ -141,11 +135,35 @@ class AssistantViewModel @Inject constructor(
                     if (!_uiState.value.isMuted) voiceManager.speak(response)
                     _orbState.value = OrbState.IDLE
                 }.onFailure {
-                    _uiState.update { it.copy(isTyping = false) }
+                    // Show the failure in chat — the old code only flipped
+                    // the orb to ALERT and left the user staring at nothing.
+                    _uiState.update { state ->
+                        state.copy(
+                            isTyping = false,
+                            messages = state.messages + listOf(
+                                ChatMessage(MessageRole.USER, text),
+                                ChatMessage(
+                                    MessageRole.ASSISTANT,
+                                    "I couldn't reach the AI right now. Check your connection and try again."
+                                )
+                            )
+                        )
+                    }
                     _orbState.value = OrbState.ALERT
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isTyping = false) }
+                _uiState.update { state ->
+                    state.copy(
+                        isTyping = false,
+                        messages = state.messages + listOf(
+                            ChatMessage(MessageRole.USER, text),
+                            ChatMessage(
+                                MessageRole.ASSISTANT,
+                                "I couldn't reach the AI right now. Check your connection and try again."
+                            )
+                        )
+                    )
+                }
                 _orbState.value = OrbState.ALERT
             }
         }
@@ -214,8 +232,30 @@ class AssistantViewModel @Inject constructor(
 
     private suspend fun performHealthScan() {
         _orbState.value = OrbState.THINKING
-        obdRepository.performFullScan()
-        _orbState.value = OrbState.IDLE
+        try {
+            val scan = obdRepository.performFullScan()
+            val count = scan.totalDTCs
+            val summary = if (count == 0) {
+                "Health scan complete — no trouble codes found. Your car looks good."
+            } else {
+                val codes = scan.allDTCs.joinToString(", ") { it.code }
+                "Health scan complete — $count code${if (count != 1) "s" else ""} found: $codes. See the Scan tab for details."
+            }
+            _uiState.update { state ->
+                state.copy(messages = state.messages + ChatMessage(MessageRole.ASSISTANT, summary))
+            }
+            _orbState.value = OrbState.IDLE
+        } catch (e: Exception) {
+            _uiState.update { state ->
+                state.copy(
+                    messages = state.messages + ChatMessage(
+                        MessageRole.ASSISTANT,
+                        "Health scan couldn't run: ${e.message}"
+                    )
+                )
+            }
+            _orbState.value = OrbState.ALERT
+        }
     }
 
     fun toggleListening() {

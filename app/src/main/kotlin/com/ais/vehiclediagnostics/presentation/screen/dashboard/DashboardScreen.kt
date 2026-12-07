@@ -2,7 +2,6 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -16,12 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -29,66 +25,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
-import com.ais.vehiclediagnostics.domain.model.ScanResult
-import com.ais.vehiclediagnostics.domain.model.VehicleHealthLevel
+import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
+import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
-import com.ais.vehiclediagnostics.presentation.components.AIOrb
+import com.ais.vehiclediagnostics.presentation.components.AISCard
+import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
-import com.ais.vehiclediagnostics.presentation.components.OrbState
-import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.theme.*
 
-// ── Feature tile model ────────────────────────────────────────────────────────
-
-private data class FeatureTile(
-    val label: String,
-    val sublabel: String,
-    val icon: ImageVector,
-    val route: String,
-    val glowColor: Color,
-    val borderColor: Color
-)
-
-private fun buildTiles(scanResult: ScanResult?): List<FeatureTile> {
-    val dtcCount = scanResult?.totalDTCs ?: 0
-    val paramCount = 32 // typical live-data parameter count
-    return listOf(
-        FeatureTile(
-            label = "System Health",
-            sublabel = if (dtcCount > 0) "$dtcCount Issues Detected" else "All Systems OK",
-            icon = Icons.Default.Warning,
-            route = "diagnostics",
-            glowColor = if (dtcCount > 0) StatusCritical else StatusGood,
-            borderColor = if (dtcCount > 0) GlowRed else GlowGreen
-        ),
-        FeatureTile(
-            label = "Live Data",
-            sublabel = "$paramCount Parameters",
-            icon = Icons.Default.ShowChart,
-            route = "livedata",
-            glowColor = AISBlue,
-            borderColor = GlowBlue
-        ),
-        FeatureTile(
-            label = "Security",
-            sublabel = "Immo & Keys",
-            icon = Icons.Default.Lock,
-            route = "security",
-            glowColor = AISVioletLight,
-            borderColor = GlowViolet
-        ),
-        FeatureTile(
-            label = "Emissions",
-            sublabel = "Readiness Tests",
-            icon = Icons.Default.Air,
-            route = "emissions",
-            glowColor = AISTeal,
-            borderColor = GlowCyan
-        )
-    )
-}
-
 // ── Screen ────────────────────────────────────────────────────────────────────
+//
+// Clean home: one vehicle status at the top, four essential health cards,
+// one clear primary action, plenty of spacing. Chat and detail screens live
+// behind the bottom tabs and the quiet links below — not on this screen.
 
 @Composable
 fun DashboardScreen(
@@ -96,163 +45,173 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val tiles = buildTiles(uiState.scanResult)
+    val dtcCount = uiState.scanResult?.totalDTCs ?: 0
+
+    val (statusText, statusColor) = when {
+        !uiState.isConnected -> "Not connected" to TextDim
+        dtcCount > 0 -> "$dtcCount issue${if (dtcCount != 1) "s" else ""} found" to StatusWarning
+        uiState.isLoading -> "Checking vehicle…" to TextSecondary
+        else -> "All clear" to StatusGood
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF060D1A),
-                        BackgroundDark,
-                        Color(0xFF04080F)
-                    )
-                )
-            )
+            .background(BackgroundDark)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding().navigationBarsPadding()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // ── Vehicle hero card ─────────────────────────────────────────────
+            Spacer(Modifier.height(8.dp))
+
+            // ── One clear vehicle status ────────────────────────────────────
             VehicleHeroCard(
                 vehicleInfo = uiState.vehicleInfo,
                 adapterCapability = uiState.adapterCapability,
+                isConnected = uiState.isConnected,
+                statusText = statusText,
+                statusColor = statusColor,
                 isLoading = uiState.isLoading,
                 onRefresh = viewModel::refreshScan
             )
 
-            Spacer(Modifier.height(20.dp))
+            // ── Honest error state (was silently swallowed before) ─────────
+            uiState.error?.let { error ->
+                ErrorBanner(message = error, onRetry = viewModel::refreshScan)
+            }
 
-            // ── Feature tile grid (2 × 2) ─────────────────────────────────────
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                tiles.chunked(2).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        row.forEach { tile ->
-                            FeatureTileCard(
-                                tile = tile,
-                                onClick = { navController.navigate(tile.route) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
+            // ── Four essential health cards ────────────────────────────────
+            Text(
+                "Vehicle health",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BatteryCard(
+                        value = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE],
+                        modifier = Modifier.weight(1f)
+                    )
+                    FuelCard(
+                        value = uiState.liveValues[PID.FUEL_LEVEL],
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    EngineCard(
+                        coolantTemp = uiState.liveValues[PID.COOLANT_TEMP],
+                        engineLoad = uiState.liveValues[PID.ENGINE_LOAD],
+                        modifier = Modifier.weight(1f)
+                    )
+                    TireCard(modifier = Modifier.weight(1f))
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
-
-            // ── Engage Agent button ───────────────────────────────────────────
-            EngageAgentButton(onClick = { navController.navigate("assistant") })
-
-            Spacer(Modifier.height(12.dp))
-
-            // ── Tagline ───────────────────────────────────────────────────────
-            Text(
-                text = "Cosmic Auto Intelligence",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 15.sp
-                ),
-                color = AISBlue.copy(alpha = 0.75f)
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            // ── Orbital orb hero ──────────────────────────────────────────────
-            val orbState = when {
-                uiState.isLoading -> OrbState.THINKING
-                (uiState.scanResult?.totalDTCs ?: 0) > 0 -> OrbState.ALERT
-                else -> OrbState.IDLE
+            // ── One clear primary action ────────────────────────────────────
+            if (!uiState.isConnected) {
+                Button(
+                    onClick = { navController.navigate("connection") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AISBlue,
+                        contentColor = Color(0xFF080C10)
+                    )
+                ) {
+                    Text("Connect your adapter", fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = { viewModel.refreshScan() },
+                    enabled = !uiState.isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AISBlue,
+                        contentColor = Color(0xFF080C10),
+                        disabledContainerColor = SurfaceVariant,
+                        disabledContentColor = TextDim
+                    )
+                ) {
+                    if (uiState.isLoading) {
+                        LoadingSpinner(size = 18.dp, color = Color(0xFF080C10))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Run health scan", fontWeight = FontWeight.Bold)
+                }
             }
-            AIOrb(
-                state = orbState,
-                size = 72.dp
-            )
 
-            Spacer(Modifier.height(8.dp))
-
-            // ── AI insight strip ──────────────────────────────────────────────
-            if (uiState.aiSummary.isNotEmpty()) {
-                AIInsightStrip(text = uiState.aiSummary)
-                Spacer(Modifier.height(16.dp))
+            // ── Quiet links to detail screens ───────────────────────────────
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { navController.navigate("security") }) {
+                    Text("Security", color = TextSecondary)
+                }
+                Text("·", color = TextDim)
+                TextButton(onClick = { navController.navigate("emissions") }) {
+                    Text("Emissions", color = TextSecondary)
+                }
+                Text("·", color = TextDim)
+                TextButton(onClick = { navController.navigate("settings") }) {
+                    Text("Settings", color = TextSecondary)
+                }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(80.dp))
         }
     }
 }
 
-// ── Vehicle hero card ─────────────────────────────────────────────────────────
+// ── Vehicle hero — one status, calm styling ───────────────────────────────────
 
 @Composable
 private fun VehicleHeroCard(
     vehicleInfo: VehicleInfo,
     adapterCapability: AdapterCapability,
+    isConnected: Boolean,
+    statusText: String,
+    statusColor: Color,
     isLoading: Boolean,
     onRefresh: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0B1830), Color(0xFF060D1A))
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, AISBlue.copy(alpha = 0.4f), Color.Transparent)
-                ),
-                shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
-            )
-            .padding(horizontal = 20.dp, vertical = 18.dp)
-    ) {
+    AISCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                // Connection status
+                // Real connection status — the old hero always said "Connected".
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(StatusGood)
+                            .background(statusColor)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "Connected",
+                        statusText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = StatusGood,
+                        color = statusColor,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
                 Spacer(Modifier.height(6.dp))
-
-                // ORION branding
-                Text(
-                    "ORION",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AISBlue,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 4.sp
-                )
 
                 Text(
                     text = if (vehicleInfo.hasVin) vehicleInfo.displayName else "Vehicle Diagnostics",
@@ -271,42 +230,39 @@ private fun VehicleHeroCard(
                     )
                 }
 
-                Spacer(Modifier.height(8.dp))
-
-                // Adapter tier badge
-                val tierColor = when (adapterCapability.tier) {
-                    AdapterTier.BASIC -> StatusUnknown
-                    AdapterTier.MID   -> AISBlue
-                    AdapterTier.FULL  -> StatusGood
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(tierColor.copy(alpha = 0.12f))
-                        .border(1.dp, tierColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        adapterCapability.tier.name + " ADAPTER",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tierColor,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp
-                    )
+                if (isConnected) {
+                    Spacer(Modifier.height(8.dp))
+                    val tierColor = when (adapterCapability.tier) {
+                        AdapterTier.BASIC -> StatusUnknown
+                        AdapterTier.MID -> AISBlue
+                        AdapterTier.FULL -> StatusGood
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(tierColor.copy(alpha = 0.12f))
+                            .border(1.dp, tierColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            adapterCapability.tier.name + " ADAPTER",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tierColor,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.sp
+                        )
+                    }
                 }
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                // Car icon
+                // Vehicle visual — a true 3D car render needs a model asset;
+                // the existing car icon is kept as the calm placeholder.
                 Box(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.radialGradient(
-                                listOf(AISBlue.copy(alpha = 0.15f), Color.Transparent)
-                            )
-                        )
+                        .background(AISBlue.copy(alpha = 0.08f))
                         .border(1.dp, AISBlue.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -320,7 +276,6 @@ private fun VehicleHeroCard(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Refresh
                 IconButton(
                     onClick = onRefresh,
                     modifier = Modifier.size(36.dp)
@@ -336,147 +291,85 @@ private fun VehicleHeroCard(
     }
 }
 
-// ── Feature tile card ─────────────────────────────────────────────────────────
+// ── Health cards ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun FeatureTileCard(
-    tile: FeatureTile,
-    onClick: () -> Unit,
+private fun HealthCard(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    status: String,
+    statusColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        tile.glowColor.copy(alpha = 0.08f),
-                        CardBackground
-                    )
-                )
-            )
-            .border(
-                width = 1.5.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        tile.glowColor.copy(alpha = 0.6f),
-                        tile.borderColor.copy(alpha = 0.25f)
-                    )
-                ),
-                shape = RoundedCornerShape(16.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(16.dp)
-    ) {
-        Column {
-            // Icon row
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(tile.glowColor.copy(alpha = 0.15f))
-                        .border(1.dp, tile.glowColor.copy(alpha = 0.35f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        tile.icon, null,
-                        tint = tile.glowColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                tile.label,
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                tile.sublabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = tile.glowColor.copy(alpha = 0.85f),
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+    AISCard(modifier = modifier) {
+        Icon(icon, null, tint = AISBlue, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.headlineSmall,
+            color = TextPrimary,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(status, style = MaterialTheme.typography.bodySmall, color = statusColor)
     }
 }
 
-// ── Engage Agent button ───────────────────────────────────────────────────────
-
 @Composable
-private fun EngageAgentButton(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .padding(horizontal = 24.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(50.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        AISVioletDark.copy(alpha = 0.85f),
-                        Color(0xFF0B2558).copy(alpha = 0.9f),
-                        AISVioletDark.copy(alpha = 0.85f)
-                    )
-                )
-            )
-            .border(
-                width = 2.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(AISBlue.copy(alpha = 0.9f), AISVioletLight, AISBlue.copy(alpha = 0.9f))
-                ),
-                shape = RoundedCornerShape(50.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Stars, null, tint = AISBlue, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "Talk to ORION",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-        }
+private fun BatteryCard(value: LiveDataParameter?, modifier: Modifier = Modifier) {
+    val volts = value?.value
+    val (display, status, color) = when {
+        volts == null -> Triple("—", "Connect adapter to read", TextDim)
+        volts >= 12.4 -> Triple("%.1f V".format(volts), "Good", StatusGood)
+        volts >= 11.8 -> Triple("%.1f V".format(volts), "Monitor", StatusWarning)
+        else -> Triple("%.1f V".format(volts), "Low — check battery", StatusCritical)
     }
+    HealthCard(Icons.Default.BatteryChargingFull, "Battery", display, status, color, modifier)
 }
 
-// ── AI insight strip ──────────────────────────────────────────────────────────
+@Composable
+private fun FuelCard(value: LiveDataParameter?, modifier: Modifier = Modifier) {
+    val level = value?.value
+    val (display, status, color) = when {
+        level == null -> Triple("—", "Connect adapter to read", TextDim)
+        level < 15.0 -> Triple("%.0f%%".format(level), "Low fuel", StatusWarning)
+        else -> Triple("%.0f%%".format(level), "OK", StatusGood)
+    }
+    HealthCard(Icons.Default.LocalGasStation, "Fuel", display, status, color, modifier)
+}
 
 @Composable
-private fun AIInsightStrip(text: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(CardBackground)
-            .border(1.dp, AISBlue.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-            .padding(14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(
-                Icons.Default.Psychology, null,
-                tint = AISBlue,
-                modifier = Modifier.size(16.dp).padding(top = 2.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                lineHeight = 18.sp
-            )
-        }
+private fun EngineCard(
+    coolantTemp: LiveDataParameter?,
+    engineLoad: LiveDataParameter?,
+    modifier: Modifier = Modifier
+) {
+    val temp = coolantTemp?.value
+    val load = engineLoad?.value
+    val loadSuffix = load?.let { " · Load %.0f%%".format(it) } ?: ""
+    val (display, status, color) = when {
+        temp == null -> Triple("—", "Connect adapter to read", TextDim)
+        temp in 80.0..110.0 -> Triple("%.0f°C".format(temp), "Normal$loadSuffix", StatusGood)
+        temp < 80.0 -> Triple("%.0f°C".format(temp), "Warming up$loadSuffix", TextSecondary)
+        else -> Triple("%.0f°C".format(temp), "Overheating — check now$loadSuffix", StatusCritical)
     }
+    HealthCard(Icons.Default.Thermostat, "Engine", display, status, color, modifier)
+}
+
+@Composable
+private fun TireCard(modifier: Modifier = Modifier) {
+    // Tire pressure is not readable over standard OBD-II — it needs
+    // manufacturer-specific TPMS access the app does not have yet. The card
+    // says so plainly instead of inventing a pressure reading.
+    HealthCard(
+        Icons.Default.Circle,
+        "Tires",
+        "—",
+        "Not readable via standard OBD-II",
+        TextDim,
+        modifier
+    )
 }

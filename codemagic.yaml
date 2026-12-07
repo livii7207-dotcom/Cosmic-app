@@ -32,7 +32,44 @@ workflows:
     publishing:
       email:
         recipients:
-          - user@example.com # Replace with your email if needed
+          - livii7207@gmail.com
+        notify:
+          success: true
+          failure: true
+
+  # Manual-only release workflow: run it from the Codemagic UI once a
+  # keystore is uploaded (see RELEASE_CHECKLIST.md). It has no push
+  # trigger on purpose — a signed release should never happen by accident.
+  # Signing reads KEYSTORE_PATH / KEYSTORE_PASSWORD / KEY_ALIAS /
+  # KEY_PASSWORD from the environment; without them the build fails at
+  # the signing step with a clear error.
+  android-release-apk:
+    name: Cosmic Release APK (signed)
+    max_build_duration: 60
+    instance_type: mac_mini_m1
+    environment:
+      groups:
+        - ai_credentials
+      vars:
+        AI_API_KEY: "PLACEHOLDER_KEY" # Should be set in Codemagic environment variables
+      java: 17
+    scripts:
+      - name: Set up local.properties and AI key
+        script: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          if [ ! -z "$AI_API_KEY" ] && [ "$AI_API_KEY" != "PLACEHOLDER_KEY" ]; then
+            sed -i "s/AI_API_KEY=.*/AI_API_KEY=$AI_API_KEY/" gradle.properties
+          fi
+      - name: Build signed release APK
+        script: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+    artifacts:
+      - app/build/outputs/apk/release/*.apk
+    publishing:
+      email:
+        recipients:
+          - livii7207@gmail.com
         notify:
           success: true
           failure: true

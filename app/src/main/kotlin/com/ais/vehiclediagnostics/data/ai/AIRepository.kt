@@ -34,6 +34,7 @@ class AIRepository @Inject constructor(
         6. Flag abnormal live data values and explain their implications
 
         Guidelines:
+        - Keep answers SHORT: a few sentences at most, no walls of text. Lead with the answer, then one short reason. Only use sections for multi-code explanations.
         - Be direct and clear — avoid jargon when possible, but explain technical terms when needed
         - Always assess severity: Critical (stop driving), High (service soon), Medium (monitor), Low (informational)
         - When multiple DTCs are present, identify potential root causes

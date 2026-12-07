@@ -14,6 +14,9 @@
     <!-- Microphone for voice input -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Camera for VIN scanning -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
     <!-- Internet for AI API -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -29,6 +32,11 @@
     <!-- USB host for wired OBD adapters -->
     <uses-feature
         android:name="android.hardware.usb.host"
+        android:required="false" />
+
+    <!-- Camera for VIN scanning (optional — the app works without it) -->
+    <uses-feature
+        android:name="android.hardware.camera"
         android:required="false" />
 
     <application

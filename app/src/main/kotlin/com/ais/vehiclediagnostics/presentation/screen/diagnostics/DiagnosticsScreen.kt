@@ -62,6 +62,12 @@ fun DiagnosticsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
+                state.error?.let { error ->
+                    item {
+                        ErrorBanner(message = error, onRetry = { viewModel.performScan() })
+                    }
+                }
+
                 // AI Orb + status
                 item {
                     Row(

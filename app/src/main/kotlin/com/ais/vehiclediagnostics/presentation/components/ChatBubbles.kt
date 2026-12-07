@@ -46,7 +46,7 @@ fun ChatHistory(
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(messages.reversed(), key = { it.id }) { message ->
+            items(messages.reversed(), key = { it.timestamp }) { message ->
                 ChatBubble(
                     message = message,
                     modifier = Modifier.animateItem(

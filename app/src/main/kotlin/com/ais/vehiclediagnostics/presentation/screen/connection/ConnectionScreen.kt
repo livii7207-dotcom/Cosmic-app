@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NavigateNext
@@ -62,6 +63,7 @@ import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.OrbState
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
+import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.AISBlueDark
 import com.ais.vehiclediagnostics.presentation.theme.AISVioletLight
@@ -147,7 +149,8 @@ fun ConnectionScreen(
                             onScanClick = { viewModel.getPairedDevices() },
                             onDeviceClick = { device -> viewModel.connectToDevice(device) },
                             onUsbDeviceClick = { device -> viewModel.connectToUsbDevice(device) },
-                            onDemoMode = { viewModel.enterDemoMode() }
+                            onDemoMode = { viewModel.enterDemoMode() },
+                            onScanVin = { navController.navigate(Routes.VIN_SCAN) }
                         )
                     }
 
@@ -238,12 +241,18 @@ private fun DisconnectedContent(
     onScanClick: () -> Unit,
     onDeviceClick: (BluetoothDevice) -> Unit,
     onUsbDeviceClick: (UsbDevice) -> Unit,
-    onDemoMode: () -> Unit
+    onDemoMode: () -> Unit,
+    onScanVin: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // First-run guide — three plain steps, no jargon.
+        GuideCard()
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         if (!hasPermission) {
             PermissionRequiredCard(
                 shouldShowRationale = shouldShowRationale,
@@ -383,7 +392,72 @@ private fun DisconnectedContent(
                 }
             }
         }
+
+        // No adapter yet? The camera VIN scan identifies the vehicle without one.
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedButton(
+            onClick = onScanVin,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = AISBlue)
+        ) {
+            Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Scan VIN with camera",
+                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.5.sp),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
+}
+
+@Composable
+private fun GuideCard() {
+    AISCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            "Connect your adapter",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        GuideStep("1", "Plug the OBD-II adapter into the port under your dashboard, usually left of the steering wheel.")
+        GuideStep("2", "Pair the adapter in your phone's Bluetooth settings.")
+        GuideStep("3", "Tap Scan for adapters below and pick it from the list.")
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            "No adapter yet? You can still scan your VIN with the camera below.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+    }
+}
+
+@Composable
+private fun GuideStep(number: String, text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            number,
+            style = MaterialTheme.typography.bodyMedium,
+            color = AISBlue,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Spacer(modifier = Modifier.height(8.dp))
 }
 
 @Composable
