@@ -446,15 +446,21 @@ fun SecurityScreen(
                         }
 
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
+                        // Primary action on this screen: expressive pill button.
+                        Button(
                             onClick = { navController.navigate("payperkey") },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AISBlue,
+                                contentColor = Color(0xFF0B0E14)
+                            )
                         ) {
                             Icon(Icons.Default.VpnKey, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Program a key — \$19.99", fontWeight = FontWeight.SemiBold, color = AISBlue)
+                            Text("Program a key — \$19.99", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

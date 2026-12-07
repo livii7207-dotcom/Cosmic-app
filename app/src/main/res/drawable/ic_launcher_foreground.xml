@@ -1,39 +1,94 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground: a single thick-line key silhouette, angled
+     diagonally, with teeth at the tip forming a subtle pulse line.
+     The key is filled with the electric violet → cyan gradient; the rest
+     of the icon is plain. No text, no car, no orb, no neon.
+     Drawn inside the 66dp safe zone of the 108dp viewport. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    
-    <!-- Soft Cyan Outer Glow -->
-    <path
-        android:pathData="M54,54m-28,0a28,28 0,1 1,56 0a28,28 0,1 1,-56 0">
-        <aapt:attr name="android:fillColor">
+    <group>
+        <!-- Key bow: ring, top-left -->
+        <path
+            android:fillType="evenOdd"
+            android:pathData="M34,22
+                a12,12 0 1,1 -0.01,0
+                Z
+                M34,28.5
+                a5.5,5.5 0 1,1 -0.01,0
+                Z">
             <gradient
-                android:centerX="54"
-                android:centerY="54"
-                android:gradientRadius="28"
-                android:type="radial">
-                <item android:offset="0.0" android:color="#00FFFF" />
-                <item android:offset="1.0" android:color="#0000FFFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- White Inner Core -->
-    <path
-        android:pathData="M54,54m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0">
-        <aapt:attr name="android:fillColor">
+                android:type="linear"
+                android:startX="22"
+                android:startY="22"
+                android:endX="86"
+                android:endY="86"
+                android:startColor="#7C6CFF"
+                android:endColor="#4DD8FF" />
+        </path>
+        <!-- Key shaft: thick diagonal bar -->
+        <path
+            android:pathData="M38.8,45.2
+                L45.2,38.8
+                L79.2,72.8
+                L72.8,79.2
+                Z">
             <gradient
-                android:centerX="54"
-                android:centerY="54"
-                android:gradientRadius="14"
-                android:type="radial">
-                <item android:offset="0.0" android:color="#FFFFFF" />
-                <item android:offset="1.0" android:color="#00FFFFFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    
+                android:type="linear"
+                android:startX="22"
+                android:startY="22"
+                android:endX="86"
+                android:endY="86"
+                android:startColor="#7C6CFF"
+                android:endColor="#4DD8FF" />
+        </path>
+        <!-- Teeth at the tip: short, tall, short — a subtle pulse line -->
+        <path
+            android:pathData="M58.5,64.9
+                L61.3,67.7
+                L57.8,71.2
+                L55.0,68.4
+                Z">
+            <gradient
+                android:type="linear"
+                android:startX="22"
+                android:startY="22"
+                android:endX="86"
+                android:endY="86"
+                android:startColor="#7C6CFF"
+                android:endColor="#4DD8FF" />
+        </path>
+        <path
+            android:pathData="M62.6,69.0
+                L65.4,71.8
+                L59.0,78.2
+                L56.2,75.4
+                Z">
+            <gradient
+                android:type="linear"
+                android:startX="22"
+                android:startY="22"
+                android:endX="86"
+                android:endY="86"
+                android:startColor="#7C6CFF"
+                android:endColor="#4DD8FF" />
+        </path>
+        <path
+            android:pathData="M66.6,73.0
+                L69.4,75.8
+                L65.9,79.3
+                L63.1,76.5
+                Z">
+            <gradient
+                android:type="linear"
+                android:startX="22"
+                android:startY="22"
+                android:endX="86"
+                android:endY="86"
+                android:startColor="#7C6CFF"
+                android:endColor="#4DD8FF" />
+        </path>
+    </group>
 </vector>
