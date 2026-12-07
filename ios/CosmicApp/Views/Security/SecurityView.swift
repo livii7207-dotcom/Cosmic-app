@@ -6,6 +6,7 @@ struct SecurityView: View {
     @State private var showBypassConfirm = false
     @State private var showClearConfirm = false
     @State private var showKeyVault = false
+    @State private var showSettings = false
 
     var body: some View {
         NavigationView {
@@ -28,6 +29,7 @@ struct SecurityView: View {
                             actionsCard
                             keyCodeCard
                             keyVaultCard
+                            legalCard
 
                             if !vm.aiExplanation.isEmpty {
                                 AIInsightCard(text: vm.aiExplanation, isLoading: vm.isAnalyzing)
@@ -41,6 +43,14 @@ struct SecurityView: View {
             .navigationTitle("Security")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .foregroundColor(AppTheme.neonBlue)
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         Task { await vm.loadStatus() }
@@ -73,11 +83,41 @@ struct SecurityView: View {
                 Text(vm.successMessage ?? "")
             }
             .sheet(isPresented: $showKeyVault) { KeyVaultView() }
+            .sheet(isPresented: $showSettings) { SettingsView() }
         }
         .onAppear {
             vm.inject(obd: obdManager)
             Task { await vm.loadStatus() }
         }
+    }
+
+    // MARK: - Legal & key safety
+
+    private var legalCard: some View {
+        NavigationLink(destination: LegalView()) {
+            HStack(spacing: 12) {
+                Image(systemName: "doc.text.fill")
+                    .foregroundColor(AppTheme.neonBlue)
+                    .font(.system(size: 18))
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Legal & key safety")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(AppTheme.textPrimary)
+                    Text("Only program keys on a car you own or are allowed to work on. It can fail — and in rare cases affect starting. Read the terms, privacy and liability notes.")
+                        .font(.system(size: 12))
+                        .foregroundColor(AppTheme.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundColor(AppTheme.textDim)
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .padding()
+            .cosmicCard()
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal)
     }
 
     // MARK: - My Keys (key vault)

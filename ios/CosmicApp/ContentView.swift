@@ -33,6 +33,7 @@ enum AppTab: Int, CaseIterable {
 
 struct ContentView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
+    @StateObject private var legalAcceptance = LegalAcceptance.shared
     @State private var selectedTab: AppTab = .assistant
     @State private var showConnection = false
 
@@ -40,7 +41,11 @@ struct ContentView: View {
         ZStack {
             AppTheme.backgroundDark.ignoresSafeArea()
 
-            if obdManager.connectionState == .disconnected && !obdManager.isDemoMode {
+            if !legalAcceptance.hasAccepted {
+                // First run only: legal screen before the app can be used.
+                // Returning users who already accepted skip straight past.
+                LegalOnboardingView()
+            } else if obdManager.connectionState == .disconnected && !obdManager.isDemoMode {
                 ConnectionView(showAsSheet: false)
             } else {
                 mainTabView
