@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.data.security
 
+import com.ais.vehiclediagnostics.data.obd.OBDResponseParser
 import com.ais.vehiclediagnostics.domain.model.IgnitionState
 import com.ais.vehiclediagnostics.domain.model.KeyPinState
 import kotlinx.coroutines.delay
@@ -38,14 +39,15 @@ class SecurityProtocol @Inject constructor(
      */
     suspend fun clearDiagnosticCodes(): Result<String> {
         return try {
-            // OBD-II Mode 04 command
-            val command = "04"
+            // OBD-II Mode 04 command. Its positive response is 0x44 —
+            // an empty reply, "NO DATA" or an ELM "OK" is not proof the
+            // codes were cleared.
             val response = obdConnection.sendCommand(command)
 
-            if (response.contains("OK") || response.isEmpty()) {
+            if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x44)) {
                 Result.success("All diagnostic codes cleared successfully.")
             } else {
-                Result.failure(Exception("Failed to clear codes: $response"))
+                Result.failure(Exception("Couldn't confirm the codes were cleared: $response"))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -84,7 +86,10 @@ class SecurityProtocol @Inject constructor(
                     val requestHeader = requestHeaderForResponseId(moduleId)
                     obdConnection.sendCommand("AT SH $requestHeader")
                     val response = obdConnection.sendCommand("14 FF FF FF")
-                    if (response.contains("54") || response.contains("OK")) {
+                    // Positive response to 0x14 is 0x54, at the start of
+                    // the reply — "54" buried in other data, an ELM "OK"
+                    // or an empty reply is not a clear.
+                    if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x54)) {
                         results.add("$moduleName: Cleared")
                     } else {
                         results.add("$moduleName: Not cleared ($response)")
@@ -147,7 +152,11 @@ class SecurityProtocol @Inject constructor(
             val keyRequest = "27 02 ${calculatedKey.joinToString(" ") { "%02X".format(it) }}"
             val keyResponse = obdConnection.sendCommand(keyRequest)
 
-            if (keyResponse.contains("67") || keyResponse.contains("OK") || keyResponse.isEmpty()) {
+            // Positive response to 0x27 02 is 0x67 0x02, at the start of
+            // the reply. "67" buried inside other data, an ELM "OK", or
+            // an empty reply is NOT security access — a negative
+            // response (0x7F ...) fails here, as it should.
+            if (OBDResponseParser.hasPositiveResponsePrefix(keyResponse, 0x67, 0x02)) {
                 Result.success(SeedKeyResult(
                     success = true,
                     seed = seedBytes,
@@ -260,7 +269,10 @@ class SecurityProtocol @Inject constructor(
             val command = "31 01 FF FF"  // RoutineControl, start routine 0xFFFF (OEM-specific, unvalidated)
             val response = obdConnection.sendCommand(command)
 
-            if (response.contains("71") || response.contains("OK") || response.isEmpty()) {
+            // Positive response to 0x31 is 0x71, at the start of the
+            // reply. An empty reply or an ELM "OK" is not proof the keys
+            // were erased.
+            if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
                 Result.success("All registered keys have been erased. Vehicle is ready for new key programming.")
             } else {
                 Result.failure(Exception("AKL reset failed: $response"))
@@ -282,7 +294,10 @@ class SecurityProtocol @Inject constructor(
             val command = "2F 00 01 00"  // Disable alarm output (DID 0001, OEM-specific)
             val response = obdConnection.sendCommand(command)
 
-            if (response.contains("6F") || response.contains("OK") || response.isEmpty()) {
+            // Positive response to 0x2F is 0x6F, at the start of the
+            // reply. An empty reply or an ELM "OK" is not proof the
+            // alarm was silenced.
+            if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x6F)) {
                 Result.success("Alarm silenced and disarmed.")
             } else {
                 Result.failure(Exception("Alarm silence failed: $response"))
@@ -317,11 +332,10 @@ class SecurityProtocol @Inject constructor(
      */
     suspend fun addNewTransponder(pin: String): Result<String> {
         return try {
-            // Step 1: Extended diagnostic session
+            // Step 1: Extended diagnostic session — positive response is
+            // 0x50. An empty reply is not proof the session opened.
             val sessionResponse = obdConnection.sendCommand("10 03")
-            if (sessionResponse.isNotEmpty() && !sessionResponse.contains("50") &&
-                !sessionResponse.contains("OK")
-            ) {
+            if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
                 return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
             }
             delay(100)
@@ -339,7 +353,8 @@ class SecurityProtocol @Inject constructor(
                 "31 01 01 01 ${pinBytes.joinToString(" ") { "%02X".format(it) }}"
             val response = obdConnection.sendCommand(learnCommand)
 
-            if (response.contains("71") || response.contains("OK") || response.isEmpty()) {
+            // Positive response to 0x31 is 0x71, at the start of the reply.
+            if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
                 Result.success("Learning window opened. Place new key in ignition coil. Waiting 40 seconds...")
             } else {
                 Result.failure(Exception("Failed to open learning window: $response"))
@@ -370,11 +385,10 @@ class SecurityProtocol @Inject constructor(
      */
     suspend fun addNewPushStartKey(pin: String): Result<String> {
         return try {
-            // Step 1: Extended diagnostic session
+            // Step 1: Extended diagnostic session — positive response is
+            // 0x50. An empty reply is not proof the session opened.
             val sessionResponse = obdConnection.sendCommand("10 03")
-            if (sessionResponse.isNotEmpty() && !sessionResponse.contains("50") &&
-                !sessionResponse.contains("OK")
-            ) {
+            if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
                 return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
             }
             delay(100)
@@ -392,7 +406,8 @@ class SecurityProtocol @Inject constructor(
                 "31 01 01 01 ${pinBytes.joinToString(" ") { "%02X".format(it) }}"
             val response = obdConnection.sendCommand(learnCommand)
 
-            if (response.contains("71") || response.contains("OK") || response.isEmpty()) {
+            // Positive response to 0x31 is 0x71, at the start of the reply.
+            if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
                 Result.success(
                     "Smart-key learning window opened. Hold the new fob against the " +
                         "start button (or place it in the fob slot), then press the start " +

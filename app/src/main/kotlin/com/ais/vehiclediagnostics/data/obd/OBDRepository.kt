@@ -54,27 +54,39 @@ class OBDRepository @Inject constructor(
         val permanentDTCResponse = obdManager.sendCommand(OBDCommand.RequestPermanentDTCs, 10000)
         val milResponse = obdManager.sendCommand(OBDCommand.MonitorStatus, 2000)
 
-        val storedDTCs = OBDResponseParser.parseDTCs(storedDTCResponse).map { DTC.fromRawCode(it) }
-        val pendingDTCs = OBDResponseParser.parseDTCs(pendingDTCResponse).map {
-            DTC.fromRawCode(it).copy(type = DTCType.PENDING)
-        }
-        val permanentDTCs = OBDResponseParser.parseDTCs(permanentDTCResponse).map {
-            DTC.fromRawCode(it).copy(type = DTCType.PERMANENT)
-        }
+        // Each mode answers with its own prefix (03→43, 07→47, 0A→4A)
+        // and each read is tracked separately: a failed read must not
+        // come back as an empty list that reads as "no codes".
+        val stored = OBDResponseParser.parseDTCsDetailed(storedDTCResponse, 3)
+        val pending = OBDResponseParser.parseDTCsDetailed(pendingDTCResponse, 7)
+        val permanent = OBDResponseParser.parseDTCsDetailed(permanentDTCResponse, 0x0A)
+
+        val storedDTCs = (stored as? DtcReadResult.Read)?.codes.orEmpty()
+            .map { DTC.fromRawCode(it) }
+        val pendingDTCs = (pending as? DtcReadResult.Read)?.codes.orEmpty()
+            .map { DTC.fromRawCode(it).copy(type = DTCType.PENDING) }
+        val permanentDTCs = (permanent as? DtcReadResult.Read)?.codes.orEmpty()
+            .map { DTC.fromRawCode(it).copy(type = DTCType.PERMANENT) }
+        // Unparsed MIL stays null — never default to "light off".
         val milData = OBDResponseParser.parseMILAndDTCCount(milResponse)
 
         return ScanResult(
             storedDTCs = storedDTCs,
             pendingDTCs = pendingDTCs,
             permanentDTCs = permanentDTCs,
-            milOn = milData?.first ?: false,
+            milOn = milData?.first,
+            storedDtcsRead = stored is DtcReadResult.Read,
+            pendingDtcsRead = pending is DtcReadResult.Read,
+            permanentDtcsRead = permanent is DtcReadResult.Read,
             modulesScanned = listOf("ECM", "TCM")
         )
     }
 
     suspend fun clearDTCs(): Boolean {
         val response = obdManager.sendCommand(OBDCommand.ClearDTCs, 5000)
-        return response.isOK || !response.isError
+        // Mode 04's positive response is 0x44. An empty reply, "NO DATA"
+        // or an ELM "OK" is not proof the codes were cleared.
+        return OBDResponseParser.hasPositiveResponsePrefix(response, 0x44)
     }
 
     fun getLiveDataStream(pids: List<PID>): Flow<Map<PID, LiveDataParameter>> = flow {
@@ -134,14 +146,20 @@ class OBDRepository @Inject constructor(
             ReadinessMonitor(name = name, isComplete = complete, isSupported = true)
         } ?: emptyList()
 
-        val milOn = milData?.first ?: false
-        val allComplete = monitors.all { it.isComplete }
+        // Unparsed MIL stays null (never "off"), and readiness stays
+        // undecided when the car didn't answer: an empty monitor list
+        // would make all{} true and wrongly call the car ready.
+        val milOn = milData?.first
+        val monitorsRead = readinessMap != null
+        val isReady = if (milOn == null || !monitorsRead) null
+            else !milOn && monitors.all { it.isComplete }
 
         return EmissionsStatus(
             milOn = milOn,
             readinessMonitors = monitors,
-            dtcCount = milData?.second ?: 0,
-            isReadyForInspection = !milOn && allComplete
+            dtcCount = milData?.second,
+            isReadyForInspection = isReady,
+            monitorsRead = monitorsRead
         )
     }
 
@@ -291,12 +309,12 @@ class OBDRepository @Inject constructor(
         }
 
         return try {
-            // Step 1: Extended diagnostic session
+            // Step 1: Extended diagnostic session — positive response is 0x50.
             val sessionResponse = obdManager.sendCommand(
                 OBDCommand.Raw("10 03"), // UDS DiagnosticSessionControl - Extended
                 3000
             )
-            if (sessionResponse.isError) {
+            if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
                 return Result.failure(IOException("Could not enter extended diagnostic session"))
             }
             delay(200)
@@ -305,15 +323,32 @@ class OBDRepository @Inject constructor(
             obdManager.sendCommand(OBDCommand.Raw("27 01"), 3000) // Request seed
             delay(100)
 
-            // Step 3: Clear immobilizer DTCs via Mode 14 (clear DTC group: body DTCs)
-            obdManager.sendCommand(OBDCommand.Raw("14 C0 FF FF"), 5000) // Clear body system DTCs
+            // Step 3: Clear immobilizer DTCs via Mode 14 (clear DTC group: body DTCs).
+            // Positive response to 0x14 is 0x54 — an empty or negative
+            // reply is not a clear.
+            val clearResponse = obdManager.sendCommand(
+                OBDCommand.Raw("14 C0 FF FF"), 5000 // Clear body system DTCs
+            )
+            if (!OBDResponseParser.hasPositiveResponsePrefix(clearResponse, 0x54)) {
+                return Result.failure(
+                    IOException("The car didn't confirm the immobilizer codes were cleared")
+                )
+            }
             delay(500)
 
-            // Step 4: UDS WriteDataByIdentifier to reset anti-theft flag (DID 4901 / 4902)
+            // Step 4: UDS WriteDataByIdentifier to reset anti-theft flag (DID 4901 / 4902).
+            // Positive response to 0x2E is 0x6E. The reset is only done
+            // when the car actually acknowledges it — never on an empty
+            // or unverified reply.
             val resetResponse = obdManager.sendCommand(
                 OBDCommand.Raw("2E 49 00 00"), // WriteDataByIdentifier DID 4900 = 00 (clear)
                 3000
             )
+            if (!OBDResponseParser.hasPositiveResponsePrefix(resetResponse, 0x6E)) {
+                return Result.failure(
+                    IOException("The car didn't confirm the immobilizer reset — try again")
+                )
+            }
 
             // Step 5: Return to default session
             obdManager.sendCommand(OBDCommand.Raw("10 01"), 1000)
@@ -337,18 +372,33 @@ class OBDRepository @Inject constructor(
         }
 
         return try {
-            // Extended session
-            obdManager.sendCommand(OBDCommand.Raw("10 03"), 3000)
+            // Extended session — positive response is 0x50.
+            val sessionResponse = obdManager.sendCommand(OBDCommand.Raw("10 03"), 3000)
+            if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
+                return Result.failure(IOException("Could not enter extended diagnostic session"))
+            }
             delay(200)
 
-            // RoutineControl - Start routine 0x0202 (common anti-theft reset routine)
+            // RoutineControl - Start routine 0x0202 (common anti-theft reset routine).
+            // Positive response to 0x31 is 0x71 — an empty or negative
+            // reply is not a reset.
             val routineResponse = obdManager.sendCommand(
                 OBDCommand.Raw("31 01 02 02"), // RoutineControl startRoutine
                 5000
             )
+            if (!OBDResponseParser.hasPositiveResponsePrefix(routineResponse, 0x71)) {
+                return Result.failure(
+                    IOException("The car didn't confirm the anti-theft reset — try again")
+                )
+            }
 
-            // Clear all body DTCs
-            obdManager.sendCommand(OBDCommand.Raw("14 C0 FF FF"), 5000)
+            // Clear all body DTCs — positive response to 0x14 is 0x54.
+            val clearResponse = obdManager.sendCommand(OBDCommand.Raw("14 C0 FF FF"), 5000)
+            if (!OBDResponseParser.hasPositiveResponsePrefix(clearResponse, 0x54)) {
+                return Result.failure(
+                    IOException("The car didn't confirm the fault codes were cleared")
+                )
+            }
             delay(500)
 
             // Return to default session

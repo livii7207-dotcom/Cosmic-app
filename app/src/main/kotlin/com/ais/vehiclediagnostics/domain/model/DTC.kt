@@ -73,22 +73,38 @@ data class ScanResult(
     val pendingDTCs: List<DTC> = emptyList(),
     val permanentDTCs: List<DTC> = emptyList(),
     val modulesScanned: List<String> = emptyList(),
-    val milOn: Boolean = false,
+    /**
+     * Null when the car didn't answer the MIL request — never default
+     * to "light off". Read it as `milOn == true` / `milOn == false` /
+     * `milOn == null` (not read).
+     */
+    val milOn: Boolean? = null,
+    /**
+     * False when that mode's read failed. An empty list then means
+     * "not read", not "no codes". [dtcsRead] covers stored + pending —
+     * the two behind any "no codes" claim; permanent codes have their
+     * own flag because many cars don't support Mode 0A at all.
+     */
+    val storedDtcsRead: Boolean = true,
+    val pendingDtcsRead: Boolean = true,
+    val permanentDtcsRead: Boolean = true,
     val scanTimestamp: Long = System.currentTimeMillis()
 ) {
     val totalDTCs: Int get() = storedDTCs.size + pendingDTCs.size + permanentDTCs.size
     val allDTCs: List<DTC> get() = storedDTCs + pendingDTCs + permanentDTCs
     val hasCritical: Boolean get() = allDTCs.any { it.severity == DTCSeverity.CRITICAL }
     val hasHigh: Boolean get() = allDTCs.any { it.severity == DTCSeverity.HIGH }
+    val dtcsRead: Boolean get() = storedDtcsRead && pendingDtcsRead
 
     val overallHealth: VehicleHealthLevel get() = when {
+        !dtcsRead || milOn == null -> VehicleHealthLevel.UNKNOWN
         hasCritical -> VehicleHealthLevel.CRITICAL
-        hasHigh || milOn -> VehicleHealthLevel.ATTENTION
+        hasHigh || milOn == true -> VehicleHealthLevel.ATTENTION
         totalDTCs > 0 -> VehicleHealthLevel.MONITOR
         else -> VehicleHealthLevel.GOOD
     }
 }
 
 enum class VehicleHealthLevel {
-    GOOD, MONITOR, ATTENTION, CRITICAL
+    GOOD, MONITOR, ATTENTION, CRITICAL, UNKNOWN
 }

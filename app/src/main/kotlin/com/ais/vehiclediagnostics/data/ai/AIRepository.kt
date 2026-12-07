@@ -212,10 +212,15 @@ class AIRepository @Inject constructor(
                 append("Vehicle: ${vehicleInfo.displayName}")
                 appendLine()
                 appendLine("Emissions Status:")
-                appendLine("- MIL (Check Engine): ${if (status.milOn) "ON" else "OFF"}")
-                appendLine("- Ready for inspection: ${if (status.isReadyForInspection) "YES" else "NO"}")
-                appendLine("- Monitors complete: ${status.completedMonitors}/${status.totalMonitors}")
-                if (status.incompleteMonitors.isNotEmpty()) {
+                appendLine("- MIL (Check Engine): " + when (status.milOn) {
+                    true -> "ON"; false -> "OFF"; null -> "couldn't be read"
+                })
+                appendLine("- Ready for inspection: " + when (status.isReadyForInspection) {
+                    true -> "YES"; false -> "NO"; null -> "couldn't be read"
+                })
+                appendLine("- Monitors complete: " + if (status.monitorsRead)
+                    "${status.completedMonitors}/${status.totalMonitors}" else "couldn't be read")
+                if (status.monitorsRead && status.incompleteMonitors.isNotEmpty()) {
                     appendLine("- Incomplete monitors: ${status.incompleteMonitors.joinToString { it.name }}")
                 }
                 appendLine()

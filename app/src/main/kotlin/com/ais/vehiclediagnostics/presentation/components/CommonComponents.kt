@@ -98,6 +98,7 @@ fun HealthIndicator(
         VehicleHealthLevel.MONITOR -> AISBlue
         VehicleHealthLevel.ATTENTION -> StatusWarning
         VehicleHealthLevel.CRITICAL -> StatusCritical
+        VehicleHealthLevel.UNKNOWN -> TextDim
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")

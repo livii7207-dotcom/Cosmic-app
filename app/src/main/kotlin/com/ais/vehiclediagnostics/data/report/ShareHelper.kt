@@ -73,9 +73,13 @@ object ShareHelper {
         out.appendLine()
         if (scan == null) {
             out.appendLine("No scan has run yet — connect the adapter and run a health scan first.")
+        } else if (!scan.dtcsRead) {
+            out.appendLine("The fault codes couldn't be read on the last scan — try the scan again.")
+            if (scan.milOn == true) out.appendLine("Note: the check-engine light was on.")
+            else if (scan.milOn == null) out.appendLine("Note: the check-engine light state couldn't be read.")
         } else if (scan.totalDTCs == 0) {
             out.appendLine("No fault codes found on the last scan.")
-            if (scan.milOn) out.appendLine("Note: the check-engine light was on.")
+            if (scan.milOn == true) out.appendLine("Note: the check-engine light was on.")
         } else {
             out.appendLine("Fault codes from my last scan:")
             scan.allDTCs.forEach { dtc ->
@@ -119,12 +123,14 @@ object ShareHelper {
 
         // ── Red flags first ──
         val flags = mutableListOf<String>()
-        if (scan.milOn) flags.add("Check-engine light is on")
+        if (scan.milOn == true) flags.add("Check-engine light is on")
+        else if (scan.milOn == null) flags.add("Check-engine light: couldn't be read")
+        if (!scan.dtcsRead) flags.add("Fault codes couldn't be read — this check is incomplete")
         if (scan.hasCritical) flags.add("Serious fault code present")
         if (scan.totalDTCs > 0) flags.add("${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""} stored")
         if (batteryVolts != null && batteryVolts < 11.8) flags.add("Battery low (${"%.1f".format(batteryVolts)} V)")
         if (coolantTempC != null && coolantTempC > 110.0) flags.add("Engine overheating (${"%.0f".format(coolantTempC)}°C)")
-        val incomplete = emissions?.incompleteMonitors?.size ?: 0
+        val incomplete = if (emissions?.monitorsRead == true) emissions.incompleteMonitors.size else 0
         if (incomplete > 0) flags.add("$incomplete emissions check${if (incomplete != 1) "s" else ""} not finished")
 
         if (flags.isEmpty()) {
@@ -136,7 +142,9 @@ object ShareHelper {
         out.appendLine()
 
         out.appendLine("Fault codes:")
-        if (scan.totalDTCs == 0) {
+        if (!scan.dtcsRead) {
+            out.appendLine("Couldn't be read.")
+        } else if (scan.totalDTCs == 0) {
             out.appendLine("None found.")
         } else {
             scan.allDTCs.forEach { dtc ->
@@ -149,7 +157,7 @@ object ShareHelper {
         out.appendLine("Battery: " + (batteryVolts?.let { "${"%.1f".format(it)} V" } ?: "not read"))
         out.appendLine("Coolant: " + (coolantTempC?.let { "${"%.0f".format(it)}°C" } ?: "not read"))
         out.appendLine(
-            "Emissions checks: " + if (emissions == null) "not read"
+            "Emissions checks: " + if (emissions == null || !emissions.monitorsRead) "not read"
             else "${emissions.completedMonitors} of ${emissions.totalMonitors} finished"
         )
         out.appendLine()

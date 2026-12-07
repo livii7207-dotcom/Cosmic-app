@@ -18,7 +18,9 @@ data class HealthScore(
     /** Null when no scan has run yet — the UI says so instead of scoring. */
     val score: Int?,
     val verdict: String,
-    val deductions: List<ScoreDeduction> = emptyList()
+    val deductions: List<ScoreDeduction> = emptyList(),
+    /** What couldn't be read, when [score] is null because the scan didn't finish. */
+    val missing: List<String> = emptyList()
 )
 
 object HealthScoreCalculator {
@@ -33,6 +35,23 @@ object HealthScoreCalculator {
             return HealthScore(
                 score = null,
                 verdict = "No scan yet — connect your adapter and run a health scan."
+            )
+        }
+
+        // A score needs a real scan: fault codes actually read, the
+        // check-engine light actually read, and the readiness monitors
+        // actually read. Anything missing means no score at all — never
+        // a 100 for a car that was never properly read. Battery and
+        // coolant stay optional: not reading them costs nothing.
+        val missing = mutableListOf<String>()
+        if (!scanResult.dtcsRead) missing.add("Fault codes")
+        if (scanResult.milOn == null) missing.add("Check-engine light")
+        if (emissions == null || !emissions.monitorsRead) missing.add("Emissions checks")
+        if (missing.isNotEmpty()) {
+            return HealthScore(
+                score = null,
+                verdict = "Not read yet — the scan didn't finish.",
+                missing = missing
             )
         }
 
@@ -71,7 +90,7 @@ object HealthScoreCalculator {
         score -= dtcLost
 
         // ── Check-engine light ──
-        if (scanResult.milOn) {
+        if (scanResult.milOn == true) {
             score -= 10
             deductions.add(ScoreDeduction("Check-engine light is on", 10))
         }

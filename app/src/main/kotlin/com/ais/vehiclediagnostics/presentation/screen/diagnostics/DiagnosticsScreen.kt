@@ -175,11 +175,20 @@ fun DiagnosticsScreen(
                     }
 
                     if (dtcsToShow.isEmpty()) {
+                        // An empty tab means "no codes" only when that
+                        // mode actually answered — otherwise say so.
+                        val tabRead = when (state.selectedTab) {
+                            DTCTabType.STORED -> result.storedDtcsRead
+                            DTCTabType.PENDING -> result.pendingDtcsRead
+                            DTCTabType.PERMANENT -> result.permanentDtcsRead
+                        }
                         item {
                             EmptyStateView(
-                                icon = Icons.Default.CheckCircle,
-                                title = "No ${state.selectedTab.label} Codes",
-                                subtitle = "No ${state.selectedTab.label.lowercase()} DTCs found"
+                                icon = if (tabRead) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                title = if (tabRead) "No ${state.selectedTab.label} Codes"
+                                    else "Couldn't read ${state.selectedTab.label.lowercase()} codes",
+                                subtitle = if (tabRead) "No ${state.selectedTab.label.lowercase()} DTCs found"
+                                    else "The car didn't answer — try the scan again"
                             )
                         }
                     } else {
@@ -400,6 +409,7 @@ private fun HealthSummaryCard(result: ScanResult) {
         VehicleHealthLevel.MONITOR -> Triple(AISBlue, Color(0xFF001A2E), "MONITORING")
         VehicleHealthLevel.ATTENTION -> Triple(StatusWarning, StatusWarningDim, "ATTENTION")
         VehicleHealthLevel.CRITICAL -> Triple(StatusCritical, StatusCriticalDim, "CRITICAL")
+        VehicleHealthLevel.UNKNOWN -> Triple(TextSecondary, CardBackground, "NOT READ")
     }
 
     Card(
@@ -423,9 +433,14 @@ private fun HealthSummaryCard(result: ScanResult) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InfoChip("${result.storedDTCs.size} Stored", healthColor)
-                    InfoChip("${result.pendingDTCs.size} Pending", TextSecondary)
-                    if (result.milOn) InfoChip("MIL ON", StatusWarning)
+                    if (result.dtcsRead) {
+                        InfoChip("${result.storedDTCs.size} Stored", healthColor)
+                        InfoChip("${result.pendingDTCs.size} Pending", TextSecondary)
+                    } else {
+                        InfoChip("Codes not read", TextSecondary)
+                    }
+                    if (result.milOn == true) InfoChip("MIL ON", StatusWarning)
+                    else if (result.milOn == null) InfoChip("MIL not read", TextSecondary)
                 }
             }
             HealthIndicator(result.overallHealth, size = 40.dp)

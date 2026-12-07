@@ -118,11 +118,13 @@ class DashboardViewModel @Inject constructor(
     private fun rememberHealth(scanResult: ScanResult, emissions: EmissionsStatus?) {
         val vin = _uiState.value.vehicleInfo.vin
         if (vin.isBlank()) return
+        // -1 means "not read" — never store a 0 for a read that failed.
         localStore.updateProfileHealth(
             vin = vin,
-            dtcCount = scanResult.totalDTCs,
+            dtcCount = if (scanResult.dtcsRead) scanResult.totalDTCs else -1,
             batteryVolts = _uiState.value.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
-            incompleteReadiness = emissions?.incompleteMonitors?.size ?: -1
+            incompleteReadiness = if (emissions == null || !emissions.monitorsRead) -1
+                else emissions.incompleteMonitors.size
         )
         _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
     }

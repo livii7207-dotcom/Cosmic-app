@@ -110,6 +110,19 @@ data class OBDResponse(
     val isInit: Boolean get() = cleanResponse.contains("ELM327") || cleanResponse.contains("ATZ")
 }
 
+/**
+ * Result of a DTC read that keeps "no codes" apart from "couldn't
+ * read". An empty list must never be shown as "no codes" when the car
+ * never answered.
+ */
+sealed interface DtcReadResult {
+    /** The car answered; [codes] may legitimately be empty. */
+    data class Read(val codes: List<String>) : DtcReadResult
+
+    /** The car didn't answer, or the reply wasn't a DTC response. */
+    data class NotRead(val reason: String) : DtcReadResult
+}
+
 object OBDResponseParser {
 
     fun parseRPM(response: OBDResponse): Double? {
@@ -236,26 +249,194 @@ object OBDResponseParser {
         )
     }
 
-    fun parseDTCs(response: OBDResponse): List<String> {
-        val clean = response.cleanResponse
-            .replace(" ", "")
-            .replace("\r", "")
-            .replace("\n", "")
+    /**
+     * Parses DTCs from a Mode 03 / 07 / 0A response, honouring the mode:
+     * Mode 03 answers 43, Mode 07 answers 47, Mode 0A answers 4A.
+     * The response prefix is stripped ONLY at the start of the payload —
+     * never inside a code (a real code such as C0340 starts with the
+     * byte 0x43, and P0443 carries it as its second byte — the old code
+     * deleted every "43" in the reply and mangled both).
+     * ISO-TP framing (single-frame 0x0n PCI, first-frame 0x10 + length,
+     * consecutive-frame 0x2n PCI) and ELM CAN headers are stripped first,
+     * so multi-frame replies decode instead of producing phantom codes.
+     *
+     * This list form is for callers that only need the codes. When the
+     * difference between "no codes" and "couldn't read" matters, use
+     * [parseDTCsDetailed] — a failed read returns an empty list here.
+     */
+    fun parseDTCs(response: OBDResponse, mode: Int = 3): List<String> =
+        when (val result = parseDTCsDetailed(response, mode)) {
+            is DtcReadResult.Read -> result.codes
+            is DtcReadResult.NotRead -> emptyList()
+        }
 
-        if (clean.contains("NODATA") || clean.contains("43") && clean.length < 4) return emptyList()
+    fun parseDTCsDetailed(response: OBDResponse, mode: Int = 3): DtcReadResult {
+        val prefixByte = when (mode) {
+            3 -> 0x43
+            7 -> 0x47
+            0x0A -> 0x4A
+            else -> return DtcReadResult.NotRead("Unsupported fault-code mode.")
+        }
+        if (response.isError) {
+            return DtcReadResult.NotRead("The car didn't answer the fault-code request.")
+        }
+        // "NO DATA" / "UNABLE TO CONNECT" / "?" lines are skipped by
+        // the line parser below — a reply that also carries a real
+        // 43/47/4A response from another ECU still counts as read.
 
-        val dtcs = mutableListOf<String>()
-        // Handle multi-frame responses - look for "43" header
-        val responseData = clean.replace("43", "").chunked(4)
+        // The ELM prints one response per line, so each line is one
+        // message: one ECU's reply, or one ISO-TP frame of a longer
+        // reply. Parsing line by line keeps a second ECU's reply from
+        // being swallowed as data bytes of the first (its 0x43 prefix
+        // is a real code byte inside a payload, so it must never be
+        // treated as data — and data must never be treated as a prefix).
+        val lines = response.raw.split('\r', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != ">" }
+        if (lines.isEmpty()) {
+            return DtcReadResult.NotRead("The car didn't answer the fault-code request.")
+        }
 
-        for (chunk in responseData) {
-            if (chunk.length == 4 && chunk != "0000") {
-                val dtcCode = decodeDTCBytes(chunk)
-                if (dtcCode != null) dtcs.add(dtcCode)
+        val codes = mutableListOf<String>()
+        var foundPrefix = false
+        var i = 0
+        while (i < lines.size) {
+            val bytes = responseBytes(lines[i])
+            if (bytes.isEmpty()) {
+                i++
+                continue
+            }
+            when (bytes[0]) {
+                // ISO-TP first frame: 0x10, length, then the payload —
+                // 6 bytes in this frame, 7 per consecutive frame, each
+                // consecutive frame on its own line starting with 0x2n.
+                0x10 -> {
+                    if (bytes.size < 2) {
+                        i++
+                        continue
+                    }
+                    var remaining = bytes[1]
+                    val payload = mutableListOf<Int>()
+                    var first = true
+                    var j = i
+                    while (remaining > 0 && j < lines.size) {
+                        val frame = responseBytes(lines[j])
+                        var k = if (first) 2 else 0
+                        if (!first) {
+                            // Consecutive-frame PCI — skip it.
+                            if (frame.isNotEmpty() && (frame[0] and 0xF0) == 0x20) k = 1
+                            else break // Not a continuation frame; stop here.
+                        }
+                        val take = minOf(if (first) 6 else 7, remaining, frame.size - k)
+                        if (take <= 0) break
+                        repeat(take) { payload.add(frame[k++]) }
+                        remaining -= take
+                        first = false
+                        j++
+                    }
+                    if (payload.isNotEmpty() && payload[0] == prefixByte) {
+                        foundPrefix = true
+                        codes += decodeDtcPayload(payload.drop(1))
+                    }
+                    i = j
+                }
+                // ISO-TP single frame: PCI 0x01–0x07, then that many payload bytes.
+                in 1..7 -> {
+                    val len = bytes[0]
+                    val payload = bytes.subList(1, minOf(1 + len, bytes.size))
+                    if (payload.isNotEmpty() && payload[0] == prefixByte) {
+                        foundPrefix = true
+                        codes += decodeDtcPayload(payload.drop(1))
+                    }
+                    i++
+                }
+                // Bare payload with no framing (some adapters strip it):
+                // the whole line is one ECU's reply.
+                prefixByte -> {
+                    foundPrefix = true
+                    codes += decodeDtcPayload(bytes.drop(1))
+                    i++
+                }
+                // Stray consecutive-frame PCI or unknown leading byte — skip the line.
+                else -> i++
             }
         }
-        return dtcs
+
+        if (!foundPrefix) {
+            return DtcReadResult.NotRead("The car didn't answer the fault-code request.")
+        }
+        return DtcReadResult.Read(codes)
     }
+
+    private fun decodeDtcPayload(payloadBytes: List<Int>): List<String> {
+        val codes = mutableListOf<String>()
+        var i = 0
+        while (i + 1 < payloadBytes.size) {
+            val first = payloadBytes[i]
+            val second = payloadBytes[i + 1]
+            if (first != 0 || second != 0) {
+                val hex = "%02X%02X".format(first, second)
+                decodeDTCBytes(hex)?.let { codes.add(it) }
+            }
+            i += 2
+        }
+        return codes
+    }
+
+    /**
+     * True only when the reply starts with the given positive-response
+     * bytes, after stripping ELM CAN headers and ISO-TP framing
+     * (single-frame 0x0n PCI or first-frame 0x10 + length). A byte
+     * sequence buried inside unrelated data, an ELM "OK", or an empty
+     * reply is NOT a positive response — this is what stops the app
+     * reporting a clear / security access / reset as done when the car
+     * never confirmed it. A negative response (0x7F ...) fails, as it should.
+     */
+    fun hasPositiveResponsePrefix(response: OBDResponse, vararg prefixBytes: Int): Boolean =
+        hasPositiveResponsePrefix(response.cleanResponse, *prefixBytes)
+
+    fun hasPositiveResponsePrefix(rawResponse: String, vararg prefixBytes: Int): Boolean {
+        if (prefixBytes.isEmpty()) return false
+        val bytes = responseBytes(rawResponse)
+        if (bytes.isEmpty()) return false
+        val payloadStart = when {
+            bytes[0] == 0x10 && bytes.size >= 2 -> 2 // first-frame PCI + length
+            bytes[0] in 1..7 -> 1 // single-frame PCI
+            else -> 0 // bare payload
+        }
+        if (payloadStart + prefixBytes.size > bytes.size) return false
+        return prefixBytes.indices.all { bytes[payloadStart + it] == prefixBytes[it] }
+    }
+
+    /**
+     * Turns a raw ELM reply into data bytes, dropping what is not data:
+     * CAN header IDs (3-char 11-bit or 8-char 29-bit tokens), words such
+     * as "NO DATA" / "SEARCHING..." / "OK", and the ">" prompt. A long
+     * spaceless blob (AT S0) is chunked into byte pairs; an odd length
+     * means a 3-char CAN ID is glued to the front, so it is dropped.
+     */
+    private fun responseBytes(cleanResponse: String): List<Int> {
+        val bytes = mutableListOf<Int>()
+        for (token in cleanResponse.uppercase().split(Regex("\\s+"))) {
+            if (token.isEmpty()) continue
+            when {
+                token.length == 2 && token.all { it.isHexChar() } ->
+                    bytes.add(token.toInt(16))
+                token.length == 3 || token.length == 8 -> Unit // CAN header ID, not data
+                token.length > 2 && token.all { it.isHexChar() } -> {
+                    val hex = if (token.length % 2 == 1) token.drop(3) else token
+                    hex.chunked(2).forEach { pair ->
+                        if (pair.length == 2) bytes.add(pair.toInt(16))
+                    }
+                }
+                else -> Unit // "NO", "DATA", "SEARCHING...", "OK", "?" — not data
+            }
+        }
+        return bytes
+    }
+
+    private fun Char.isHexChar(): Boolean =
+        this in '0'..'9' || this in 'A'..'F'
 
     fun parseVIN(response: OBDResponse): String? {
         val clean = response.cleanResponse

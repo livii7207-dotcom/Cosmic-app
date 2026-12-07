@@ -52,15 +52,20 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val dtcCount = uiState.scanResult?.totalDTCs ?: 0
+    val scan = uiState.scanResult
 
     // Re-read the active car when coming back from My cars.
     LaunchedEffect(Unit) { viewModel.refreshActiveProfile() }
 
+    // "All clear" only when the codes and the check-engine light were
+    // actually read — a scan the car didn't answer is not a clean car.
     val (statusText, statusColor) = when {
         !uiState.isConnected -> "Not connected" to TextDim
-        dtcCount > 0 -> "$dtcCount issue${if (dtcCount != 1) "s" else ""} found" to StatusWarning
         uiState.isLoading -> "Checking vehicle…" to TextSecondary
+        scan == null -> "No scan yet" to TextSecondary
+        !scan.dtcsRead || scan.milOn == null -> "Couldn't read codes" to StatusWarning
+        scan.totalDTCs > 0 -> "${scan.totalDTCs} issue${if (scan.totalDTCs != 1) "s" else ""} found" to StatusWarning
+        scan.milOn == true -> "Check-engine light is on" to StatusWarning
         else -> "All clear" to StatusGood
     }
 
@@ -108,7 +113,9 @@ fun DashboardScreen(
                     voltage = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value?.toFloat(),
                     fuelLevel = uiState.liveValues[PID.FUEL_LEVEL]?.value?.toFloat(),
                     coolantTemp = uiState.liveValues[PID.COOLANT_TEMP]?.value?.toFloat(),
-                    dtcCount = dtcCount
+                    // Null when the codes weren't read — never a 0 that
+                    // would let the map call the engine "Normal".
+                    dtcCount = uiState.scanResult?.takeIf { it.dtcsRead }?.totalDTCs
                 )
             )
 
@@ -343,16 +350,18 @@ private fun areaStatuses(
     voltage: Float?,
     fuelLevel: Float?,
     coolantTemp: Float?,
-    dtcCount: Int
+    /** Null when the fault codes weren't read — never a 0 that reads as "no codes". */
+    dtcCount: Int?
 ): List<AreaHealth> {
     val engine = when {
-        coolantTemp == null && dtcCount == 0 -> AreaHealth("Engine", "No data", TextDim)
+        coolantTemp == null && dtcCount == null -> AreaHealth("Engine", "No data", TextDim)
         coolantTemp != null && coolantTemp > 110.0 -> AreaHealth("Engine", "Overheating", StatusCritical)
-        dtcCount > 0 -> AreaHealth(
+        dtcCount != null && dtcCount > 0 -> AreaHealth(
             "Engine",
             "Check — $dtcCount fault${if (dtcCount != 1) "s" else ""}",
             StatusWarning
         )
+        dtcCount == null -> AreaHealth("Engine", "Codes not read", TextSecondary)
         coolantTemp != null && coolantTemp < 80.0 -> AreaHealth("Engine", "Warming up", TextSecondary)
         else -> AreaHealth("Engine", "Normal", StatusGood)
     }
@@ -425,6 +434,14 @@ private fun HealthScoreCard(healthScore: HealthScore) {
                     Spacer(Modifier.width(6.dp))
                     Text(
                         healthScore.verdict,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                if (score == null && healthScore.missing.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Couldn't read: ${healthScore.missing.joinToString(", ")}. Try the scan again.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )

@@ -55,14 +55,16 @@ fun PrePurchaseScreen(
     val scan = state.scanResult
     val flags = mutableListOf<String>()
     if (scan != null) {
-        if (scan.milOn) flags.add("Check-engine light is on")
+        if (scan.milOn == true) flags.add("Check-engine light is on")
+        else if (scan.milOn == null) flags.add("Check-engine light: couldn't be read")
+        if (!scan.dtcsRead) flags.add("Fault codes couldn't be read — try the check again")
         if (scan.hasCritical) flags.add("Serious fault code present")
         if (scan.totalDTCs > 0) flags.add("${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""} stored")
         val volts = state.batteryVolts
         if (volts != null && volts < 11.8) flags.add("Battery low (${"%.1f".format(volts)} V)")
         val temp = state.coolantTempC
         if (temp != null && temp > 110.0) flags.add("Engine overheating (${"%.0f".format(temp)}°C)")
-        val incomplete = state.emissions?.incompleteMonitors?.size ?: 0
+        val incomplete = state.emissions?.takeIf { it.monitorsRead }?.incompleteMonitors?.size ?: 0
         if (incomplete > 0) flags.add("$incomplete emissions check${if (incomplete != 1) "s" else ""} not finished")
     }
 
@@ -182,7 +184,11 @@ fun PrePurchaseScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Fault codes: " + if (scan.totalDTCs == 0) "none found" else "${scan.totalDTCs} found",
+                        "Fault codes: " + when {
+                            !scan.dtcsRead -> "couldn't be read"
+                            scan.totalDTCs == 0 -> "none found"
+                            else -> "${scan.totalDTCs} found"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -210,7 +216,7 @@ fun PrePurchaseScreen(
                         color = TextSecondary
                     )
                     Text(
-                        "Emissions checks: " + (state.emissions?.let {
+                        "Emissions checks: " + (state.emissions?.takeIf { it.monitorsRead }?.let {
                             "${it.completedMonitors} of ${it.totalMonitors} finished"
                         } ?: "not read"),
                         style = MaterialTheme.typography.bodySmall,

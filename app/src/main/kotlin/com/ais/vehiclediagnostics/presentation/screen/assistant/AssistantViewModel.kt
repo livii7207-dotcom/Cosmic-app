@@ -238,11 +238,17 @@ class AssistantViewModel @Inject constructor(
         try {
             val scan = obdRepository.performFullScan()
             val count = scan.totalDTCs
-            val summary = if (count == 0) {
-                "Health scan complete — no trouble codes found. Your car looks good."
-            } else {
-                val codes = scan.allDTCs.joinToString(", ") { it.code }
-                "Health scan complete — $count code${if (count != 1) "s" else ""} found: $codes. See the Scan tab for details."
+            val summary = when {
+                !scan.dtcsRead ->
+                    "Health scan couldn't read the fault codes — try again with the adapter connected."
+                count == 0 && scan.milOn == true ->
+                    "Health scan complete — no trouble codes, but the check-engine light is on. See the Scan tab for details."
+                count == 0 ->
+                    "Health scan complete — no trouble codes found. Your car looks good."
+                else -> {
+                    val codes = scan.allDTCs.joinToString(", ") { it.code }
+                    "Health scan complete — $count code${if (count != 1) "s" else ""} found: $codes. See the Scan tab for details."
+                }
             }
             _uiState.update { state ->
                 state.copy(messages = state.messages + ChatMessage(MessageRole.ASSISTANT, summary))
@@ -283,7 +289,9 @@ class AssistantViewModel @Inject constructor(
                     scan = scan,
                     batteryVolts = live[PID.CONTROL_MODULE_VOLTAGE]?.value,
                     coolantTempC = live[PID.COOLANT_TEMP]?.value,
-                    incompleteReadiness = emissions?.incompleteMonitors?.size
+                    // Null when the monitors weren't read — a 0 would
+                    // wrongly mean "all finished".
+                    incompleteReadiness = emissions?.takeIf { it.monitorsRead }?.incompleteMonitors?.size
                 )
                 _uiState.update { it.copy(mechanicSummary = summary, isBuildingSummary = false) }
             } catch (e: Exception) {
