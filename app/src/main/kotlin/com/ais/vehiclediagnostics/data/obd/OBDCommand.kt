@@ -280,25 +280,50 @@ object OBDResponseParser {
         if (response.isError) {
             return DtcReadResult.NotRead("The car didn't answer the fault-code request.")
         }
-        // "NO DATA" / "UNABLE TO CONNECT" / "?" lines are skipped by
-        // the line parser below — a reply that also carries a real
-        // 43/47/4A response from another ECU still counts as read.
+        // "NO DATA" / "UNABLE TO CONNECT" / "?" lines produce no
+        // payload in the reassembly below — a reply that also carries
+        // a real 43/47/4A response from another ECU still counts as
+        // read. Each payload is one ECU's reply, so a second ECU's
+        // codes are never swallowed as data bytes of the first.
+        val payloads = reassemblePayloads(response)
+        val codes = mutableListOf<String>()
+        var foundPrefix = false
+        for (payload in payloads) {
+            if (payload.isNotEmpty() && payload[0] == prefixByte) {
+                foundPrefix = true
+                codes += decodeDtcPayload(payload.drop(1))
+            }
+        }
+        if (!foundPrefix) {
+            return DtcReadResult.NotRead("The car didn't answer the fault-code request.")
+        }
+        return DtcReadResult.Read(codes)
+    }
 
-        // The ELM prints one response per line, so each line is one
-        // message: one ECU's reply, or one ISO-TP frame of a longer
-        // reply. Parsing line by line keeps a second ECU's reply from
-        // being swallowed as data bytes of the first (its 0x43 prefix
-        // is a real code byte inside a payload, so it must never be
-        // treated as data — and data must never be treated as a prefix).
+    /**
+     * Turns a raw ELM reply into one payload per responding ECU, with
+     * CAN headers and ISO-TP framing stripped. This is the one framing
+     * implementation shared by the DTC and VIN parsers, so a headered /
+     * multi-frame reply is decoded the same way by both.
+     *
+     * Shapes handled, per line (the ELM prints one frame per line):
+     * - First frame: 0x10, length byte (or 0x00 escape + 2-byte
+     *   length), then payload bytes; consecutive frames 0x2n follow
+     *   on later lines, 7 payload bytes each, until the length is met.
+     * - Single frame: PCI 0x01–0x07, then that many payload bytes.
+     * - Bare payload: the whole line is one ECU's reply (adapters
+     *   that strip framing themselves).
+     * Lines that carry no data ("NO DATA", "SEARCHING...", "OK", "?")
+     * produce no payload. A payload whose frames stop early (the
+     * adapter stopped answering mid-reply) is still returned with
+     * what arrived; callers must check the length they need and treat
+     * a short payload as not read.
+     */
+    private fun reassemblePayloads(response: OBDResponse): List<List<Int>> {
         val lines = response.raw.split('\r', '\n')
             .map { it.trim() }
             .filter { it.isNotEmpty() && it != ">" }
-        if (lines.isEmpty()) {
-            return DtcReadResult.NotRead("The car didn't answer the fault-code request.")
-        }
-
-        val codes = mutableListOf<String>()
-        var foundPrefix = false
+        val payloads = mutableListOf<List<Int>>()
         var i = 0
         while (i < lines.size) {
             val bytes = responseBytes(lines[i])
@@ -307,65 +332,57 @@ object OBDResponseParser {
                 continue
             }
             when (bytes[0]) {
-                // ISO-TP first frame: 0x10, length, then the payload —
-                // 6 bytes in this frame, 7 per consecutive frame, each
-                // consecutive frame on its own line starting with 0x2n.
+                // ISO-TP first frame.
                 0x10 -> {
-                    if (bytes.size < 2) {
+                    val (length, headerSize) = if (bytes.size >= 4 && bytes[1] == 0) {
+                        // Length escape: 0x10 0x00 + 2-byte length.
+                        ((bytes[2] shl 8) or bytes[3]) to 4
+                    } else if (bytes.size >= 2) {
+                        bytes[1] to 2
+                    } else {
                         i++
                         continue
                     }
-                    var remaining = bytes[1]
+                    if (length <= 0) {
+                        i++
+                        continue
+                    }
                     val payload = mutableListOf<Int>()
+                    var remaining = length
                     var first = true
                     var j = i
                     while (remaining > 0 && j < lines.size) {
                         val frame = responseBytes(lines[j])
-                        var k = if (first) 2 else 0
+                        var k = if (first) headerSize else 0
                         if (!first) {
                             // Consecutive-frame PCI — skip it.
                             if (frame.isNotEmpty() && (frame[0] and 0xF0) == 0x20) k = 1
                             else break // Not a continuation frame; stop here.
                         }
-                        val take = minOf(if (first) 6 else 7, remaining, frame.size - k)
+                        val take = minOf(if (first) 8 - headerSize else 7, remaining, frame.size - k)
                         if (take <= 0) break
                         repeat(take) { payload.add(frame[k++]) }
                         remaining -= take
                         first = false
                         j++
                     }
-                    if (payload.isNotEmpty() && payload[0] == prefixByte) {
-                        foundPrefix = true
-                        codes += decodeDtcPayload(payload.drop(1))
-                    }
+                    if (payload.isNotEmpty()) payloads.add(payload)
                     i = j
                 }
                 // ISO-TP single frame: PCI 0x01–0x07, then that many payload bytes.
                 in 1..7 -> {
                     val len = bytes[0]
-                    val payload = bytes.subList(1, minOf(1 + len, bytes.size))
-                    if (payload.isNotEmpty() && payload[0] == prefixByte) {
-                        foundPrefix = true
-                        codes += decodeDtcPayload(payload.drop(1))
-                    }
+                    payloads.add(bytes.subList(1, minOf(1 + len, bytes.size)))
                     i++
                 }
-                // Bare payload with no framing (some adapters strip it):
-                // the whole line is one ECU's reply.
-                prefixByte -> {
-                    foundPrefix = true
-                    codes += decodeDtcPayload(bytes.drop(1))
+                // Bare payload with no framing: the whole line is one ECU's reply.
+                else -> {
+                    payloads.add(bytes)
                     i++
                 }
-                // Stray consecutive-frame PCI or unknown leading byte — skip the line.
-                else -> i++
             }
         }
-
-        if (!foundPrefix) {
-            return DtcReadResult.NotRead("The car didn't answer the fault-code request.")
-        }
-        return DtcReadResult.Read(codes)
+        return payloads
     }
 
     private fun decodeDtcPayload(payloadBytes: List<Int>): List<String> {
@@ -424,7 +441,16 @@ object OBDResponseParser {
                     bytes.add(token.toInt(16))
                 token.length == 3 || token.length == 8 -> Unit // CAN header ID, not data
                 token.length > 2 && token.all { it.isHexChar() } -> {
-                    val hex = if (token.length % 2 == 1) token.drop(3) else token
+                    // A long spaceless blob (AT S0): the CAN header is
+                    // glued to the front of the data — a 29-bit header
+                    // ("18DAF1xx", 8 chars) or an 11-bit header ("7E8",
+                    // 3 chars, which also makes the blob odd-length).
+                    // A plain data blob has even length and starts with
+                    // a PCI / payload byte, so neither drop applies to
+                    // it (no OBD payload starts with 0x18).
+                    var hex = token
+                    if (hex.length >= 10 && hex.startsWith("18DA")) hex = hex.drop(8)
+                    if (hex.length % 2 == 1) hex = hex.drop(3)
                     hex.chunked(2).forEach { pair ->
                         if (pair.length == 2) bytes.add(pair.toInt(16))
                     }
@@ -438,35 +464,40 @@ object OBDResponseParser {
     private fun Char.isHexChar(): Boolean =
         this in '0'..'9' || this in 'A'..'F'
 
+    /**
+     * Parses the VIN from a Mode 09 02 response (49 02 01 + 17 VIN
+     * bytes), using the same header / ISO-TP reassembly as the DTC
+     * parser. The ELM runs with headers on (AT H1) and spaces off
+     * (AT S0), so a real reply arrives as headered multi-frame lines
+     * such as "7E8 10 14 49 02 01 ..." (or the spaceless equivalent)
+     * — the old flat "find 4902" search decoded CAN IDs, PCI bytes
+     * and the count byte as VIN characters and could return a
+     * garbled 17-character string.
+     *
+     * Returns null when the VIN cannot be cleanly extracted — a
+     * short, garbled or non-VIN reply is "not read", never a partial
+     * VIN. A VIN is only accepted when all 17 bytes are present and
+     * every character is in the VIN alphabet (I, O and Q never appear
+     * in a VIN); the check digit is advisory and is not required here.
+     */
     fun parseVIN(response: OBDResponse): String? {
-        val clean = response.cleanResponse
-        if (clean.contains("NO DATA") || clean.contains("UNABLE TO CONNECT")) return null
-
-        // Remove header bytes and mode/PID response indicators
-        val hexData = clean.replace(" ", "")
-            .replace("\r", "")
-            .replace("\n", "")
-
-        // Try to extract ASCII characters from hex
-        return try {
-            val sb = StringBuilder()
-            // Find "4902" response header and extract after it
-            val idx = hexData.indexOf("4902")
-            val start = if (idx >= 0) idx + 4 else 0
-            val vinHex = hexData.substring(start)
-
-            for (i in vinHex.indices step 2) {
-                if (i + 1 < vinHex.length) {
-                    val byte = vinHex.substring(i, i + 2).toIntOrNull(16) ?: continue
-                    if (byte in 32..127) sb.append(byte.toChar())
-                }
-            }
-            val vin = sb.toString().filter { it.isLetterOrDigit() }
-            if (vin.length == 17) vin else null
-        } catch (e: Exception) {
-            null
+        if (response.isError) return null
+        for (payload in reassemblePayloads(response)) {
+            // 49 02 01 + 17 VIN bytes. The 01 is the Mode 09 count
+            // byte (number of data items); anything else means this
+            // payload is not a VIN answer.
+            if (payload.size < 20) continue
+            if (payload[0] != 0x49 || payload[1] != 0x02 || payload[2] != 0x01) continue
+            val vin = payload.subList(3, 20).map { it.toChar() }.joinToString("")
+            if (vin.length == 17 && vin.all { it in VIN_CHARSET }) return vin
+            // Wrong characters in an otherwise shaped payload: this
+            // ECU's answer is garbled — try the next payload, if any.
         }
+        return null
     }
+
+    /** VIN alphabet: letters except I, O and Q, plus digits. */
+    private val VIN_CHARSET = ('A'..'H') + ('J'..'N') + ('P'..'Z') + ('0'..'9')
 
     /**
      * Returns the first data byte after a UDS 62 xx xx response header.
