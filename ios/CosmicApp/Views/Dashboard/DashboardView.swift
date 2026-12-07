@@ -3,6 +3,10 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
     @StateObject private var vm = DashboardViewModel()
+    @ObservedObject private var vehicles = VehicleStore.shared
+    @State private var showVehicles = false
+    @State private var showPrePurchase = false
+    @State private var showScoreDetails = false
 
     var body: some View {
         NavigationView {
@@ -12,8 +16,10 @@ struct DashboardView: View {
                 ScrollView {
                     LazyVStack(spacing: 16) {
                         vehicleCard
+                        vehiclesRow
                         healthCard
                         scanSummaryCard
+                        prePurchaseCard
                         if !vm.healthAssessment.isEmpty {
                             AIInsightCard(text: vm.healthAssessment, isLoading: vm.isAnalyzing)
                                 .padding(.horizontal)
@@ -44,6 +50,55 @@ struct DashboardView: View {
             vm.inject(obd: obdManager)
             Task { await vm.runFullScan() }
         }
+        .sheet(isPresented: $showVehicles) { VehiclesView() }
+        .sheet(isPresented: $showPrePurchase) { PrePurchaseView() }
+    }
+
+    // MARK: - My cars (family / fleet)
+
+    private var vehiclesRow: some View {
+        Button { showVehicles = true } label: {
+            HStack {
+                Image(systemName: "car.2.fill").foregroundColor(AppTheme.neonBlue)
+                Text(vehicles.activeProfile?.nickname ?? "My cars")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(AppTheme.textPrimary)
+                if let alert = vehicles.activeProfile?.alertText {
+                    Text(alert)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(AppTheme.statusWarning)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text("Switch car")
+                    .font(.system(size: 13))
+                    .foregroundColor(AppTheme.neonBlue)
+                Image(systemName: "chevron.right").foregroundColor(AppTheme.textDim).font(.system(size: 12))
+            }
+            .padding()
+            .cosmicCard()
+            .padding(.horizontal)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Buying a used car?
+
+    private var prePurchaseCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Buying a used car?")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text("Get a simple report to share with the seller or a mechanic.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            CosmicButton(title: "Make a buyer's report", icon: "doc.text.fill", style: .secondary) {
+                showPrePurchase = true
+            }
+        }
+        .padding()
+        .cosmicCard()
+        .padding(.horizontal)
     }
 
     // MARK: - Vehicle Card
@@ -92,21 +147,55 @@ struct DashboardView: View {
         .padding(.horizontal)
     }
 
-    // MARK: - Health Card
+    // MARK: - Health Card (score 0-100, from real readings)
 
     private var healthCard: some View {
         VStack(spacing: 12) {
             HStack {
-                Image(systemName: vm.healthIcon)
+                Text("\(vm.healthScore.score)")
+                    .font(.system(size: 44, weight: .bold, design: .rounded))
                     .foregroundColor(vm.healthColor)
-                    .font(.system(size: 20))
-                Text("Vehicle Health")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(AppTheme.textPrimary)
+                Text("/100")
+                    .font(.system(size: 16))
+                    .foregroundColor(AppTheme.textDim)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Health score")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(AppTheme.textPrimary)
+                    Text(vm.healthScore.verdict)
+                        .font(.system(size: 13))
+                        .foregroundColor(AppTheme.textSecondary)
+                }
                 Spacer()
-                Text(vm.scanResult.overallHealth.rawValue.uppercased())
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(vm.healthColor)
+                Button(showScoreDetails ? "Hide details" : "Details") {
+                    showScoreDetails.toggle()
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(AppTheme.neonBlue)
+            }
+
+            if showScoreDetails {
+                Divider().background(AppTheme.divider)
+                ForEach(vm.healthScore.rows, id: \.label) { row in
+                    HStack {
+                        Text(row.label)
+                            .font(.system(size: 13))
+                            .foregroundColor(AppTheme.textSecondary)
+                        Spacer()
+                        Text(row.text)
+                            .font(.system(size: 13))
+                            .foregroundColor(AppTheme.textPrimary)
+                            .multilineTextAlignment(.trailing)
+                        if row.pointsLost > 0 {
+                            Text("−\(row.pointsLost)")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(AppTheme.statusWarning)
+                        }
+                    }
+                }
+                Text("Anything marked “Not read yet” cost nothing — we only score what the car actually shared.")
+                    .font(.system(size: 11))
+                    .foregroundColor(AppTheme.textDim)
             }
 
             HStack(spacing: 12) {

@@ -6,6 +6,7 @@ struct AssistantView: View {
     @StateObject private var vm = AssistantViewModel()
     @State private var scrollProxy: ScrollViewProxy? = nil
     @State private var showSuggestions: Bool = true
+    @State private var showMechanic = false
 
     var body: some View {
         NavigationView {
@@ -66,6 +67,10 @@ struct AssistantView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
+                        Button { showMechanic = true } label: {
+                            Label("Talk to a mechanic", systemImage: "wrench.and.screwdriver.fill")
+                        }
+                        Divider()
                         Toggle("Agent Mode", isOn: $vm.agentMode)
                         Toggle("Auto-Speak", isOn: $vm.autoSpeak)
                         Divider()
@@ -82,6 +87,7 @@ struct AssistantView: View {
         .onAppear {
             vm.inject(voice: voiceManager, obd: obdManager)
         }
+        .sheet(isPresented: $showMechanic) { MechanicView() }
     }
 
     // MARK: - Orb Header

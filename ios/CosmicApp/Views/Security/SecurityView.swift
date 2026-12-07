@@ -5,6 +5,7 @@ struct SecurityView: View {
     @StateObject private var vm = SecurityViewModel()
     @State private var showBypassConfirm = false
     @State private var showClearConfirm = false
+    @State private var showKeyVault = false
 
     var body: some View {
         NavigationView {
@@ -26,6 +27,7 @@ struct SecurityView: View {
                             securityDTCsCard
                             actionsCard
                             keyCodeCard
+                            keyVaultCard
 
                             if !vm.aiExplanation.isEmpty {
                                 AIInsightCard(text: vm.aiExplanation, isLoading: vm.isAnalyzing)
@@ -70,11 +72,31 @@ struct SecurityView: View {
             } message: {
                 Text(vm.successMessage ?? "")
             }
+            .sheet(isPresented: $showKeyVault) { KeyVaultView() }
         }
         .onAppear {
             vm.inject(obd: obdManager)
             Task { await vm.loadStatus() }
         }
+    }
+
+    // MARK: - My Keys (key vault)
+
+    private var keyVaultCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("My Keys")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text("Save a photo of each key and which car it's for — so a locksmith has what they need.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            CosmicButton(title: "My keys", icon: "key.fill", style: .secondary) {
+                showKeyVault = true
+            }
+        }
+        .padding()
+        .cosmicCard()
+        .padding(.horizontal)
     }
 
     // MARK: - Status Header

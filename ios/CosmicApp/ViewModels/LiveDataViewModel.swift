@@ -33,6 +33,8 @@ final class LiveDataViewModel: ObservableObject {
         obd.startLiveDataPolling(pids: activePIDs) { [weak self] params in
             Task { @MainActor in
                 self?.parameters = params
+                // Automatic trip logging from the same live data.
+                TripTracker.shared.update(parameters: params)
             }
         }
     }

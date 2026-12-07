@@ -4,6 +4,8 @@ struct DiagnosticsView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
     @StateObject private var vm = DiagnosticsViewModel()
     @State private var showClearConfirm = false
+    @State private var selectedDTC: DTC?
+    @State private var showMechanic = false
 
     var body: some View {
         NavigationView {
@@ -49,8 +51,11 @@ struct DiagnosticsView: View {
                                     emptyState
                                 } else {
                                     ForEach(vm.currentDTCs) { dtc in
-                                        DTCRow(dtc: dtc)
-                                            .padding(.horizontal)
+                                        Button { selectedDTC = dtc } label: {
+                                            DTCRow(dtc: dtc)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .padding(.horizontal)
                                     }
                                 }
 
@@ -59,6 +64,10 @@ struct DiagnosticsView: View {
                                         .padding(.horizontal)
                                         .padding(.top, 8)
                                 }
+
+                                mechanicCard
+                                    .padding(.horizontal)
+                                    .padding(.top, 8)
                             }
                             .padding(.vertical, 8)
                         }
@@ -99,6 +108,8 @@ struct DiagnosticsView: View {
             } message: {
                 Text("All accessible fault codes have been cleared.")
             }
+            .sheet(item: $selectedDTC) { dtc in DTCDetailView(dtc: dtc) }
+            .sheet(isPresented: $showMechanic) { MechanicView() }
         }
         .onAppear {
             vm.inject(obd: obdManager)
@@ -106,6 +117,24 @@ struct DiagnosticsView: View {
                 Task { await vm.scan() }
             }
         }
+    }
+
+    // MARK: - Talk to a mechanic
+
+    private var mechanicCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Need a mechanic?")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text("Share a short summary of this scan and ask for a quote — plus find repair shops near you.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            CosmicButton(title: "Talk to a mechanic", icon: "wrench.and.screwdriver.fill", style: .primary) {
+                showMechanic = true
+            }
+        }
+        .padding()
+        .cosmicCard()
     }
 
     private var emptyState: some View {

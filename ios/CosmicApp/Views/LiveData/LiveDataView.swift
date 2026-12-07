@@ -3,6 +3,7 @@ import SwiftUI
 struct LiveDataView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
     @StateObject private var vm = LiveDataViewModel()
+    @State private var showTrips = false
 
     var body: some View {
         NavigationView {
@@ -61,6 +62,13 @@ struct LiveDataView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button {
+                        showTrips = true
+                    } label: {
+                        Label("Trips", systemImage: "list.clipboard.fill")
+                    }
+                    .foregroundColor(AppTheme.neonBlue)
+
+                    Button {
                         Task { await vm.analyzeWithAI() }
                     } label: {
                         Image(systemName: "brain.head.profile")
@@ -88,6 +96,7 @@ struct LiveDataView: View {
         .onDisappear {
             vm.stopStreaming()
         }
+        .sheet(isPresented: $showTrips) { TripsView() }
     }
 
     // MARK: - Gauge Grid

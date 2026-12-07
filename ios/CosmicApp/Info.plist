@@ -33,6 +33,15 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>Cosmic uses the microphone for voice commands — tap the mic icon to ask ORION questions by voice.</string>
 
+    <key>NSCameraUsageDescription</key>
+    <string>Cosmic uses the camera to take a photo of a key for your key vault, saved only on this phone.</string>
+
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Cosmic uses your photo library so you can add a photo of a key to your key vault, saved only on this phone.</string>
+
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Cosmic uses your location only to find repair shops near you when you ask.</string>
+
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Cosmic converts your voice to text so you can ask ORION questions hands-free while working on your vehicle.</string>
 
