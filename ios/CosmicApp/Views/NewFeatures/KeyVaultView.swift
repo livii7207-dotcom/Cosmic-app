@@ -13,14 +13,12 @@ struct KeyVaultView: View {
     @State private var selectedEntry: KeyVaultEntry?
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 if store.entries.isEmpty {
                     VStack(spacing: 12) {
-                        Image(systemName: "key.fill")
-                            .font(.system(size: 48))
-                            .foregroundColor(AppTheme.textDim)
+                        CarKeyFobIcon(color: AppTheme.textDim)
+                            .frame(width: 48, height: 48)
                         Text("No keys saved yet")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundColor(AppTheme.textPrimary)
@@ -56,9 +54,8 @@ struct KeyVaultView: View {
                         .foregroundColor(AppTheme.neonBlue)
                 }
             }
-            .sheet(isPresented: $showAdd) { AddKeyView() }
-            .sheet(item: $selectedEntry) { entry in KeyDetailView(entry: entry) }
-        }
+            .sheet(isPresented: $showAdd) { NavigationStack { AddKeyView() } }
+            .sheet(item: $selectedEntry) { entry in NavigationStack { KeyDetailView(entry: entry) } }
     }
 
     private func keyRow(_ entry: KeyVaultEntry) -> some View {
@@ -107,7 +104,6 @@ struct AddKeyView: View {
     @State private var showCamera = false
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 ScrollView {
@@ -186,7 +182,6 @@ struct AddKeyView: View {
             .sheet(isPresented: $showCamera) {
                 CameraPicker(imageData: $photoData, image: $photoImage)
             }
-        }
     }
 }
 
@@ -196,7 +191,6 @@ struct KeyDetailView: View {
     @ObservedObject private var store = KeyVaultStore.shared
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 ScrollView {
@@ -253,7 +247,6 @@ struct KeyDetailView: View {
                     Button("Close") { dismiss() }.foregroundColor(AppTheme.neonBlue)
                 }
             }
-        }
     }
 }
 

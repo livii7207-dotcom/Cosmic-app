@@ -10,7 +10,6 @@ struct VehiclesView: View {
     @State private var vin = ""
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 ScrollView {
@@ -62,7 +61,6 @@ struct VehiclesView: View {
                     Button("Close") { dismiss() }.foregroundColor(AppTheme.neonBlue)
                 }
             }
-        }
     }
 
     private func profileRow(_ profile: VehicleProfile) -> some View {

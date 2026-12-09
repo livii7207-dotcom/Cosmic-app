@@ -21,6 +21,17 @@ struct HealthScore {
     /// and never presented as clear, even if nothing bad was found.
     var readFailed: Bool = false
 
+    /// Rows that cost points — shown behind "See why" on the home feed.
+    var deductions: [HealthScoreRow] { rows.filter { $0.pointsLost > 0 } }
+
+    /// Labels of things the car never reported — shown as "Couldn't read".
+    var missing: [String] {
+        rows.filter {
+            $0.text.contains("Not read") || $0.text.contains("Not checked")
+                || $0.text.contains("Couldn't read")
+        }.map { $0.label }
+    }
+
     static func compute(
         scan: ScanResult,
         batteryVoltage: Double,

@@ -11,7 +11,6 @@ struct TripsView: View {
     @State private var gasPriceText = ""
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 ScrollView {
@@ -73,7 +72,6 @@ struct TripsView: View {
                     Button("Close") { dismiss() }.foregroundColor(AppTheme.neonBlue)
                 }
             }
-        }
         .onAppear {
             gasPriceText = trips.gasPrice.map { String($0) } ?? ""
         }

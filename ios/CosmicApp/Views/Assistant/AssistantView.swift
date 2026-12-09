@@ -1,76 +1,120 @@
 import SwiftUI
 
+// Clean chat screen: just the chat and the input box. No orb, no empty
+// black space, no starfield. When there is no conversation yet the chat
+// area shows a centered empty state — greeting, the 3 suggestion chips
+// in a single row, one hint line — instead of a lone bubble floating
+// over a dark void. Mirrors the Android AssistantScreen.
+
 struct AssistantView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
     @EnvironmentObject private var voiceManager: VoiceManager
     @StateObject private var vm = AssistantViewModel()
     @State private var scrollProxy: ScrollViewProxy? = nil
-    @State private var showSuggestions: Bool = true
     @State private var showMechanic = false
+    @State private var showConnection = false
+    @State private var showBypassConfirm = false
+    @State private var showSecurity = false
+
+    /// No real conversation yet: either nothing at all, or just the
+    /// greeting. While the first reply is being typed, and once
+    /// messages exist, this is false and the normal chat list shows.
+    private var isEmptyState: Bool { vm.messages.isEmpty && !vm.isLoading }
 
     var body: some View {
-        NavigationView {
             ZStack {
-                AppTheme.backgroundDark.ignoresSafeArea()
+                AppTheme.background.ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    // Orb header
-                    orbHeader
+                    // Connection bar — tap to open the connection screen.
+                    connectionBar
 
-                    // Floating suggestions (when empty)
-                    if vm.messages.isEmpty && showSuggestions {
-                        floatingSuggestions
-                    }
-
-                    // Chat messages
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 12) {
-                                ForEach(vm.messages) { msg in
-                                    ChatBubble(message: msg)
-                                        .id(msg.id)
-                                }
-                                if vm.isLoading {
-                                    TypingIndicator()
-                                        .id("typing")
+                    // Chat — always visible. Before the first real
+                    // exchange, the centered empty state fills this
+                    // area instead of a lone greeting bubble.
+                    if isEmptyState {
+                        AssistantEmptyState(
+                            onSuggestion: { suggestion in
+                                switch suggestion {
+                                case "PROGRAM KEY":
+                                    showSecurity = true
+                                case "BYPASS":
+                                    showBypassConfirm = true
+                                default:
+                                    vm.sendSuggestion(.healthScan)
                                 }
                             }
-                            .padding(.vertical, 12)
-                        }
-                        .onAppear { scrollProxy = proxy }
-                        .onChange(of: vm.messages.count) { _ in
-                            scrollToBottom(proxy)
-                        }
-                        .onChange(of: vm.isLoading) { loading in
-                            if loading { scrollToBottom(proxy) }
+                        )
+                    } else {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVStack(spacing: 12) {
+                                    ForEach(vm.messages) { msg in
+                                        ChatBubble(message: msg)
+                                            .id(msg.id)
+                                    }
+                                    if vm.isLoading {
+                                        TypingIndicator()
+                                            .id("typing")
+                                    }
+                                }
+                                .padding(.vertical, 12)
+                            }
+                            .onAppear { scrollProxy = proxy }
+                            .onChange(of: vm.messages.count) { _ in
+                                scrollToBottom(proxy)
+                            }
+                            .onChange(of: vm.isLoading) { loading in
+                                if loading { scrollToBottom(proxy) }
+                            }
                         }
                     }
+
+                    // Talk to a mechanic / find shops — one quiet row
+                    // above the input. Sharing opens the share sheet;
+                    // shops open Apple Maps. Nothing is sent by the app.
+                    HStack(spacing: 8) {
+                        Button {
+                            showMechanic = true
+                        } label: {
+                            Text("Talk to a mechanic")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(AppTheme.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20)
+                                .stroke(AppTheme.accent.opacity(0.5), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+
+                        Button {
+                            UIApplication.shared.open(ShopFinder.appleMapsSearchURL)
+                        } label: {
+                            Text("Repair shops near me")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(AppTheme.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20)
+                                .stroke(AppTheme.accent.opacity(0.5), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
 
                     // Input bar
                     inputBar
                 }
             }
-            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "brain.head.profile")
-                            .foregroundColor(AppTheme.purple)
-                        Text("ORION")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(
-                                LinearGradient(colors: [AppTheme.neonBlue, AppTheme.violet],
-                                               startPoint: .leading, endPoint: .trailing)
-                            )
-                    }
-                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
-                        Button { showMechanic = true } label: {
-                            Label("Talk to a mechanic", systemImage: "wrench.and.screwdriver.fill")
-                        }
-                        Divider()
                         Toggle("Agent Mode", isOn: $vm.agentMode)
                         Toggle("Auto-Speak", isOn: $vm.autoSpeak)
                         Divider()
@@ -83,97 +127,64 @@ struct AssistantView: View {
                     }
                 }
             }
-        }
         .onAppear {
             vm.inject(voice: voiceManager, obd: obdManager)
         }
-        .sheet(isPresented: $showMechanic) { MechanicView() }
+        .sheet(isPresented: $showMechanic) { NavigationStack { MechanicView() } }
+        .sheet(isPresented: $showConnection) { ConnectionView(showAsSheet: true) }
+        .navigationDestination(isPresented: $showSecurity) {
+            SecurityView()
+        }
+        .alert("Run immobilizer bypass?", isPresented: $showBypassConfirm) {
+            Button("Proceed") {
+                vm.sendSuggestion(.bypass)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This runs the seed-key bypass and holds the immobilizer open. The adapter must stay connected. Only do this on your own vehicle.")
+        }
     }
 
-    // MARK: - Orb Header
+    // MARK: - Connection bar
 
-    private var orbHeader: some View {
-        VStack(spacing: 8) {
-            AIOrb(state: vm.orbState, size: 72) {
-                if vm.orbState == .listening {
-                    vm.stopListening()
-                } else {
-                    vm.startListening()
-                }
-            }
-
-            HStack(spacing: 4) {
-                Text(orbStatusText)
-                    .font(.system(size: 12))
+    private var connectionBar: some View {
+        Button {
+            showConnection = true
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(obdManager.connectionState == .connected ? AppTheme.statusGood : AppTheme.statusCritical)
+                    .frame(width: 8, height: 8)
+                Text(connectionLabel)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(AppTheme.textSecondary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(AppTheme.textDim)
-                if vm.agentMode {
-                    StatusBadge(text: "AGENT", color: AppTheme.violet)
-                }
             }
-
-            // Vehicle context pill
-            Text(vm.vehicleContext)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundColor(AppTheme.neonBlue)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(AppTheme.neonBlue.opacity(0.08))
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(AppTheme.neonBlue.opacity(0.3), lineWidth: 0.5))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
-        .padding(.vertical, 12)
-        .background(
-            LinearGradient(
-                colors: [AppTheme.backgroundDark, AppTheme.surfaceDark, AppTheme.backgroundDark],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+        .buttonStyle(.plain)
+        .background(AppTheme.surface)
+        .overlay(
+            Rectangle()
+                .frame(height: 1)
+                .foregroundColor(AppTheme.divider),
+            alignment: .bottom
         )
     }
 
-    // MARK: - Floating Suggestions
-
-    private var floatingSuggestions: some View {
-        VStack(spacing: 8) {
-            Text("Quick Actions")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(AppTheme.textDim)
-                .textCase(.uppercase)
-                .tracking(1)
-
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(FloatingSuggestion.allCases, id: \.self) { suggestion in
-                    Button {
-                        vm.sendSuggestion(suggestion)
-                        showSuggestions = false
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: suggestionIcon(suggestion))
-                                .font(.system(size: 12))
-                                .foregroundColor(AppTheme.neonBlue)
-                            Text(suggestion.rawValue)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(AppTheme.textPrimary)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity)
-                        .background(AppTheme.surfaceVariant)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(AppTheme.neonBlue.opacity(0.3), lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                }
-            }
+    private var connectionLabel: String {
+        if obdManager.connectionState == .connected {
+            let name = obdManager.session.vehicleInfo.displayName
+            return name.isEmpty ? "Connected" : "Connected · \(name)"
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .transition(.opacity.combined(with: .move(edge: .top)))
+        return "Not connected"
     }
 
-    // MARK: - Input Bar
+    // MARK: - Input bar
 
     private var inputBar: some View {
         VStack(spacing: 0) {
@@ -202,10 +213,31 @@ struct AssistantView: View {
                     .lineLimit(1...4)
                     .font(.system(size: 14))
                     .foregroundColor(AppTheme.textPrimary)
-                    .tint(AppTheme.neonBlue)
+                    .tint(AppTheme.accent)
                     .onSubmit {
                         Task { await vm.sendMessage() }
                     }
+
+                // Stop speaking, while ORION is talking
+                if vm.orbState == .speaking {
+                    Button {
+                        vm.stopSpeaking()
+                    } label: {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.system(size: 26))
+                            .foregroundColor(AppTheme.statusWarning)
+                    }
+                }
+
+                // Mute toggle
+                Button {
+                    vm.toggleMute()
+                } label: {
+                    Image(systemName: vm.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(vm.isMuted ? AppTheme.textDim : AppTheme.textSecondary)
+                        .frame(width: 36, height: 36)
+                }
 
                 // Send button
                 Button {
@@ -213,28 +245,17 @@ struct AssistantView: View {
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
-                        .foregroundColor(vm.inputText.isEmpty ? AppTheme.borderColor : AppTheme.neonBlue)
+                        .foregroundColor(vm.inputText.isEmpty ? AppTheme.border : AppTheme.accent)
                 }
                 .disabled(vm.inputText.isEmpty || vm.isLoading)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(AppTheme.surfaceDark)
+            .background(AppTheme.surface)
         }
     }
 
     // MARK: - Helpers
-
-    private var orbStatusText: String {
-        switch vm.orbState {
-        case .idle:      return "Tap orb or mic to speak"
-        case .listening: return "Listening..."
-        case .thinking:  return "Thinking..."
-        case .speaking:  return "Speaking..."
-        case .success:   return "Done"
-        case .alert:     return "Alert"
-        }
-    }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         withAnimation(.easeOut(duration: 0.3)) {
@@ -245,13 +266,51 @@ struct AssistantView: View {
             }
         }
     }
+}
 
-    private func suggestionIcon(_ s: FloatingSuggestion) -> String {
-        switch s {
-        case .bypass:    return "lock.open.fill"
-        case .dashClear: return "gauge.with.dots.needle.0percent"
-        case .programKey: return "key.fill"
-        case .healthScan: return "heart.text.square.fill"
+// MARK: - Centered empty state for a fresh conversation
+
+private struct AssistantEmptyState: View {
+    var onSuggestion: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            Text(AssistantViewModel.greeting)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundColor(AppTheme.textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+
+            HStack(spacing: 8) {
+                ForEach(AssistantViewModel.suggestionChips, id: \.self) { chip in
+                    Button {
+                        onSuggestion(chip)
+                    } label: {
+                        Text(chip)
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(0.5)
+                            .foregroundColor(AppTheme.accent)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                    }
+                    .background(AppTheme.accent.opacity(0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20)
+                            .stroke(AppTheme.accent.opacity(0.3), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                }
+            }
+            .padding(.top, 28)
+
+            Text("Ask about a code, your battery, or programming a key.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 16)
+            Spacer()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

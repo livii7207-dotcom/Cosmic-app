@@ -6,7 +6,6 @@ struct LiveDataView: View {
     @State private var showTrips = false
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
 
@@ -88,7 +87,6 @@ struct LiveDataView: View {
                     .foregroundColor(vm.isStreaming ? AppTheme.statusCritical : AppTheme.statusGood)
                 }
             }
-        }
         .onAppear {
             vm.inject(obd: obdManager)
             vm.startStreaming()
@@ -96,7 +94,7 @@ struct LiveDataView: View {
         .onDisappear {
             vm.stopStreaming()
         }
-        .sheet(isPresented: $showTrips) { TripsView() }
+        .sheet(isPresented: $showTrips) { NavigationStack { TripsView() } }
     }
 
     // MARK: - Gauge Grid

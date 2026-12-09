@@ -9,7 +9,6 @@ struct SecurityView: View {
     @State private var showSettings = false
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
 
@@ -27,6 +26,7 @@ struct SecurityView: View {
                             ignitionKeyCard
                             securityDTCsCard
                             actionsCard
+                            keyCoverageCard
                             keyCodeCard
                             keyVaultCard
                             legalCard
@@ -82,9 +82,8 @@ struct SecurityView: View {
             } message: {
                 Text(vm.successMessage ?? "")
             }
-            .sheet(isPresented: $showKeyVault) { KeyVaultView() }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-        }
+            .sheet(isPresented: $showKeyVault) { NavigationStack { KeyVaultView() } }
+            .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
         .onAppear {
             vm.inject(obd: obdManager)
             Task { await vm.loadStatus() }
@@ -259,6 +258,33 @@ struct SecurityView: View {
                     showClearConfirm = true
                 }
             }
+        }
+        .padding()
+        .cosmicCard()
+        .padding(.horizontal)
+    }
+
+    // MARK: - Which cars can it program a key for? (honest coverage)
+    //
+    // Only the six OEM groups with a real seed-key algorithm in the app
+    // are named as supported, and only for older cars (mostly pre-2018).
+    // Diagnostics are separate: any 1996+ OBD-II car can be diagnosed.
+    // Everything else — 2020+ cars and brands like Honda, Nissan,
+    // Hyundai/Kia, Mercedes and Tesla — is "check by VIN, may need a
+    // locksmith/dealer", never a promise. No coverage is claimed here
+    // that the app does not actually have.
+
+    private var keyCoverageCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Which cars can it program a key for?")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text("Diagnostics work on any 1996+ car (OBD-II). Key programming works on older cars — mostly pre-2018 — for GM, Ford, Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, VW / Audi, and BMW / Mini.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            Text("For 2020+ cars, and for brands like Honda, Nissan, Hyundai / Kia, Mercedes, and Tesla: check by VIN — you may need a locksmith or dealer.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
         }
         .padding()
         .cosmicCard()

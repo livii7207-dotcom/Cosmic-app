@@ -35,6 +35,27 @@ final class AssistantViewModel: ObservableObject {
     @Published var agentMode: Bool = false
     @Published var autoSpeak: Bool = true
 
+    /// The one-line greeting shown in the empty state before the first exchange.
+    static let greeting = "Hi, I'm ORION. Connect your adapter and ask me about your car — or tap a suggestion below."
+
+    /// The three first-open chips, in one row. PROGRAM KEY opens the
+    /// Security screen; the other two send their prompt.
+    static let suggestionChips = ["HEALTH SCAN", "PROGRAM KEY", "BYPASS"]
+
+    /// Mute is the same switch as Auto-Speak: when muted, ORION never
+    /// speaks a reply out loud.
+    var isMuted: Bool { !autoSpeak }
+
+    func toggleMute() {
+        autoSpeak.toggle()
+        if !autoSpeak { voiceManager?.stopSpeaking() }
+    }
+
+    func stopSpeaking() {
+        voiceManager?.stopSpeaking()
+        if orbState == .speaking { orbState = .idle }
+    }
+
     private let ai = AIRepository.shared
     private var voiceManager: VoiceManager?
     private var obdManager: ActiveOBDManager?

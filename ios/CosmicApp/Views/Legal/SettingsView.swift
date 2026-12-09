@@ -2,19 +2,37 @@ import SwiftUI
 
 // MARK: - Settings.
 //
-// Kept to one screen, one job: the Legal page and basic app info.
-// Reached from the gear button on the Security screen.
+// Kept to one screen: appearance (dark / light), the Legal page and
+// basic app info. Reached from the avatar on the home feed and from
+// the gear button on the Security screen.
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var theme: ThemeManager
 
     var body: some View {
-        NavigationView {
             ZStack {
-                AppTheme.backgroundDark.ignoresSafeArea()
+                AppTheme.background.ignoresSafeArea()
 
                 ScrollView {
                     LazyVStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Appearance")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(AppTheme.textPrimary)
+                            Picker("Appearance", selection: $theme.appearance) {
+                                Text("Dark").tag(CosmicAppearance.dark)
+                                Text("Light").tag(CosmicAppearance.light)
+                            }
+                            .pickerStyle(.segmented)
+                            Text("Dark is the default. Light is a soft off-white, made to read like an Apple settings page.")
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textSecondary)
+                        }
+                        .padding()
+                        .cosmicCard()
+                        .padding(.horizontal)
+
                         NavigationLink(destination: LegalView()) {
                             HStack(spacing: 12) {
                                 Image(systemName: "doc.text.fill")
@@ -63,6 +81,5 @@ struct SettingsView: View {
                         .foregroundColor(AppTheme.neonBlue)
                 }
             }
-        }
     }
 }

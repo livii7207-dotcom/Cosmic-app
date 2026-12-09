@@ -8,7 +8,6 @@ struct DiagnosticsView: View {
     @State private var showMechanic = false
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
 
@@ -108,9 +107,8 @@ struct DiagnosticsView: View {
             } message: {
                 Text("All accessible fault codes have been cleared.")
             }
-            .sheet(item: $selectedDTC) { dtc in DTCDetailView(dtc: dtc) }
-            .sheet(isPresented: $showMechanic) { MechanicView() }
-        }
+            .sheet(item: $selectedDTC) { dtc in NavigationStack { DTCDetailView(dtc: dtc) } }
+            .sheet(isPresented: $showMechanic) { NavigationStack { MechanicView() } }
         .onAppear {
             vm.inject(obd: obdManager)
             if vm.scanResult.totalDTCs == 0 {

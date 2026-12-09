@@ -7,7 +7,6 @@ struct DTCDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 ScrollView {
@@ -65,6 +64,5 @@ struct DTCDetailView: View {
             }
             .navigationTitle("Fault code")
             .navigationBarTitleDisplayMode(.inline)
-        }
     }
 }

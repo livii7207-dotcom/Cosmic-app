@@ -5,7 +5,6 @@ struct EmissionsView: View {
     @StateObject private var vm = EmissionsViewModel()
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
 
@@ -44,7 +43,6 @@ struct EmissionsView: View {
                     .disabled(vm.isLoading)
                 }
             }
-        }
         .onAppear {
             vm.inject(obd: obdManager)
             Task { await vm.loadStatus() }

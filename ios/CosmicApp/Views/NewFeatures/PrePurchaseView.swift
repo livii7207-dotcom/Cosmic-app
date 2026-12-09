@@ -21,6 +21,11 @@ struct PrePurchaseView: View {
 
     /// The VIN the connected car reported (empty when the car never shared one).
     private var carVIN: String { obdManager.session.vehicleInfo.vin }
+
+    /// Lets the Scan VIN screen hand a typed VIN straight in.
+    init(initialVIN: String = "") {
+        _vin = State(initialValue: initialVIN)
+    }
     private var typedVIN: String { vin.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
 
     private enum VINStatus { case verified, mismatch, unverified }
@@ -44,7 +49,6 @@ struct PrePurchaseView: View {
     }
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 ScrollView {
@@ -103,7 +107,6 @@ struct PrePurchaseView: View {
             .sheet(isPresented: $showShare) {
                 ActivityView(activityItems: [reportText])
             }
-        }
         .onAppear {
             if vin.isEmpty { vin = obdManager.session.vehicleInfo.vin }
         }

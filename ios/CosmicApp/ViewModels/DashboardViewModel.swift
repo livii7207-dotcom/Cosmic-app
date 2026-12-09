@@ -22,6 +22,35 @@ final class DashboardViewModel: ObservableObject {
         )
     }
 
+    // MARK: - Home feed (mirrors the Android DashboardScreen inputs)
+
+    /// True when an adapter is connected right now.
+    var isConnected: Bool { obdManager?.connectionState == .connected }
+
+    /// The car's display name (year/make/model or the VIN), empty when unknown.
+    var vehicleName: String { obdManager?.session.vehicleInfo.displayName ?? "" }
+
+    /// True when the car shared a VIN.
+    var hasVIN: Bool { obdManager?.session.vehicleInfo.hasVin == true }
+
+    /// Control-module voltage, nil when the car never reported one.
+    var batteryVolts: Double? {
+        guard let volts = obdManager?.batteryVoltage, volts > 0 else { return nil }
+        return volts
+    }
+
+    /// Emissions readiness, nil when the monitors were never read.
+    var emissionsReady: Bool? { incompleteMonitors.map { $0 == 0 } }
+
+    /// True once an emissions read has happened at all.
+    var emissionsRead: Bool { incompleteMonitors != nil }
+
+    /// True once any scan has completed.
+    var hasScanned: Bool { lastScanned != nil }
+
+    /// The latest scan error, if the scan failed.
+    var scanError: String? { errorMessage }
+
     private let ai = AIRepository.shared
     private weak var obdManager: ActiveOBDManager?
 

@@ -20,7 +20,6 @@ struct MechanicView: View {
     }
 
     var body: some View {
-        NavigationView {
             ZStack {
                 AppTheme.backgroundDark.ignoresSafeArea()
                 ScrollView {
@@ -115,7 +114,6 @@ struct MechanicView: View {
             .sheet(isPresented: $showShare) {
                 ActivityView(activityItems: [summaryText])
             }
-        }
         .task { await loadScan() }
     }
 

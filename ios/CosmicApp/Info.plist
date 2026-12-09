@@ -93,7 +93,7 @@
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
-    <key>UIUserInterfaceStyle</key>
-    <string>Dark</string>
+    <!-- Appearance follows the Dark / Light choice in Settings
+         (see ThemeManager) — no forced style here. -->
 </dict>
 </plist>
