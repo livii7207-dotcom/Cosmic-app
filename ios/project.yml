@@ -29,8 +29,6 @@ targets:
       - path: CosmicApp
         excludes:
           - "**/*.md"
-    resources:
-      - path: CosmicApp/Assets.xcassets
     settings:
       base:
         PRODUCT_NAME: Cosmic

@@ -78,6 +78,13 @@ workflows:
       - name: Install xcodegen
         script: brew install xcodegen
 
+      - name: Show build environment
+        script: |
+          xcodebuild -version
+          xcodegen --version
+          xcpretty --version
+          xcrun simctl list runtimes || echo "no simulator runtimes listed"
+
       - name: Generate Xcode project
         script: |
           cd ios
@@ -91,14 +98,22 @@ workflows:
 
       - name: Build iOS (unsigned)
         script: |
+          # Build for the generic iOS device platform, not the simulator:
+          # compiling needs no simulator runtime, and build #6 failed
+          # before compiling any Swift while targeting the simulator
+          # destination (SwiftCompile failed with no diagnostics at all).
+          # The raw xcodebuild log is kept so a future failure shows the
+          # real compiler error instead of only xcpretty's summary.
+          set -o pipefail
           xcodebuild \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
             -configuration Debug \
-            -destination "generic/platform=iOS Simulator" \
+            -destination "generic/platform=iOS" \
             -derivedDataPath build/ios \
             CODE_SIGNING_ALLOWED=NO \
-            | xcpretty
+            2>&1 | tee build-ios-raw.log | xcpretty
 
     artifacts:
       - build/ios/Build/Products/**/*.app
+      - build-ios-raw.log
