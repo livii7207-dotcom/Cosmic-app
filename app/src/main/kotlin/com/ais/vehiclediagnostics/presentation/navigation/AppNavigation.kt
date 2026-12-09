@@ -30,7 +30,6 @@ import com.ais.vehiclediagnostics.presentation.screen.prepurchase.PrePurchaseScr
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
 import com.ais.vehiclediagnostics.presentation.screen.trips.TripsScreen
-import com.ais.vehiclediagnostics.presentation.screen.vehicles.VehiclesScreen
 import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
 
 object Routes {
@@ -47,7 +46,6 @@ object Routes {
     const val PRE_PURCHASE = "prepurchase"
     const val TRIPS = "trips"
     const val KEY_VAULT = "keyvault"
-    const val VEHICLES = "vehicles"
     const val LEGAL = "legal"
     const val LEGAL_FIRST_RUN = "legal_first_run"
 }
@@ -70,8 +68,11 @@ private val navPopExit = fadeOut(navSpringFloat) + slideOutHorizontally(navSprin
 // the hub — every feature is a card on the dashboard, and every sub-screen
 // has a back button to home. Nothing is stranded: Connection, Diagnostics,
 // Live Data, Security / Keys, Emissions, AI Chat, VIN scan, Pay-per-key,
-// Settings, Pre-purchase, Trips, Key vault, My cars and Legal are all
-// reachable from home cards or from inside a flow.
+// Settings, Pre-purchase, Trips, Key vault and Legal are all reachable
+// from home cards or from inside a flow. (My cars / the Vehicles route
+// was removed Dec 2026 — Liv said it isn't needed. The Vehicles screen
+// file and the stored vehicle profiles are still in the app, just
+// unreachable; nothing was deleted from storage.)
 @Composable
 fun AppNavigation(navController: NavHostController = rememberNavController()) {
     // First run shows the legal screen once, before anything else.
@@ -173,10 +174,5 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { KeyVaultScreen(navController) }
-
-        composable(Routes.VEHICLES,
-            enterTransition = { navEnter }, exitTransition = { navExit },
-            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
-        ) { VehiclesScreen(navController) }
     }
 }

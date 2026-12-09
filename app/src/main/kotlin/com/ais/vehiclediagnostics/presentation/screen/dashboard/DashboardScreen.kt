@@ -1,6 +1,5 @@
 package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +9,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.materialIcon
+import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,11 +21,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.ais.vehiclediagnostics.data.local.VehicleProfile
 import com.ais.vehiclediagnostics.domain.model.HealthScore
 import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.ScanResult
@@ -50,13 +53,14 @@ import com.ais.vehiclediagnostics.presentation.theme.*
 // ── Home feed, reference layout ──────────────────────────────────────────────
 //
 // Matches the reference home Liv sent: COSMIC header with connection pill,
-// ORION pill and avatar; an Ask ORION bar; one health card with the score
-// ring and plain-English detail lines; then the four big cards in order —
-// Scan My Car (primary, gradient), Program a Spare Key, Check a Car Before
-// Buying, My Cars — then the smaller tools. No bottom nav, no car map, no
-// car graphic at all: the health card is just the ring + status + detail
-// lines. Every line on this screen comes from a real scan/reading; a value
-// the car didn't report shows as "not read", never as a made-up number.
+// ORION pill and avatar; an Ask ORION bar; one slim health status row
+// (small dot + plain words, score only as small "Health 92/100" text —
+// no ring, no giant number); then the three big cards in order — Scan My
+// Car (primary, gradient), Program a Spare Key, Check a Car Before
+// Buying — then the smaller tools. No My Cars card (Liv: not needed),
+// no bottom nav, no car map, no car graphic at all. Every line on this
+// screen comes from a real scan/reading; a value the car didn't report
+// shows as "not read", never as a made-up number.
 // The "Quick scan · 45s" chip is label copy from the reference — the scan
 // takes as long as it takes, nothing in code promises 45 seconds.
 //
@@ -79,7 +83,7 @@ fun DashboardScreen(
     val motionOn = motionEnabled()
     var entered by remember { mutableStateOf(false) }
 
-    // Re-read the active car when coming back from My cars.
+    // Keep the stored active profile fresh after a scan.
     LaunchedEffect(Unit) {
         viewModel.refreshActiveProfile()
         entered = true
@@ -119,10 +123,10 @@ fun DashboardScreen(
             item { ErrorBanner(message = error, onRetry = viewModel::refreshScan) }
         }
 
-        // ── Health card: score ring + status + detail lines ────────────
+        // ── Health status row — small dot + plain words, no ring ──────────
         item {
             Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 2, motionOn)) {
-                HealthRingCard(
+                HealthStatusRow(
                     healthScore = healthScore,
                     scan = scan,
                     batteryVolts = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
@@ -149,7 +153,7 @@ fun DashboardScreen(
         item {
             Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 4, motionOn)) {
                 HomeActionCard(
-                    icon = Icons.Default.VpnKey,
+                    icon = CarKeyFobIcon,
                     title = "Program a Spare Key",
                     subtitle = "Add or program physical key or push-to-start fob",
                     chips = listOf("\$19.99 · No subscription"),
@@ -167,16 +171,6 @@ fun DashboardScreen(
                     subtitle = "Pre-purchase inspection, VIN history & red flags",
                     chips = listOf("Used-car check"),
                     onClick = { navController.navigate("prepurchase") }
-                )
-            }
-        }
-
-        // ── My Cars ────────────────────────────────────────────────────
-        item {
-            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 6, motionOn)) {
-                MyCarsCard(
-                    profiles = uiState.profiles,
-                    onClick = { navController.navigate("vehicles") }
                 )
             }
         }
@@ -199,7 +193,7 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f)
                 )
                 MiniActionCard(
-                    icon = Icons.Default.Key,
+                    icon = CarKeyFobIcon,
                     title = "My saved keys",
                     onClick = { navController.navigate("keyvault") },
                     modifier = Modifier.weight(1f)
@@ -403,10 +397,16 @@ private fun AskOrionBar(onClick: () -> Unit) {
     }
 }
 
-// ── Health card — score ring + status + plain-English detail lines ──────────
+// ── Health status row — small dot + plain words, no ring, no big number ─────
+// Liv: the big 92-in-a-circle doesn't make sense and the card doesn't
+// need to be so prominent. This is one quiet row: a status dot, the
+// verdict in plain words, the facts on a second line, and the score
+// only as small "Health 92/100" text on the right (it counts up gently
+// when a new scan lands, reusing rememberAnimatedScore — no ring sweep).
+// Tapping "See why" still opens the same points breakdown as before.
 
 @Composable
-private fun HealthRingCard(
+private fun HealthStatusRow(
     healthScore: HealthScore,
     scan: ScanResult?,
     batteryVolts: Double?,
@@ -423,20 +423,17 @@ private fun HealthRingCard(
         score >= 50 -> StatusWarning
         else -> StatusCritical
     }
+    // Small count-up only — the ring is gone.
+    val (_, animatedScore) = rememberAnimatedScore(score, motionEnabled())
 
-    // Detail line 1 — modules scanned and fault codes, only from a scan
-    // the car actually answered. Never a 0 that would call an unread car
-    // clean.
-    val codesLine = when {
-        scan == null -> "No scan yet — connect your adapter and scan"
+    // One facts line, each part honest about "not read". Never a 0 that
+    // would call an unread car clean.
+    val codesPart = when {
+        scan == null -> null
         !scan.dtcsRead -> "Fault codes couldn't be read"
-        scan.modulesScanned.isNotEmpty() ->
-            "All ${scan.modulesScanned.size} modules scanned · " +
-                "${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""}"
-        else -> "${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""}"
+        scan.totalDTCs == 1 -> "1 fault code"
+        else -> "${scan.totalDTCs} fault codes"
     }
-
-    // Detail line 2 — battery and emissions, each honest about "not read".
     val batteryPart = when {
         batteryVolts == null -> "Battery: not read"
         batteryVolts >= 12.4 -> "Battery: %.1fV (Good)".format(batteryVolts)
@@ -448,109 +445,106 @@ private fun HealthRingCard(
         emissionsReady == true -> "Emissions: Ready"
         else -> "Emissions: Not ready"
     }
+    val details = if (scan == null) {
+        "No scan yet — connect your adapter and scan"
+    } else {
+        listOf(codesPart, batteryPart, emissionsPart).joinToString(" · ")
+    }
 
     AISCard(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Score ring — a 270° arc with the number in the middle.
-            ScoreRing(
-                score = score,
-                scoreColor = scoreColor,
-                modifier = Modifier.size(120.dp)
-            )
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(scoreColor)
-                    )
-                    Spacer(Modifier.width(6.dp))
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(scoreColor)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (isLoading && score == null) "Checking vehicle…"
+                    else healthScore.verdict,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (score != null) {
                     Text(
-                        text = if (isLoading && score == null) "Checking vehicle…"
-                        else healthScore.verdict,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CosmicColors.textPrimary,
+                        "Health $animatedScore/100",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scoreColor,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                if (score == null && healthScore.missing.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                details,
+                style = MaterialTheme.typography.bodySmall,
+                color = CosmicColors.textSecondary,
+                modifier = Modifier.padding(start = 18.dp)
+            )
+            if (score == null && healthScore.missing.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Couldn't read: ${healthScore.missing.joinToString(", ")}. Try the scan again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary,
+                    modifier = Modifier.padding(start = 18.dp)
+                )
+            }
+            if (score != null && healthScore.deductions.isNotEmpty()) {
+                TextButton(
+                    onClick = { showWhy = !showWhy },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.padding(start = 18.dp)
+                ) {
                     Text(
-                        "Couldn't read: ${healthScore.missing.joinToString(", ")}. Try the scan again.",
+                        if (showWhy) "Hide why" else "See why",
+                        color = AISBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            if (showWhy && score != null) {
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = CosmicColors.divider)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "What cost points (from the last scan):",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CosmicColors.textSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                if (healthScore.deductions.isEmpty()) {
+                    Text(
+                        "Nothing cost points — everything the car reported looked good.",
                         style = MaterialTheme.typography.bodySmall,
                         color = CosmicColors.textSecondary
                     )
-                }
-                if (score != null && healthScore.deductions.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    TextButton(
-                        onClick = { showWhy = !showWhy },
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Text(
-                            if (showWhy) "Hide why" else "See why",
-                            color = AISBlue,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = CosmicColors.divider)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            codesLine,
-            style = MaterialTheme.typography.bodyMedium,
-            color = CosmicColors.textSecondary
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "$batteryPart · $emissionsPart",
-            style = MaterialTheme.typography.bodyMedium,
-            color = CosmicColors.textSecondary
-        )
-
-        if (showWhy && score != null) {
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = CosmicColors.divider)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "What cost points (from the last scan):",
-                style = MaterialTheme.typography.labelMedium,
-                color = CosmicColors.textSecondary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(6.dp))
-            if (healthScore.deductions.isEmpty()) {
-                Text(
-                    "Nothing cost points — everything the car reported looked good.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CosmicColors.textSecondary
-                )
-            } else {
-                healthScore.deductions.forEach { deduction ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            deduction.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CosmicColors.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            "−${deduction.pointsLost}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StatusWarning,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                } else {
+                    healthScore.deductions.forEach { deduction ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                deduction.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CosmicColors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "−${deduction.pointsLost}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StatusWarning,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -558,63 +552,64 @@ private fun HealthRingCard(
     }
 }
 
-// ── Score ring — 270° progress arc, number + label in the middle ────────────
-// The ring sweeps in on a soft spring and the number counts up whenever
-// the score changes (first load, or a new scan). Reduced motion snaps
-// straight to the final values.
+// ── Car key fob icon ─────────────────────────────────────────────────────────
+// A rounded remote with a padlock and a button — never a house key. Drawn
+// as one vector so it tints like any other icon: the black paint below
+// becomes whatever tint the Icon call passes in, transparent stays
+// transparent. Body is a stroked outline; padlock body and top button
+// are filled.
 
-@Composable
-private fun ScoreRing(
-    score: Int?,
-    scoreColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val trackColor = CosmicColors.divider
-    val (ringFraction, animatedScore) = rememberAnimatedScore(score, motionEnabled())
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 10.dp.toPx()
-            val inset = stroke / 2f
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(
-                color = trackColor,
-                startAngle = 135f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-            if (score != null) {
-                drawArc(
-                    color = scoreColor,
-                    startAngle = 135f,
-                    sweepAngle = 270f * ringFraction,
-                    useCenter = false,
-                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+private var _carKeyFobIcon: ImageVector? = null
+
+val CarKeyFobIcon: ImageVector
+    get() {
+        if (_carKeyFobIcon != null) return _carKeyFobIcon!!
+        _carKeyFobIcon = materialIcon(name = "CarKeyFob") {
+            // Fob body — stroked rounded rectangle.
+            materialPath(
+                fill = SolidColor(Color.Transparent),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                addRoundRect(
+                    RoundRect(
+                        left = 6.5f, top = 2f, right = 17.5f, bottom = 22f,
+                        cornerRadius = CornerRadius(3.5f, 3.5f)
+                    )
+                )
+            }
+            // Top button — small filled dot.
+            materialPath(fill = SolidColor(Color.Black)) {
+                addOval(Rect(left = 10.6f, top = 5.4f, right = 13.4f, bottom = 8.2f))
+            }
+            // Padlock shackle — stroked half-arc above the lock body.
+            materialPath(
+                fill = SolidColor(Color.Transparent),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.6f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                arcTo(
+                    rect = Rect(left = 10.2f, top = 9.6f, right = 13.8f, bottom = 13.0f),
+                    startAngleDegrees = 180f,
+                    sweepAngleDegrees = 180f,
+                    forceMoveTo = false
+                )
+            }
+            // Padlock body — filled rounded rectangle.
+            materialPath(fill = SolidColor(Color.Black)) {
+                addRoundRect(
+                    RoundRect(
+                        left = 9.6f, top = 12.6f, right = 14.4f, bottom = 17f,
+                        cornerRadius = CornerRadius(1f, 1f)
+                    )
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = if (score == null) "—" else animatedScore.toString(),
-                fontSize = 40.sp,
-                color = if (score == null) CosmicColors.textDim else CosmicColors.textPrimary,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 44.sp
-            )
-            Text(
-                "HEALTH SCORE",
-                fontSize = 9.sp,
-                color = CosmicColors.textDim,
-                letterSpacing = 1.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        return _carKeyFobIcon!!
     }
-}
 
 // ── Primary card — Scan My Car, gradient treatment ──────────────────────────
 
@@ -651,7 +646,7 @@ private fun PrimaryScanCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.Search,
+                    Icons.Default.QrCodeScanner,
                     contentDescription = null,
                     tint = AISBlue,
                     modifier = Modifier.size(28.dp)
@@ -742,35 +737,6 @@ private fun HomeActionCard(
             }
         }
     }
-}
-
-// ── My Cars — big card with one chip per car ────────────────────────────────
-
-@Composable
-private fun MyCarsCard(
-    profiles: List<VehicleProfile>,
-    onClick: () -> Unit
-) {
-    val chips = profiles.take(3).map { profile ->
-        val name = profile.nickname.ifBlank { profile.carDescription }
-            .ifBlank { "Car" }
-        if (profile.lastDtcCount >= 0) {
-            "$name · ${profile.lastDtcCount} code${if (profile.lastDtcCount != 1) "s" else ""}"
-        } else {
-            "$name · not scanned"
-        }
-    }
-    HomeActionCard(
-        icon = Icons.Default.DirectionsCar,
-        title = "My Cars",
-        subtitle = if (profiles.isEmpty()) {
-            "Add your cars and switch between them"
-        } else {
-            "Manage ${profiles.size} vehicle${if (profiles.size != 1) "s" else ""} in your garage"
-        },
-        chips = chips,
-        onClick = onClick
-    )
 }
 
 // ── Small chip — rounded outline, quiet text ────────────────────────────────
