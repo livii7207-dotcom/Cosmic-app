@@ -126,4 +126,4 @@ final class DashboardViewModel: ObservableObject {
 }
 
 import SwiftUI
-private typealias Color = SwiftUI.Color
+fileprivate typealias Color = SwiftUI.Color

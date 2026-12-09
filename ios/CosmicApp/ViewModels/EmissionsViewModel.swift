@@ -43,4 +43,4 @@ final class EmissionsViewModel: ObservableObject {
 }
 
 import SwiftUI
-private typealias Color = SwiftUI.Color
+fileprivate typealias Color = SwiftUI.Color
