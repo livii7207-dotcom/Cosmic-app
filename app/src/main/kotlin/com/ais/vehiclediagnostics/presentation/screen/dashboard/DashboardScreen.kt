@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.materialIcon
-import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,15 +20,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -558,6 +555,12 @@ private fun HealthStatusRow(
 // becomes whatever tint the Icon call passes in, transparent stays
 // transparent. Body is a stroked outline; padlock body and top button
 // are filled.
+//
+// NOTE: this uses the ImageVector.Builder.path() DSL — fill/stroke params
+// live on the path() call — with plain PathBuilder commands
+// (moveTo/lineTo/arcTo). The old helper extension takes only alpha
+// params, and PathBuilder has no round-rect/oval helpers, so mixing
+// those APIs is what broke build #49. Do not reintroduce them here.
 
 private var _carKeyFobIcon: ImageVector? = null
 
@@ -565,47 +568,57 @@ val CarKeyFobIcon: ImageVector
     get() {
         if (_carKeyFobIcon != null) return _carKeyFobIcon!!
         _carKeyFobIcon = materialIcon(name = "CarKeyFob") {
-            // Fob body — stroked rounded rectangle.
-            materialPath(
+            // Fob body — stroked rounded rectangle (6.5, 2) to (17.5, 22),
+            // corner radius 3.5, drawn with lines + quarter-circle arcs.
+            path(
                 fill = SolidColor(Color.Transparent),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.8f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                addRoundRect(
-                    RoundRect(
-                        left = 6.5f, top = 2f, right = 17.5f, bottom = 22f,
-                        cornerRadius = CornerRadius(3.5f, 3.5f)
-                    )
-                )
+                moveTo(10f, 2f)
+                lineTo(14f, 2f)
+                arcTo(3.5f, 3.5f, 0f, false, true, 17.5f, 5.5f)
+                lineTo(17.5f, 18.5f)
+                arcTo(3.5f, 3.5f, 0f, false, true, 14f, 22f)
+                lineTo(10f, 22f)
+                arcTo(3.5f, 3.5f, 0f, false, true, 6.5f, 18.5f)
+                lineTo(6.5f, 5.5f)
+                arcTo(3.5f, 3.5f, 0f, false, true, 10f, 2f)
+                close()
             }
-            // Top button — small filled dot.
-            materialPath(fill = SolidColor(Color.Black)) {
-                addOval(Rect(left = 10.6f, top = 5.4f, right = 13.4f, bottom = 8.2f))
+            // Top button — small filled circle, centre (12, 6.8), r 1.4.
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(10.6f, 6.8f)
+                arcTo(1.4f, 1.4f, 0f, false, true, 13.4f, 6.8f)
+                arcTo(1.4f, 1.4f, 0f, false, true, 10.6f, 6.8f)
+                close()
             }
-            // Padlock shackle — stroked half-arc above the lock body.
-            materialPath(
+            // Padlock shackle — stroked half-arc above the lock body,
+            // from (10.2, 13.0) over the top to (13.8, 13.0).
+            path(
                 fill = SolidColor(Color.Transparent),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.6f,
                 strokeLineCap = StrokeCap.Round
             ) {
-                arcTo(
-                    rect = Rect(left = 10.2f, top = 9.6f, right = 13.8f, bottom = 13.0f),
-                    startAngleDegrees = 180f,
-                    sweepAngleDegrees = 180f,
-                    forceMoveTo = false
-                )
+                moveTo(10.2f, 13f)
+                arcTo(1.8f, 1.7f, 0f, false, true, 13.8f, 13f)
             }
-            // Padlock body — filled rounded rectangle.
-            materialPath(fill = SolidColor(Color.Black)) {
-                addRoundRect(
-                    RoundRect(
-                        left = 9.6f, top = 12.6f, right = 14.4f, bottom = 17f,
-                        cornerRadius = CornerRadius(1f, 1f)
-                    )
-                )
+            // Padlock body — filled rounded rectangle (9.6, 12.6) to
+            // (14.4, 17), corner radius 1.
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(10.6f, 12.6f)
+                lineTo(13.4f, 12.6f)
+                arcTo(1f, 1f, 0f, false, true, 14.4f, 13.6f)
+                lineTo(14.4f, 16f)
+                arcTo(1f, 1f, 0f, false, true, 13.4f, 17f)
+                lineTo(10.6f, 17f)
+                arcTo(1f, 1f, 0f, false, true, 9.6f, 16f)
+                lineTo(9.6f, 13.6f)
+                arcTo(1f, 1f, 0f, false, true, 10.6f, 12.6f)
+                close()
             }
         }
         return _carKeyFobIcon!!
