@@ -106,7 +106,7 @@ final class DashboardViewModel: ObservableObject {
         isAnalyzing = false
     }
 
-    var healthColor: Color {
+    var healthColor: SwiftUI.Color {
         switch scanResult.overallHealth {
         case .good:      return AppTheme.statusGood
         case .monitor:   return AppTheme.statusWarning
@@ -126,4 +126,3 @@ final class DashboardViewModel: ObservableObject {
 }
 
 import SwiftUI
-fileprivate typealias Color = SwiftUI.Color

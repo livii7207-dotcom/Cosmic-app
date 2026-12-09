@@ -35,7 +35,7 @@ final class EmissionsViewModel: ObservableObject {
         isAnalyzing = false
     }
 
-    var readinessColor: Color {
+    var readinessColor: SwiftUI.Color {
         if emissionsStatus.isReadyForInspection { return AppTheme.statusGood }
         if emissionsStatus.milOn { return AppTheme.statusCritical }
         return AppTheme.statusWarning
@@ -43,4 +43,3 @@ final class EmissionsViewModel: ObservableObject {
 }
 
 import SwiftUI
-fileprivate typealias Color = SwiftUI.Color

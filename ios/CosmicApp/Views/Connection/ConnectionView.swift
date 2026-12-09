@@ -291,7 +291,8 @@ struct ConnectionView: View {
 }
 
 // Wrapper to avoid StateObject injection issues with EnvironmentObject
+@MainActor
 private class ConnectionViewModelWrapper: ObservableObject {
-    let model: ConnectionViewModel
+    var model: ConnectionViewModel
     init() { model = ConnectionViewModel(obdManager: ActiveOBDManager()) }
 }
