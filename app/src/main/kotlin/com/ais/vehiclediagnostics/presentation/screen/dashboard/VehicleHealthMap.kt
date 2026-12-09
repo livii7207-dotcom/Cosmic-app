@@ -79,6 +79,13 @@ fun VehicleHealthMap(
 ) {
     val bodyType = bodyTypeFor(vehicle)
     val byArea = areas.associateBy { it.area }
+    // Palette colours hoisted out of the Canvas draw scope: CosmicColors is
+    // a @Composable accessor and cannot be read inside DrawScope.
+    val mapDim = CosmicColors.textDim
+    val mapSurfaceVariant = CosmicColors.surfaceVariant
+    val mapDivider = CosmicColors.divider
+    val mapBackground = CosmicColors.background
+    val mapCard = CosmicColors.card
 
     AISCard(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -117,10 +124,10 @@ fun VehicleHealthMap(
                 // Quiet tint at each problem area, in that area's status
                 // colour — kept faint so the map stays calm.
                 val tints = listOf(
-                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: CosmicColors.textDim),
-                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: CosmicColors.textDim),
-                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: CosmicColors.textDim),
-                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: CosmicColors.textDim)
+                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: mapDim),
+                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: mapDim),
+                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: mapDim),
+                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: mapDim)
                 )
                 tints.forEach { (center, color) ->
                     drawCircle(color.copy(alpha = 0.10f), radius = 26f, center = center)
@@ -128,26 +135,26 @@ fun VehicleHealthMap(
 
                 // Body silhouette — flat, muted, one low-contrast outline.
                 val body = bodyPath(bodyType)
-                drawPath(body, color = CosmicColors.surfaceVariant)
-                drawPath(body, color = CosmicColors.divider, style = Stroke(width = 1.5f))
+                drawPath(body, color = mapSurfaceVariant)
+                drawPath(body, color = mapDivider, style = Stroke(width = 1.5f))
 
                 // Wheels.
                 listOf(72f, 228f).forEach { cx ->
-                    drawCircle(CosmicColors.background, radius = 13f, center = Offset(cx, 88f))
-                    drawCircle(CosmicColors.divider, radius = 13f, center = Offset(cx, 88f), style = Stroke(width = 1.5f))
-                    drawCircle(CosmicColors.textDim, radius = 4f, center = Offset(cx, 88f))
+                    drawCircle(mapBackground, radius = 13f, center = Offset(cx, 88f))
+                    drawCircle(mapDivider, radius = 13f, center = Offset(cx, 88f), style = Stroke(width = 1.5f))
+                    drawCircle(mapDim, radius = 4f, center = Offset(cx, 88f))
                 }
 
                 // Status markers: solid dot + card-coloured ring, one per area.
                 val markers = listOf(
-                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: CosmicColors.textDim),
-                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: CosmicColors.textDim),
-                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: CosmicColors.textDim),
-                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: CosmicColors.textDim)
+                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: mapDim),
+                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: mapDim),
+                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: mapDim),
+                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: mapDim)
                 )
                 markers.forEach { (center, color) ->
                     drawCircle(color, radius = 7f, center = center)
-                    drawCircle(CosmicColors.card, radius = 7f, center = center, style = Stroke(width = 2f))
+                    drawCircle(mapCard, radius = 7f, center = center, style = Stroke(width = 2f))
                 }
             }
         }

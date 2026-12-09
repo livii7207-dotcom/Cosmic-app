@@ -38,10 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.background
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textDim
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors
 
 /**
  * LegalFirstRunScreen: shown once, before the app can be used.

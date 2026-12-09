@@ -47,6 +47,8 @@ fun TopBar(
     onConnectClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // Hoisted: CosmicColors cannot be read inside drawBehind (DrawScope).
+    val divider = CosmicColors.divider
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -54,7 +56,7 @@ fun TopBar(
             .background(CosmicColors.background)
             .drawBehind {
                 drawLine(
-                    color = CosmicColors.divider,
+                    color = divider,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx()
@@ -156,6 +158,8 @@ fun SideMenu(
         label = "slide"
     )
 
+    // Hoisted: CosmicColors cannot be read inside drawBehind (DrawScope).
+    val divider = CosmicColors.divider
     if (slideProgress > 0f) {
         Box(modifier = modifier.fillMaxSize()) {
             // Scrim
@@ -179,7 +183,7 @@ fun SideMenu(
                     .background(CosmicColors.surface)
                     .drawBehind {
                         drawLine(
-                            color = CosmicColors.divider,
+                            color = divider,
                             start = Offset(size.width, 0f),
                             end = Offset(size.width, size.height),
                             strokeWidth = 1.dp.toPx()

@@ -23,10 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.background
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textDim
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors
 
 /**
  * LegalScreen: the full legal page, reachable any time from Settings

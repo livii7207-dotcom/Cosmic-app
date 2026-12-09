@@ -152,6 +152,8 @@ private fun CircularGaugeCard(param: LiveDataParameter) {
     val valueColor = if (param.isAbnormal) StatusWarning else AISBlue
     val fraction = ((param.value - param.pid.minValue) /
             (param.pid.maxValue - param.pid.minValue)).coerceIn(0.0, 1.0).toFloat()
+    // Hoisted: CosmicColors cannot be read inside the Canvas draw scope.
+    val trackColor = CosmicColors.surfaceVariant
 
     Card(
         modifier = Modifier
@@ -185,7 +187,7 @@ private fun CircularGaugeCard(param: LiveDataParameter) {
 
                     // Background track
                     drawArc(
-                        color = CosmicColors.surfaceVariant,
+                        color = trackColor,
                         startAngle = startAngle,
                         sweepAngle = sweepAngle,
                         useCenter = false,

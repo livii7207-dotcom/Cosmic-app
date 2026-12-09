@@ -9,8 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors
 
 /**
  * KeyCoverageCard: The honest answer to "which cars can this app

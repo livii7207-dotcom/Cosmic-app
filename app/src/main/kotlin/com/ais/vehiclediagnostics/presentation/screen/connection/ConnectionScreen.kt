@@ -77,15 +77,10 @@ import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.AISBlueDark
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.background
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.divider
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
 import com.ais.vehiclediagnostics.presentation.theme.StatusGood
 import com.ais.vehiclediagnostics.presentation.theme.StatusWarning
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.surfaceVariant
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textDim
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
-import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState

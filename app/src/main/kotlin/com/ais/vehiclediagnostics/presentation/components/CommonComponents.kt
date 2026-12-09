@@ -152,13 +152,15 @@ fun AISTopBar(
     onBackClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    // Hoisted: CosmicColors cannot be read inside drawBehind (DrawScope).
+    val divider = CosmicColors.divider
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(CosmicColors.background)
             .drawBehind {
                 drawLine(
-                    color = CosmicColors.divider,
+                    color = divider,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx()
