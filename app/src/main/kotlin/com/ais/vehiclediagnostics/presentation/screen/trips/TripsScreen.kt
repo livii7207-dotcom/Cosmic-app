@@ -45,7 +45,7 @@ fun TripsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -78,7 +78,7 @@ fun TripsScreen(
                             "Gas price: $${"%.2f".format(state.gasPrice)} per gallon."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                 }
                 items(state.trips, key = { it.id }) { trip ->
@@ -109,12 +109,12 @@ private fun TripCard(trip: TripRecord, gasPrice: Double?) {
         Text(
             date,
             style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary, fontWeight = FontWeight.SemiBold
+            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
         )
         Text(
             "$time · ${trip.durationMinutes} min",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
+            color = CosmicColors.textSecondary
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -137,7 +137,7 @@ private fun TripCard(trip: TripRecord, gasPrice: Double?) {
             Text(
                 "MPG not available — this car doesn't report fuel use.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextDim
+                color = CosmicColors.textDim
             )
         }
     }
@@ -146,8 +146,8 @@ private fun TripCard(trip: TripRecord, gasPrice: Double?) {
 @Composable
 private fun TripStat(label: String, value: String) {
     Column {
-        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = TextDim)
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = CosmicColors.textDim)
         Spacer(Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.titleMedium, color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold)
     }
 }

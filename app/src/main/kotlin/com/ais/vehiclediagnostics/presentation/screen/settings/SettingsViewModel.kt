@@ -22,7 +22,9 @@ data class SettingsUiState(
     val isConnected: Boolean = false,
     val adapterName: String = "",
     /** Blank = not set. Trip costs stay hidden until the user enters one. */
-    val gasPriceText: String = ""
+    val gasPriceText: String = "",
+    /** True = dark theme (default), false = light theme. */
+    val isDarkTheme: Boolean = true
 )
 
 /**
@@ -44,12 +46,18 @@ class SettingsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             autoSanitizeEnabled = autoSanitizeEngine.isAutoSanitizeEnabled(),
-            gasPriceText = localStore.getGasPriceText()
+            gasPriceText = localStore.getGasPriceText(),
+            isDarkTheme = localStore.isDarkTheme()
         )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            localStore.themeFlow().collect { dark ->
+                _uiState.update { it.copy(isDarkTheme = dark) }
+            }
+        }
         viewModelScope.launch {
             activeOBDManager.connectionState.collect { state ->
                 _uiState.update { it.copy(isConnected = state is ConnectionState.Connected) }
@@ -60,6 +68,11 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(adapterName = capability.adapterName) }
             }
         }
+    }
+
+    fun setDarkTheme(dark: Boolean) {
+        localStore.setDarkTheme(dark)
+        _uiState.update { it.copy(isDarkTheme = dark) }
     }
 
     fun setAutoSanitize(enabled: Boolean) {

@@ -1,12 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.assistant
 
 import android.Manifest
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -34,9 +29,12 @@ import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 
 // Clean chat screen: just the chat and the input box. No giant orb, no
-// empty black space, no starfield. The greeting is one line (see
-// AssistantViewModel) and there are at most 3 suggestion chips in a single
-// row — nothing scrolls sideways.
+// empty black space, no starfield. When there is no conversation yet
+// (only the greeting), the chat area shows a centered empty state —
+// greeting, the 3 suggestion chips in a single row, one hint line —
+// instead of a lone bubble floating over a dark void. The greeting is
+// one line (see AssistantViewModel) and there are at most 3 suggestion
+// chips in a single row — nothing scrolls sideways.
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -74,10 +72,27 @@ fun AssistantScreen(
         navController?.navigate("connection")
     }
 
+    // Suggestion chips — PROGRAM KEY opens the pay-per-key screen, BYPASS
+    // asks for confirmation first, the rest go to the ViewModel. Used by
+    // the empty state below.
+    val onSuggestionClick: (String) -> Unit = { suggestion ->
+        when (suggestion) {
+            "PROGRAM KEY" -> navController?.navigate("payperkey")
+            "BYPASS" -> showBypassConfirm = true
+            else -> viewModel.selectFloatingSuggestion(suggestion)
+        }
+    }
+
+    // No real conversation yet: either nothing at all, or just the
+    // greeting the ViewModel seeds on first open. While the first reply
+    // is being typed, and once messages exist, this is false and the
+    // normal chat list shows instead — same as before.
+    val isEmptyState = state.messages.size <= 1 && !state.isTyping
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopBar(
@@ -88,33 +103,25 @@ fun AssistantScreen(
             )
 
             // Chat — always visible, no swipe-to-reveal, no orb in the way.
-            ChatHistory(
-                messages = state.messages,
-                modifier = Modifier.weight(1f)
-            )
-
-            // Suggestion chips — at most 3, one row, no sideways scrolling.
-            AnimatedVisibility(
-                visible = state.messages.size <= 1 && !state.isTyping,
-                enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
-                exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    state.floatingSuggestions.take(3).forEach { suggestion ->
-                        SuggestionChip(label = suggestion) {
-                            when (suggestion) {
-                                "PROGRAM KEY" -> navController?.navigate("payperkey")
-                                "BYPASS" -> showBypassConfirm = true
-                                else -> viewModel.selectFloatingSuggestion(suggestion)
-                            }
-                        }
-                    }
-                }
+            // Before the first real exchange, the centered empty state
+            // fills this area instead of a lone greeting bubble.
+            if (isEmptyState) {
+                AssistantEmptyState(
+                    // Reuse the greeting the ViewModel already seeded as
+                    // the first message; the literal below is only the
+                    // fallback for a fully cleared conversation, and
+                    // mirrors the same greeting in AssistantViewModel.
+                    greeting = state.messages.firstOrNull()?.content
+                        ?: "Hi, I'm ORION. Connect your adapter and ask me about your car — or tap a suggestion below.",
+                    suggestions = state.floatingSuggestions,
+                    onSuggestionClick = onSuggestionClick,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                ChatHistory(
+                    messages = state.messages,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             // Talk to a mechanic / find shops — one quiet row above the
@@ -220,6 +227,49 @@ fun AssistantScreen(
                 }
             )
         }
+    }
+}
+
+// Centered empty state for a fresh conversation: greeting, the
+// suggestion chips in one row, and one short hint line, vertically
+// centered in the chat area so the screen feels composed, not empty.
+// No orb, no starfield, no glow — just the existing theme colors.
+@Composable
+private fun AssistantEmptyState(
+    greeting: String,
+    suggestions: List<String>,
+    onSuggestionClick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = greeting,
+            color = CosmicColors.textPrimary,
+            fontSize = 18.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(28.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            suggestions.take(3).forEach { suggestion ->
+                SuggestionChip(label = suggestion) { onSuggestionClick(suggestion) }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "Ask about a code, your battery, or programming a key.",
+            color = CosmicColors.textSecondary,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

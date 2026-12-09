@@ -46,7 +46,7 @@ fun VehiclesScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -80,7 +80,7 @@ fun VehiclesScreen(
                         .clickable { viewModel.switchTo(profile) }
                         .border(
                             1.dp,
-                            if (isActive) AISBlue else DividerColor,
+                            if (isActive) AISBlue else CosmicColors.divider,
                             RoundedCornerShape(24.dp)
                         )
                 ) {
@@ -90,7 +90,7 @@ fun VehiclesScreen(
                                 Text(
                                     profile.nickname,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                                 )
                                 if (isActive) {
                                     Spacer(Modifier.width(8.dp))
@@ -100,12 +100,12 @@ fun VehiclesScreen(
                             val description = listOf(profile.year, profile.carDescription)
                                 .filter { it.isNotBlank() }.joinToString(" ")
                             if (description.isNotBlank()) {
-                                Text(description, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(description, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textSecondary)
                             }
                             Text(
                                 "VIN ${profile.vin}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextDim
+                                color = CosmicColors.textDim
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
@@ -116,7 +116,7 @@ fun VehiclesScreen(
                             )
                         }
                         IconButton(onClick = { viewModel.deleteProfile(profile) }) {
-                            Icon(Icons.Default.Delete, "Remove car", tint = TextDim)
+                            Icon(Icons.Default.Delete, "Remove car", tint = CosmicColors.textDim)
                         }
                     }
                 }
@@ -128,7 +128,7 @@ fun VehiclesScreen(
                         Text(
                             "Add a car",
                             style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary, fontWeight = FontWeight.SemiBold
+                            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(12.dp))
                         VehicleField("Nickname", state.nickname, "e.g. Mom's SUV", viewModel::updateNickname)
@@ -155,7 +155,7 @@ fun VehiclesScreen(
                             onClick = { viewModel.hideAddForm() },
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
-                            Text("Cancel", color = TextSecondary)
+                            Text("Cancel", color = CosmicColors.textSecondary)
                         }
                     }
                 }
@@ -199,10 +199,10 @@ private fun VehicleField(
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            focusedLabelColor = TextSecondary,
-            unfocusedLabelColor = TextDim
+            focusedTextColor = CosmicColors.textPrimary,
+            unfocusedTextColor = CosmicColors.textPrimary,
+            focusedLabelColor = CosmicColors.textSecondary,
+            unfocusedLabelColor = CosmicColors.textDim
         )
     )
     Spacer(Modifier.height(10.dp))

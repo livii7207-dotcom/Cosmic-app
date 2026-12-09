@@ -33,7 +33,8 @@ data class DashboardUiState(
     val liveValues: Map<PID, LiveDataParameter> = emptyMap(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val activeProfile: VehicleProfile? = null
+    val activeProfile: VehicleProfile? = null,
+    val profiles: List<VehicleProfile> = emptyList()
 ) {
     /** Health score from the real scan + readings; null until a scan runs. */
     val healthScore: HealthScore
@@ -66,7 +67,12 @@ class DashboardViewModel @Inject constructor(
     }
 
     init {
-        _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
+        _uiState.update {
+            it.copy(
+                activeProfile = localStore.getActiveProfile(),
+                profiles = localStore.getProfiles()
+            )
+        }
         // Real connection state — the old dashboard showed "Connected" and a
         // tier badge from default values even with no adapter at all.
         viewModelScope.launch {
@@ -131,7 +137,12 @@ class DashboardViewModel @Inject constructor(
 
     /** Re-read the active car when coming back from My cars. */
     fun refreshActiveProfile() {
-        _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
+        _uiState.update {
+            it.copy(
+                activeProfile = localStore.getActiveProfile(),
+                profiles = localStore.getProfiles()
+            )
+        }
     }
 
     private fun readLiveValues() {

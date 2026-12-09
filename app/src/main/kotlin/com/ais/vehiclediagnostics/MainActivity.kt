@@ -9,13 +9,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.presentation.navigation.AppNavigation
 import com.ais.vehiclediagnostics.presentation.theme.AISTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject
+    lateinit var localStore: LocalStore
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -30,7 +37,10 @@ class MainActivity : ComponentActivity() {
         requestAllPermissions()
 
         setContent {
-            AISTheme {
+            // The theme follows Settings → Appearance (dark by default).
+            // The flow recomposes the whole app when the user flips it.
+            val darkTheme by localStore.themeFlow().collectAsStateWithLifecycle()
+            AISTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     AppNavigation()
                 }

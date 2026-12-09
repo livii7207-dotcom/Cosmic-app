@@ -42,7 +42,7 @@ fun DiagnosticsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AISTopBar(
@@ -61,7 +61,7 @@ fun DiagnosticsScreen(
             )
 
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -82,13 +82,13 @@ fun DiagnosticsScreen(
                             Text(
                                 "Diagnostic Report",
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = TextPrimary,
+                                color = CosmicColors.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 if (state.isScanning) "Scanning modules..." else "Scan complete",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = CosmicColors.textSecondary
                             )
                         }
                         MiniOrb(
@@ -111,12 +111,12 @@ fun DiagnosticsScreen(
                                     Text(
                                         "Scanning vehicle modules...",
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = TextPrimary
+                                        color = CosmicColors.textPrimary
                                     )
                                     Text(
                                         "Reading stored, pending, and permanent DTCs",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
+                                        color = CosmicColors.textSecondary
                                     )
                                 }
                             }
@@ -147,7 +147,7 @@ fun DiagnosticsScreen(
                             Text(
                                 "A.I. Analysis",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary,
+                                color = CosmicColors.textPrimary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -206,7 +206,7 @@ fun DiagnosticsScreen(
                                 enabled = !state.isClearing,
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF1A0D0D),
+                                    containerColor = StatusCritical.copy(alpha = 0.12f),
                                     contentColor = StatusCritical
                                 ),
                                 border = BorderStroke(1.dp, StatusCritical.copy(alpha = 0.5f)),
@@ -280,6 +280,7 @@ fun DiagnosticsScreen(
             Snackbar(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .padding(16.dp),
                 containerColor = if (success) StatusGoodDim else StatusCriticalDim,
                 contentColor = if (success) StatusGood else StatusCritical
@@ -293,15 +294,15 @@ fun DiagnosticsScreen(
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            containerColor = CardBackgroundElevated,
+            containerColor = CosmicColors.cardElevated,
             title = {
-                Text("Clear Fault Codes", color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text("Clear Fault Codes", color = CosmicColors.textPrimary, fontWeight = FontWeight.Bold)
             },
             text = {
                 Text(
                     "This will clear all stored and pending DTCs and turn off the Check Engine light. " +
                             "The codes will return if the underlying issue persists.",
-                    color = TextSecondary,
+                    color = CosmicColors.textSecondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -315,7 +316,7 @@ fun DiagnosticsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel", color = CosmicColors.textSecondary)
                 }
             }
         )
@@ -334,7 +335,7 @@ private fun EcuDiscoveryCard(
             Text(
                 "ECU Discovery",
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(4.dp))
@@ -342,7 +343,7 @@ private fun EcuDiscoveryCard(
                 "Probes each module (PCM/ECM, TCM, ABS, SRS, BCM) with one standard read-only query. " +
                         "\"No response\" means the module did not answer Mode 01 — it may still exist and answer UDS.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
@@ -380,19 +381,19 @@ private fun EcuDiscoveryCard(
                             Text(
                                 result.ecu.name,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextPrimary,
+                                color = CosmicColors.textPrimary,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 result.ecu.id,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = CosmicColors.textSecondary
                             )
                         }
                         Text(
                             if (result.responded) "Responded" else "No response",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (result.responded) StatusGood else TextSecondary,
+                            color = if (result.responded) StatusGood else CosmicColors.textSecondary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -406,10 +407,10 @@ private fun EcuDiscoveryCard(
 private fun HealthSummaryCard(result: ScanResult) {
     val (healthColor, healthBg, healthText) = when (result.overallHealth) {
         VehicleHealthLevel.GOOD -> Triple(StatusGood, StatusGoodDim, "ALL CLEAR")
-        VehicleHealthLevel.MONITOR -> Triple(AISBlue, Color(0xFF001A2E), "MONITORING")
+        VehicleHealthLevel.MONITOR -> Triple(AISBlue, AISBlue.copy(alpha = 0.12f), "MONITORING")
         VehicleHealthLevel.ATTENTION -> Triple(StatusWarning, StatusWarningDim, "ATTENTION")
         VehicleHealthLevel.CRITICAL -> Triple(StatusCritical, StatusCriticalDim, "CRITICAL")
-        VehicleHealthLevel.UNKNOWN -> Triple(TextSecondary, CardBackground, "NOT READ")
+        VehicleHealthLevel.UNKNOWN -> Triple(CosmicColors.textSecondary, CosmicColors.card, "NOT READ")
     }
 
     Card(
@@ -435,12 +436,12 @@ private fun HealthSummaryCard(result: ScanResult) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (result.dtcsRead) {
                         InfoChip("${result.storedDTCs.size} Stored", healthColor)
-                        InfoChip("${result.pendingDTCs.size} Pending", TextSecondary)
+                        InfoChip("${result.pendingDTCs.size} Pending", CosmicColors.textSecondary)
                     } else {
-                        InfoChip("Codes not read", TextSecondary)
+                        InfoChip("Codes not read", CosmicColors.textSecondary)
                     }
                     if (result.milOn == true) InfoChip("MIL ON", StatusWarning)
-                    else if (result.milOn == null) InfoChip("MIL not read", TextSecondary)
+                    else if (result.milOn == null) InfoChip("MIL not read", CosmicColors.textSecondary)
                 }
             }
             HealthIndicator(result.overallHealth, size = 40.dp)
@@ -466,13 +467,13 @@ private fun InsightCard(insight: AIInsight) {
         InsightType.SUCCESS -> StatusGood to StatusGood
         InsightType.PATTERN -> AISTeal to AISTeal
         InsightType.AI_ANALYSIS -> AISBlue to AISBlue
-        InsightType.INFO -> TextSecondary to TextSecondary
+        InsightType.INFO -> CosmicColors.textSecondary to CosmicColors.textSecondary
     }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF0D1117)),
+        colors = CardDefaults.cardColors(containerColor = CosmicColors.card),
         border = BorderStroke(1.dp, borderColor.copy(alpha = 0.3f))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -495,7 +496,7 @@ private fun InsightCard(insight: AIInsight) {
             Text(
                 insight.message,
                 style = MaterialTheme.typography.bodySmall,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 lineHeight = 20.sp
             )
         }
@@ -514,7 +515,7 @@ private fun DTCTabRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(SurfaceVariant),
+            .background(CosmicColors.surfaceVariant),
         horizontalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         listOf(
@@ -528,7 +529,7 @@ private fun DTCTabRow(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) CardBackgroundElevated else Color.Transparent)
+                    .background(if (isSelected) CosmicColors.cardElevated else Color.Transparent)
                     .clickable { onTabSelected(tab) }
                     .padding(vertical = 10.dp, horizontal = 8.dp)
             ) {
@@ -536,14 +537,14 @@ private fun DTCTabRow(
                     Text(
                         tab.label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isSelected) TextPrimary else TextSecondary,
+                        color = if (isSelected) CosmicColors.textPrimary else CosmicColors.textSecondary,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                     )
                     if (count > 0) {
                         Text(
                             "$count",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) AISBlue else TextDim,
+                            color = if (isSelected) AISBlue else CosmicColors.textDim,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -562,13 +563,13 @@ private fun DTCCard(dtc: DTC) {
             .fillMaxWidth()
             .clickable { expanded = !expanded },
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBackground),
+        colors = CardDefaults.cardColors(containerColor = CosmicColors.card),
         border = BorderStroke(
             1.dp,
             when (dtc.severity) {
                 DTCSeverity.CRITICAL -> StatusCritical.copy(alpha = 0.4f)
                 DTCSeverity.HIGH -> StatusWarning.copy(alpha = 0.3f)
-                else -> DividerColor
+                else -> CosmicColors.divider
             }
         )
     ) {
@@ -613,13 +614,13 @@ private fun DTCCard(dtc: DTC) {
                         Text(
                             dtc.code,
                             style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
+                            color = CosmicColors.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             dtc.system.description,
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
+                            color = CosmicColors.textSecondary
                         )
                     }
                 }
@@ -631,7 +632,7 @@ private fun DTCCard(dtc: DTC) {
                     Icon(
                         if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         null,
-                        tint = TextDim,
+                        tint = CosmicColors.textDim,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -639,7 +640,7 @@ private fun DTCCard(dtc: DTC) {
 
             AnimatedVisibility(visible = expanded) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
-                    HorizontalDivider(color = DividerColor, modifier = Modifier.padding(bottom = 12.dp))
+                    HorizontalDivider(color = CosmicColors.divider, modifier = Modifier.padding(bottom = 12.dp))
                     // Plain-English help: what it means, how urgent it is,
                     // and a rough cost range — from the code's own system
                     // only, never a made-up repair for a specific code.
@@ -647,7 +648,7 @@ private fun DTCCard(dtc: DTC) {
                     Text(
                         guide.plainEnglish,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextPrimary
+                        color = CosmicColors.textPrimary
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -664,14 +665,14 @@ private fun DTCCard(dtc: DTC) {
                     Text(
                         guide.costEstimate,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                     if (dtc.description.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             dtc.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary
+                            color = CosmicColors.textPrimary
                         )
                     }
                     if (dtc.aiExplanation.isNotEmpty()) {
@@ -683,13 +684,13 @@ private fun DTCCard(dtc: DTC) {
                         Text(
                             "Possible Causes",
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary,
+                            color = CosmicColors.textSecondary,
                             fontWeight = FontWeight.SemiBold
                         )
                         dtc.possibleCauses.forEach { cause ->
                             Row(modifier = Modifier.padding(top = 4.dp)) {
                                 Text("•  ", color = AISBlue, style = MaterialTheme.typography.bodySmall)
-                                Text(cause, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                                Text(cause, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textPrimary)
                             }
                         }
                     }

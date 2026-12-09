@@ -36,7 +36,7 @@ fun ChatHistory(
         ) {
             Text(
                 text = "No messages yet. Start by asking ORION a question!",
-                color = TextDim,
+                color = CosmicColors.textDim,
                 style = MaterialTheme.typography.bodyMedium
             )
         }

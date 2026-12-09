@@ -48,8 +48,8 @@ fun BottomNavBar(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(SurfaceDark.copy(alpha = 0.88f))
-            .border(1.dp, DividerColor, RoundedCornerShape(50))
+            .background(CosmicColors.surface.copy(alpha = 0.88f))
+            .border(1.dp, CosmicColors.divider, RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -73,7 +73,7 @@ fun BottomNavBar(
 @Composable
 private fun BottomNavItem(item: NavItem, selected: Boolean, onClick: () -> Unit) {
     val tint by animateColorAsState(
-        targetValue = if (selected) AISBlue else TextDim,
+        targetValue = if (selected) AISBlue else CosmicColors.textDim,
         animationSpec = tween(200),
         label = "navTint"
     )

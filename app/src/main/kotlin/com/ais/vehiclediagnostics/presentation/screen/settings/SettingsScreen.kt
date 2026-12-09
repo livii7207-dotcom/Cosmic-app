@@ -42,7 +42,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -69,7 +69,7 @@ fun SettingsScreen(
                     Text(
                         "Auto-Sanitize",
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary, fontWeight = FontWeight.SemiBold,
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
                     Switch(
@@ -83,8 +83,49 @@ fun SettingsScreen(
                         "Never touches ABS, airbag, ECU or CAN-bus faults. Off by default, " +
                         "and only works while an adapter is connected.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
+            }
+
+            // Appearance — dark is the default, light is the option.
+            // Flipping it re-themes the whole app immediately.
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Appearance",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Dark is the default. Light is the same clean layout on white.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.Button(
+                        onClick = { viewModel.setDarkTheme(true) },
+                        modifier = Modifier.weight(1f),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = if (state.isDarkTheme) AISBlue else CosmicColors.surfaceVariant,
+                            contentColor = if (state.isDarkTheme) CosmicColors.onAccent else CosmicColors.textPrimary
+                        )
+                    ) {
+                        Text("Dark", fontWeight = FontWeight.SemiBold)
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = { viewModel.setDarkTheme(false) },
+                        modifier = Modifier.weight(1f),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = if (!state.isDarkTheme) AISBlue else CosmicColors.surfaceVariant,
+                            contentColor = if (!state.isDarkTheme) CosmicColors.onAccent else CosmicColors.textPrimary
+                        )
+                    ) {
+                        Text("Light", fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
 
             // Gas price — one field, blank by default. Trip costs only
@@ -93,13 +134,13 @@ fun SettingsScreen(
                 Text(
                     "Gas price",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "What you pay per gallon. Used only to show what each trip cost.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
@@ -111,10 +152,10 @@ fun SettingsScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedLabelColor = TextSecondary,
-                        unfocusedLabelColor = TextDim
+                        focusedTextColor = CosmicColors.textPrimary,
+                        unfocusedTextColor = CosmicColors.textPrimary,
+                        focusedLabelColor = CosmicColors.textSecondary,
+                        unfocusedLabelColor = CosmicColors.textDim
                     )
                 )
             }
@@ -124,13 +165,13 @@ fun SettingsScreen(
                 Text(
                     "Connection",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     if (state.isConnected) "Connected — ${state.adapterName}" else "Not connected",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (state.isConnected) StatusGood else TextSecondary
+                    color = if (state.isConnected) StatusGood else CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -139,7 +180,7 @@ fun SettingsScreen(
                     }
                     if (state.isConnected) {
                         OutlinedButton(onClick = { viewModel.disconnect() }) {
-                            Text("Disconnect", color = TextSecondary)
+                            Text("Disconnect", color = CosmicColors.textSecondary)
                         }
                     }
                 }
@@ -152,14 +193,14 @@ fun SettingsScreen(
                 Text(
                     "Legal",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Terms of Use, Privacy Policy and Liability Disclaimer — " +
                         "in plain English.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = { navController.navigate(Routes.LEGAL) }) {
@@ -172,20 +213,20 @@ fun SettingsScreen(
                 Text(
                     "About",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "ORION v1.0.0 — vehicle diagnostics, key programming and AI help.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Demo Mode is a UI preview only — it shows no live car data. " +
                         "Connect a real adapter to read your vehicle.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
             }
 

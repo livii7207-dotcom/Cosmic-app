@@ -38,10 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
-import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
-import com.ais.vehiclediagnostics.presentation.theme.TextDim
-import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
-import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.background
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textDim
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
 
 /**
  * LegalFirstRunScreen: shown once, before the app can be used.
@@ -58,7 +58,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -72,13 +72,13 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
             Text(
                 "Before you start",
                 style = MaterialTheme.typography.headlineMedium,
-                color = TextPrimary, fontWeight = FontWeight.Bold
+                color = CosmicColors.textPrimary, fontWeight = FontWeight.Bold
             )
             Text(
                 "A few things to know before using Cosmic. Short version " +
                     "first — the full terms are right below if you want them.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary, lineHeight = 22.sp
+                color = CosmicColors.textSecondary, lineHeight = 22.sp
             )
 
             AISCard(modifier = Modifier.fillMaxWidth()) {
@@ -95,7 +95,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                         Text(
                             point,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextPrimary, lineHeight = 22.sp,
+                            color = CosmicColors.textPrimary, lineHeight = 22.sp,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -120,13 +120,13 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                         Text(
                             section.title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary, fontWeight = FontWeight.SemiBold
+                            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             section.body,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary, lineHeight = 22.sp
+                            color = CosmicColors.textSecondary, lineHeight = 22.sp
                         )
                     }
                 }
@@ -135,7 +135,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
             Text(
                 "This is a plain-English summary, not legal advice.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextDim, textAlign = TextAlign.Center,
+                color = CosmicColors.textDim, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
         }

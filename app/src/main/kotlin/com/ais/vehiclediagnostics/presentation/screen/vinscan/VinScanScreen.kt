@@ -191,7 +191,7 @@ fun VinScanScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AISTopBar(
@@ -219,7 +219,7 @@ fun VinScanScreen(
                                 Text(
                                     "Camera is turned off for Cosmic",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = TextPrimary, fontWeight = FontWeight.SemiBold,
+                                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -227,7 +227,7 @@ fun VinScanScreen(
                                     "Camera access was denied and Android won't ask again. " +
                                         "Turn it back on in app Settings, or type the VIN in below.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary, textAlign = TextAlign.Center
+                                    color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 Button(
@@ -250,7 +250,7 @@ fun VinScanScreen(
                                 Text(
                                     "Camera access needed",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = TextPrimary, fontWeight = FontWeight.SemiBold,
+                                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -258,7 +258,7 @@ fun VinScanScreen(
                                     "The camera reads the VIN barcode or the printed VIN " +
                                         "on your windshield or door jamb. You can also type the VIN in below.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary, textAlign = TextAlign.Center
+                                    color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 Button(
@@ -386,7 +386,7 @@ fun VinScanScreen(
                         Text(
                             state.liveHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            color = CosmicColors.textSecondary,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -404,7 +404,7 @@ fun VinScanScreen(
                         Text(
                             "Is this your VIN?",
                             style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary, fontWeight = FontWeight.SemiBold
+                            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
@@ -421,7 +421,7 @@ fun VinScanScreen(
                                 "The check digit doesn't match, so a character may be misread " +
                                     "(0/O, 1/I, 5/S and 8/B look alike) — compare it with the plate.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (state.candidateCheckDigitOk) TextSecondary else StatusWarning
+                            color = if (state.candidateCheckDigitOk) CosmicColors.textSecondary else StatusWarning
                         )
                         Spacer(Modifier.height(14.dp))
                         Button(
@@ -440,7 +440,7 @@ fun VinScanScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("No — keep scanning", color = TextSecondary)
+                            Text("No — keep scanning", color = CosmicColors.textSecondary)
                         }
                     }
                 }
@@ -458,7 +458,7 @@ fun VinScanScreen(
                             Text(
                                 "VIN found",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary, fontWeight = FontWeight.SemiBold
+                                color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                             )
                         }
                         Spacer(Modifier.height(10.dp))
@@ -471,7 +471,7 @@ fun VinScanScreen(
                         Text(
                             "Make: ${state.detectedOem.displayName}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = CosmicColors.textSecondary
                         )
                         if (!state.checkDigitOk) {
                             Spacer(Modifier.height(8.dp))
@@ -499,7 +499,7 @@ fun VinScanScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Scan again", color = TextSecondary)
+                            Text("Scan again", color = CosmicColors.textSecondary)
                         }
                     }
                 }
@@ -516,7 +516,7 @@ fun VinScanScreen(
                 Text(
                     "Or type it in",
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                 )
                 androidx.compose.material3.OutlinedTextField(
                     value = state.manualVin,
@@ -533,8 +533,8 @@ fun VinScanScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF001020),
                         contentColor = AISBlue,
-                        disabledContainerColor = SurfaceVariant,
-                        disabledContentColor = TextDim
+                        disabledContainerColor = CosmicColors.surfaceVariant,
+                        disabledContentColor = CosmicColors.textDim
                     ),
                     border = androidx.compose.foundation.BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
                 ) {

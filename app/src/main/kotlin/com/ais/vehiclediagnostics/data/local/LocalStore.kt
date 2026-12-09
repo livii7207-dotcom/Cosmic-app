@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -83,9 +86,26 @@ class LocalStore @Inject constructor(
         private const val KEY_KEYS = "saved_keys"
         private const val KEY_GAS_PRICE = "gas_price_per_gallon"
         private const val KEY_LEGAL_VERSION = "legal_accepted_version"
+        private const val KEY_THEME_DARK = "theme_dark"
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
         const val CURRENT_LEGAL_VERSION = 1
+    }
+
+    // ── Appearance (dark / light theme) ──
+    // Dark is the default. The flow lets MainActivity recompose the whole
+    // app the moment the user flips the switch in Settings.
+
+    private val themeFlowState = MutableStateFlow(isDarkTheme())
+
+    /** True = dark theme, false = light theme. Dark by default. */
+    fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_THEME_DARK, true)
+
+    fun themeFlow(): StateFlow<Boolean> = themeFlowState.asStateFlow()
+
+    fun setDarkTheme(dark: Boolean) {
+        prefs.edit().putBoolean(KEY_THEME_DARK, dark).apply()
+        themeFlowState.value = dark
     }
 
     // ── Legal acceptance (first-run screen, stored on this phone) ──

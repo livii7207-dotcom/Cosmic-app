@@ -71,7 +71,7 @@ fun PrePurchaseScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -92,13 +92,13 @@ fun PrePurchaseScreen(
                 Text(
                     "Which car?",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Type the VIN, or scan it with the camera.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
@@ -108,10 +108,10 @@ fun PrePurchaseScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedLabelColor = TextSecondary,
-                        unfocusedLabelColor = TextDim
+                        focusedTextColor = CosmicColors.textPrimary,
+                        unfocusedTextColor = CosmicColors.textPrimary,
+                        focusedLabelColor = CosmicColors.textSecondary,
+                        unfocusedLabelColor = CosmicColors.textDim
                     )
                 )
                 Spacer(Modifier.height(10.dp))
@@ -156,7 +156,7 @@ fun PrePurchaseScreen(
             Text(
                 "Plug the adapter into the car you're buying first.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextDim,
+                color = CosmicColors.textDim,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
 
@@ -165,7 +165,7 @@ fun PrePurchaseScreen(
                     Text(
                         "What we found",
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary, fontWeight = FontWeight.SemiBold
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
                     if (flags.isEmpty()) {
@@ -178,7 +178,7 @@ fun PrePurchaseScreen(
                         flags.forEach { flag ->
                             Row(modifier = Modifier.padding(vertical = 2.dp)) {
                                 Text("•  ", color = StatusWarning, style = MaterialTheme.typography.bodyMedium)
-                                Text(flag, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                Text(flag, style = MaterialTheme.typography.bodyMedium, color = CosmicColors.textPrimary)
                             }
                         }
                     }
@@ -190,7 +190,7 @@ fun PrePurchaseScreen(
                             else -> "${scan.totalDTCs} found"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                     scan.allDTCs.take(5).forEach { dtc ->
                         val guide = DtcGuide.explain(dtc)
@@ -198,7 +198,7 @@ fun PrePurchaseScreen(
                         Text(
                             "${dtc.code} — ${guide.plainEnglish}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary
+                            color = CosmicColors.textPrimary
                         )
                     }
                     if (scan.totalDTCs > 5) {
@@ -206,27 +206,27 @@ fun PrePurchaseScreen(
                         Text(
                             "…and ${scan.totalDTCs - 5} more — see the full report.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextDim
+                            color = CosmicColors.textDim
                         )
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "Battery: " + (state.batteryVolts?.let { "${"%.1f".format(it)} V" } ?: "not read"),
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                     Text(
                         "Emissions checks: " + (state.emissions?.takeIf { it.monitorsRead }?.let {
                             "${it.completedMonitors} of ${it.totalMonitors} finished"
                         } ?: "not read"),
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "This only shows what the car's computer reported. It is not a full inspection — have a mechanic look at the car before you buy it.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextDim
+                        color = CosmicColors.textDim
                     )
                 }
 

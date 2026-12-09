@@ -88,14 +88,14 @@ fun VehicleHealthMap(
             Text(
                 "Health map",
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 bodyType.label,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextDim,
+                color = CosmicColors.textDim,
                 letterSpacing = 1.5.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -106,7 +106,7 @@ fun VehicleHealthMap(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(120.dp)
+                .height(104.dp)
         ) {
             val scale = size.width / 300f
             val yOffset = (size.height - 110f * scale) / 2f
@@ -114,39 +114,40 @@ fun VehicleHealthMap(
                 translate(left = 0f, top = yOffset)
                 scale(scale, scale, pivot = Offset.Zero)
             }) {
-                // Subtle tint at each problem area, in that area's status colour.
+                // Quiet tint at each problem area, in that area's status
+                // colour — kept faint so the map stays calm.
                 val tints = listOf(
-                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: TextDim),
-                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: TextDim),
-                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: TextDim),
-                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: TextDim)
+                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: CosmicColors.textDim),
+                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: CosmicColors.textDim),
+                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: CosmicColors.textDim),
+                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: CosmicColors.textDim)
                 )
                 tints.forEach { (center, color) ->
-                    drawCircle(color.copy(alpha = 0.16f), radius = 26f, center = center)
+                    drawCircle(color.copy(alpha = 0.10f), radius = 26f, center = center)
                 }
 
                 // Body silhouette — flat, muted, one low-contrast outline.
                 val body = bodyPath(bodyType)
-                drawPath(body, color = SurfaceVariant)
-                drawPath(body, color = DividerColor, style = Stroke(width = 2f))
+                drawPath(body, color = CosmicColors.surfaceVariant)
+                drawPath(body, color = CosmicColors.divider, style = Stroke(width = 1.5f))
 
                 // Wheels.
                 listOf(72f, 228f).forEach { cx ->
-                    drawCircle(BackgroundDark, radius = 13f, center = Offset(cx, 88f))
-                    drawCircle(DividerColor, radius = 13f, center = Offset(cx, 88f), style = Stroke(width = 2f))
-                    drawCircle(TextDim, radius = 4f, center = Offset(cx, 88f))
+                    drawCircle(CosmicColors.background, radius = 13f, center = Offset(cx, 88f))
+                    drawCircle(CosmicColors.divider, radius = 13f, center = Offset(cx, 88f), style = Stroke(width = 1.5f))
+                    drawCircle(CosmicColors.textDim, radius = 4f, center = Offset(cx, 88f))
                 }
 
-                // Status markers: solid dot + dark ring, one per area.
+                // Status markers: solid dot + card-coloured ring, one per area.
                 val markers = listOf(
-                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: TextDim),
-                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: TextDim),
-                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: TextDim),
-                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: TextDim)
+                    Offset(252f, 52f) to (byArea["Engine"]?.color ?: CosmicColors.textDim),
+                    Offset(224f, 30f) to (byArea["Battery"]?.color ?: CosmicColors.textDim),
+                    Offset(50f, 30f) to (byArea["Fuel"]?.color ?: CosmicColors.textDim),
+                    Offset(150f, 100f) to (byArea["Tires"]?.color ?: CosmicColors.textDim)
                 )
                 markers.forEach { (center, color) ->
                     drawCircle(color, radius = 7f, center = center)
-                    drawCircle(BackgroundDark, radius = 7f, center = center, style = Stroke(width = 2f))
+                    drawCircle(CosmicColors.card, radius = 7f, center = center, style = Stroke(width = 2f))
                 }
             }
         }
@@ -173,7 +174,7 @@ fun VehicleHealthMap(
                             Text(
                                 "${area.area} · ${area.status}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = CosmicColors.textSecondary
                             )
                         }
                     }

@@ -57,7 +57,7 @@ fun PayPerKeyScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -86,12 +86,12 @@ fun PayPerKeyScreen(
                     Text(
                         "\$19.99",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = TextPrimary, fontWeight = FontWeight.Bold
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.Bold
                     )
                     Text(
                         "one key · pay per key · no subscription",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary, textAlign = TextAlign.Center
+                        color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
@@ -102,7 +102,7 @@ fun PayPerKeyScreen(
                             "VW / Audi, and BMW / Mini. 2020+ cars and other brands: " +
                             "check by VIN — you may need a locksmith or dealer.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary, textAlign = TextAlign.Center
+                        color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                     )
                 }
             }
@@ -131,7 +131,7 @@ fun PayPerKeyScreen(
                 Text(
                     "What kind of key?",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -160,7 +160,7 @@ fun PayPerKeyScreen(
                             "button. The small emergency blade hidden inside the fob still " +
                             "needs to be cut separately — the app cannot cut metal.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                 }
             }
@@ -175,7 +175,7 @@ fun PayPerKeyScreen(
                     Text(
                         "Key credits",
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary, fontWeight = FontWeight.SemiBold
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         "${state.keyCredits}",
@@ -188,7 +188,7 @@ fun PayPerKeyScreen(
                     "A credit is spent only after a key programs successfully. " +
                         "Failed attempts never use a credit.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
             }
 
@@ -210,7 +210,7 @@ fun PayPerKeyScreen(
                             "No card is charged in this build. Until then, use a free test " +
                             "credit below to try the key-programming flow.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                 }
             }
@@ -226,8 +226,8 @@ fun PayPerKeyScreen(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AISBlue,
                     contentColor = Color(0xFF080C10),
-                    disabledContainerColor = SurfaceVariant,
-                    disabledContentColor = TextDim
+                    disabledContainerColor = CosmicColors.surfaceVariant,
+                    disabledContentColor = CosmicColors.textDim
                 )
             ) {
                 if (state.isWorking) {
@@ -250,7 +250,7 @@ fun PayPerKeyScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Add a free test credit (no charge)", color = TextSecondary)
+                Text("Add a free test credit (no charge)", color = CosmicColors.textSecondary)
             }
 
             state.resultMessage?.let { message ->
@@ -276,7 +276,7 @@ fun PayPerKeyScreen(
                 "Keep the OBD adapter plugged in and the ignition on while programming. " +
                     "Programming at low battery voltage can corrupt the ECU — the app checks voltage first.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextDim,
+                color = CosmicColors.textDim,
                 textAlign = TextAlign.Center,
                 lineHeight = 18.sp,
                 modifier = Modifier.fillMaxWidth()
@@ -292,18 +292,18 @@ fun PayPerKeyScreen(
     state.confirmationWarnings?.let { warnings ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissConfirmation() },
-            containerColor = CardBackgroundElevated,
+            containerColor = CosmicColors.cardElevated,
             title = {
                 Text(
                     "Before programming — read this",
-                    color = TextPrimary,
+                    color = CosmicColors.textPrimary,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     warnings.joinToString("\n\n"),
-                    color = TextSecondary,
+                    color = CosmicColors.textSecondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -332,10 +332,10 @@ private fun KeyTypeChoice(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) AISBlue.copy(alpha = 0.14f) else SurfaceVariant)
+            .background(if (selected) AISBlue.copy(alpha = 0.14f) else CosmicColors.surfaceVariant)
             .border(
                 1.dp,
-                if (selected) AISBlue else BorderColor,
+                if (selected) AISBlue else CosmicColors.border,
                 RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
@@ -346,7 +346,7 @@ private fun KeyTypeChoice(
             Text(
                 label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (selected) AISBlue else TextPrimary,
+                color = if (selected) AISBlue else CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
@@ -354,7 +354,7 @@ private fun KeyTypeChoice(
             Text(
                 sublabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center
             )
         }

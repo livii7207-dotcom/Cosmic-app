@@ -46,7 +46,7 @@ fun LiveDataScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AISTopBar(
@@ -66,7 +66,7 @@ fun LiveDataScreen(
                         Icon(
                             if (state.isStreaming) Icons.Default.Pause else Icons.Default.PlayArrow,
                             null,
-                            tint = if (state.isStreaming) StatusGood else TextSecondary
+                            tint = if (state.isStreaming) StatusGood else CosmicColors.textSecondary
                         )
                     }
                 }
@@ -136,7 +136,7 @@ private fun GaugesView(parameters: Map<PID, LiveDataParameter>) {
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
@@ -159,11 +159,11 @@ private fun CircularGaugeCard(param: LiveDataParameter) {
             .aspectRatio(1f),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (param.isAbnormal) Color(0xFF1A1400) else CardBackground
+            containerColor = if (param.isAbnormal) StatusWarning.copy(alpha = 0.12f) else CosmicColors.card
         ),
         border = BorderStroke(
             1.dp,
-            if (param.isAbnormal) StatusWarning.copy(alpha = 0.4f) else DividerColor
+            if (param.isAbnormal) StatusWarning.copy(alpha = 0.4f) else CosmicColors.divider
         )
     ) {
         Column(
@@ -185,7 +185,7 @@ private fun CircularGaugeCard(param: LiveDataParameter) {
 
                     // Background track
                     drawArc(
-                        color = SurfaceVariant,
+                        color = CosmicColors.surfaceVariant,
                         startAngle = startAngle,
                         sweepAngle = sweepAngle,
                         useCenter = false,
@@ -223,7 +223,7 @@ private fun CircularGaugeCard(param: LiveDataParameter) {
                     Text(
                         text = param.unit,
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextDim,
+                        color = CosmicColors.textDim,
                         fontSize = 9.sp
                     )
                 }
@@ -233,7 +233,7 @@ private fun CircularGaugeCard(param: LiveDataParameter) {
             Text(
                 text = param.displayName,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 fontSize = 10.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
@@ -255,7 +255,7 @@ private fun CircularGaugeCard(param: LiveDataParameter) {
 @Composable
 private fun ListView(parameters: Map<PID, LiveDataParameter>) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -274,11 +274,11 @@ private fun ListDataRow(param: LiveDataParameter) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (param.isAbnormal) Color(0xFF1A1400) else CardBackground
+            containerColor = if (param.isAbnormal) StatusWarning.copy(alpha = 0.12f) else CosmicColors.card
         ),
         border = BorderStroke(
             1.dp,
-            if (param.isAbnormal) StatusWarning.copy(alpha = 0.3f) else DividerColor
+            if (param.isAbnormal) StatusWarning.copy(alpha = 0.3f) else CosmicColors.divider
         )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -290,19 +290,19 @@ private fun ListDataRow(param: LiveDataParameter) {
                 Text(
                     param.displayName,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         param.formattedValue,
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (param.isAbnormal) StatusWarning else TextPrimary,
+                        color = if (param.isAbnormal) StatusWarning else CosmicColors.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         param.unit,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextDim,
+                        color = CosmicColors.textDim,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
@@ -339,14 +339,14 @@ private fun PIDSelectorSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceDark,
+        containerColor = CosmicColors.surface,
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(vertical = 8.dp)
                     .size(40.dp, 4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(BorderColor)
+                    .background(CosmicColors.border)
             )
         }
     ) {
@@ -359,7 +359,7 @@ private fun PIDSelectorSheet(
             Text(
                 "Select Parameters",
                 style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
@@ -379,12 +379,12 @@ private fun PIDSelectorSheet(
                             Text(
                                 pid.displayName,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (isSelected) TextPrimary else TextSecondary
+                                color = if (isSelected) CosmicColors.textPrimary else CosmicColors.textSecondary
                             )
                             Text(
                                 "${pid.unit} • Mode ${pid.mode} PID ${pid.code}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TextDim
+                                color = CosmicColors.textDim
                             )
                         }
                         Checkbox(
@@ -392,11 +392,11 @@ private fun PIDSelectorSheet(
                             onCheckedChange = { onToggle(pid) },
                             colors = CheckboxDefaults.colors(
                                 checkedColor = AISBlue,
-                                uncheckedColor = BorderColor
+                                uncheckedColor = CosmicColors.border
                             )
                         )
                     }
-                    HorizontalDivider(color = DividerColor)
+                    HorizontalDivider(color = CosmicColors.divider)
                 }
             }
         }

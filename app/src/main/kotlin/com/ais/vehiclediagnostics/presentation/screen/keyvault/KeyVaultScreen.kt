@@ -66,7 +66,7 @@ fun KeyVaultScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -167,22 +167,22 @@ private fun SavedKeyCard(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(SurfaceVariant),
+                        .background(CosmicColors.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.VpnKey, null, tint = TextDim, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Default.VpnKey, null, tint = CosmicColors.textDim, modifier = Modifier.size(28.dp))
                 }
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(key.nickname, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                Text(key.nickname, style = MaterialTheme.typography.titleSmall, color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold)
                 if (key.carDescription.isNotBlank()) {
-                    Text(key.carDescription, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text(key.carDescription, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textSecondary)
                 }
-                Text(key.keyType, style = MaterialTheme.typography.bodySmall, color = TextDim)
+                Text(key.keyType, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textDim)
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, "Delete key", tint = TextDim)
+                Icon(Icons.Default.Delete, "Delete key", tint = CosmicColors.textDim)
             }
         }
 
@@ -215,10 +215,10 @@ private fun LocksmithLine(label: String, value: String) {
         Text(
             "$label: ",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = CosmicColors.textSecondary,
             fontWeight = FontWeight.SemiBold
         )
-        Text(value, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+        Text(value, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textPrimary)
     }
 }
 
@@ -233,7 +233,7 @@ private fun AddKeyForm(
         Text(
             "Add a key",
             style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary, fontWeight = FontWeight.SemiBold
+            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
         )
         Spacer(Modifier.height(12.dp))
 
@@ -268,7 +268,7 @@ private fun AddKeyForm(
         KeyField("VIN", state.vin, "17 characters", viewModel::updateVin)
 
         Spacer(Modifier.height(10.dp))
-        Text("Key type", style = MaterialTheme.typography.labelMedium, color = TextSecondary, fontWeight = FontWeight.SemiBold)
+        Text("Key type", style = MaterialTheme.typography.labelMedium, color = CosmicColors.textSecondary, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             viewModel.keyTypes().forEach { type ->
@@ -280,7 +280,7 @@ private fun AddKeyForm(
                         .clickable { viewModel.updateKeyType(type) }
                         .border(
                             1.dp,
-                            if (state.keyType == type) AISBlue else DividerColor,
+                            if (state.keyType == type) AISBlue else CosmicColors.divider,
                             RoundedCornerShape(10.dp)
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -291,7 +291,7 @@ private fun AddKeyForm(
                         colors = RadioButtonDefaults.colors(selectedColor = AISBlue)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(type, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                    Text(type, style = MaterialTheme.typography.bodyMedium, color = CosmicColors.textPrimary)
                 }
             }
         }
@@ -318,7 +318,7 @@ private fun AddKeyForm(
             onClick = { viewModel.hideAddForm() },
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            Text("Cancel", color = TextSecondary)
+            Text("Cancel", color = CosmicColors.textSecondary)
         }
     }
 }
@@ -338,10 +338,10 @@ private fun KeyField(
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            focusedLabelColor = TextSecondary,
-            unfocusedLabelColor = TextDim
+            focusedTextColor = CosmicColors.textPrimary,
+            unfocusedTextColor = CosmicColors.textPrimary,
+            focusedLabelColor = CosmicColors.textSecondary,
+            unfocusedLabelColor = CosmicColors.textDim
         )
     )
     Spacer(Modifier.height(10.dp))

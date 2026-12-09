@@ -1,13 +1,13 @@
 package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,7 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,24 +32,31 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.ais.vehiclediagnostics.domain.model.AdapterCapability
-import com.ais.vehiclediagnostics.domain.model.AdapterTier
+import com.ais.vehiclediagnostics.data.local.VehicleProfile
 import com.ais.vehiclediagnostics.domain.model.HealthScore
-import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
+import com.ais.vehiclediagnostics.domain.model.ScanResult
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
-import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.theme.*
 
-// ── Screen ────────────────────────────────────────────────────────────────────
+// ── Home feed, reference layout ──────────────────────────────────────────────
 //
-// Clean home: one vehicle status at the top, four essential health cards,
-// one clear primary action, plenty of spacing. Chat and detail screens live
-// behind the bottom tabs and the quiet links below — not on this screen.
+// Matches the reference home Liv sent: COSMIC header with connection pill,
+// ORION pill and avatar; an Ask ORION bar; one health card with the score
+// ring and plain-English detail lines; then the four big cards in order —
+// Scan My Car (primary, gradient), Program a Spare Key, Check a Car Before
+// Buying, My Cars — then the smaller tools. No bottom nav, no car map, no
+// car graphic at all: the health card is just the ring + status + detail
+// lines. Every line on this screen comes from a real scan/reading; a value
+// the car didn't report shows as "not read", never as a made-up number.
+// The "Quick scan · 45s" chip is label copy from the reference — the scan
+// takes as long as it takes, nothing in code promises 45 seconds.
+//
+// Scrolling is a single LazyColumn — no nested scrollables — so it stays
+// smooth like a long Apple settings page.
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     navController: NavController,
@@ -53,377 +64,366 @@ fun DashboardScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scan = uiState.scanResult
+    val healthScore = uiState.healthScore
 
     // Re-read the active car when coming back from My cars.
     LaunchedEffect(Unit) { viewModel.refreshActiveProfile() }
 
-    // "All clear" only when the codes and the check-engine light were
-    // actually read — a scan the car didn't answer is not a clean car.
-    val (statusText, statusColor) = when {
-        !uiState.isConnected -> "Not connected" to TextDim
-        uiState.isLoading -> "Checking vehicle…" to TextSecondary
-        scan == null -> "No scan yet" to TextSecondary
-        !scan.dtcsRead || scan.milOn == null -> "Couldn't read codes" to StatusWarning
-        scan.totalDTCs > 0 -> "${scan.totalDTCs} issue${if (scan.totalDTCs != 1) "s" else ""} found" to StatusWarning
-        scan.milOn == true -> "Check-engine light is on" to StatusWarning
-        else -> "All clear" to StatusGood
-    }
-
-    Box(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding().navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Spacer(Modifier.height(8.dp))
-
-            // ── One clear vehicle status ────────────────────────────────────
-            VehicleHeroCard(
-                vehicleInfo = uiState.vehicleInfo,
-                adapterCapability = uiState.adapterCapability,
+        // ── Header: COSMIC, connection pill, ORION pill, avatar ─────────
+        item {
+            HomeHeader(
                 isConnected = uiState.isConnected,
-                statusText = statusText,
-                statusColor = statusColor,
-                isLoading = uiState.isLoading,
-                profileNickname = uiState.activeProfile?.nickname,
-                onSwitchCar = { navController.navigate("vehicles") },
-                onRefresh = viewModel::refreshScan
+                vehicleInfo = uiState.vehicleInfo,
+                onConnectionClick = { navController.navigate("connection") },
+                onOrionClick = { navController.navigate("assistant") },
+                onAvatarClick = { navController.navigate("settings") }
             )
+        }
 
-            // ── Honest error state (was silently swallowed before) ─────────
-            uiState.error?.let { error ->
-                ErrorBanner(message = error, onRetry = viewModel::refreshScan)
-            }
+        // ── Ask ORION bar — opens AI chat ───────────────────────────────
+        item {
+            AskOrionBar(onClick = { navController.navigate("assistant") })
+        }
 
-            // ── Health score — one number, one plain verdict, details
-            // behind a single "See why" tap. ────────────────────────────
-            HealthScoreCard(healthScore = uiState.healthScore)
+        // ── Honest error state (was silently swallowed before) ─────────
+        uiState.error?.let { error ->
+            item { ErrorBanner(message = error, onRetry = viewModel::refreshScan) }
+        }
 
-            // ── Vehicle health map — silhouette coloured by real statuses ───
-            VehicleHealthMap(
-                vehicle = uiState.vehicleInfo,
-                areas = areaStatuses(
-                    voltage = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value?.toFloat(),
-                    fuelLevel = uiState.liveValues[PID.FUEL_LEVEL]?.value?.toFloat(),
-                    coolantTemp = uiState.liveValues[PID.COOLANT_TEMP]?.value?.toFloat(),
-                    // Null when the codes weren't read — never a 0 that
-                    // would let the map call the engine "Normal".
-                    dtcCount = uiState.scanResult?.takeIf { it.dtcsRead }?.totalDTCs
-                )
+        // ── Health card: score ring + status + detail lines ────────────
+        item {
+            HealthRingCard(
+                healthScore = healthScore,
+                scan = scan,
+                batteryVolts = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
+                emissionsReady = uiState.emissionsStatus?.isReadyForInspection,
+                emissionsRead = uiState.emissionsStatus?.monitorsRead == true,
+                isLoading = uiState.isLoading
             )
+        }
 
-            // ── Four essential health cards — bento grid ────────────────────
-            // Engine is the hero tile (larger, first, full width), then
-            // Battery + Fuel side by side, then Tires full width.
+        // ── Scan My Car — the primary action, gradient treatment ───────
+        item {
+            PrimaryScanCard(
+                isConnected = uiState.isConnected,
+                onClick = {
+                    navController.navigate(if (uiState.isConnected) "diagnostics" else "connection")
+                }
+            )
+        }
+
+        // ── Program a Spare Key ────────────────────────────────────────
+        item {
+            HomeActionCard(
+                icon = Icons.Default.VpnKey,
+                title = "Program a Spare Key",
+                subtitle = "Add or program physical key or push-to-start fob",
+                chips = listOf("\$19.99 · No subscription"),
+                onClick = { navController.navigate("security") }
+            )
+        }
+
+        // ── Check a Car Before Buying ──────────────────────────────────
+        item {
+            HomeActionCard(
+                icon = Icons.Default.FactCheck,
+                title = "Check a Car Before Buying",
+                subtitle = "Pre-purchase inspection, VIN history & red flags",
+                chips = listOf("Used-car check"),
+                onClick = { navController.navigate("prepurchase") }
+            )
+        }
+
+        // ── My Cars ────────────────────────────────────────────────────
+        item {
+            MyCarsCard(
+                profiles = uiState.profiles,
+                onClick = { navController.navigate("vehicles") }
+            )
+        }
+
+        // ── More tools — smaller cards, two across ──────────────────────
+        item {
             Text(
-                "Vehicle health",
+                "More",
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Bold
             )
-
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                EngineCard(
-                    coolantTemp = uiState.liveValues[PID.COOLANT_TEMP],
-                    engineLoad = uiState.liveValues[PID.ENGINE_LOAD],
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    BatteryCard(
-                        value = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE],
-                        modifier = Modifier.weight(1f)
-                    )
-                    FuelCard(
-                        value = uiState.liveValues[PID.FUEL_LEVEL],
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                TireCard(modifier = Modifier.fillMaxWidth())
-            }
-
-            // ── One clear primary action — the expressive pill button ───────
-            if (!uiState.isConnected) {
-                Button(
-                    onClick = { navController.navigate("connection") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AISBlue,
-                        contentColor = Color(0xFF0B0E14)
-                    )
-                ) {
-                    Text("Connect your adapter", fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Button(
-                    onClick = { viewModel.refreshScan() },
-                    enabled = !uiState.isLoading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AISBlue,
-                        contentColor = Color(0xFF0B0E14),
-                        disabledContainerColor = SurfaceVariant,
-                        disabledContentColor = TextDim
-                    )
-                ) {
-                    if (uiState.isLoading) {
-                        LoadingSpinner(size = 18.dp, color = Color(0xFF0B0E14))
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text("Run health scan", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            // ── Quiet links to detail screens ───────────────────────────────
-            // Two short rows, wrapping if needed — nothing here is a big
-            // button, so the home screen stays calm.
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalArrangement = Arrangement.Center
-            ) {
-                QuietLink("Buying a car?", onClick = { navController.navigate("prepurchase") })
-                QuietLink("Trips", onClick = { navController.navigate("trips") })
-                QuietLink("My cars", onClick = { navController.navigate("vehicles") })
-                QuietLink("My keys", onClick = { navController.navigate("keyvault") })
-                QuietLink("Security", onClick = { navController.navigate("security") })
-                QuietLink("Emissions", onClick = { navController.navigate("emissions") })
-                QuietLink("Settings", onClick = { navController.navigate("settings") })
-            }
-
-            Spacer(Modifier.height(80.dp))
         }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                MiniActionCard(
+                    icon = Icons.Default.Map,
+                    title = "Trips",
+                    onClick = { navController.navigate("trips") },
+                    modifier = Modifier.weight(1f)
+                )
+                MiniActionCard(
+                    icon = Icons.Default.Key,
+                    title = "My saved keys",
+                    onClick = { navController.navigate("keyvault") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                MiniActionCard(
+                    icon = Icons.Default.QrCodeScanner,
+                    title = "Scan VIN",
+                    onClick = { navController.navigate("vinscan") },
+                    modifier = Modifier.weight(1f)
+                )
+                MiniActionCard(
+                    icon = Icons.Default.Speed,
+                    title = "Live data",
+                    onClick = { navController.navigate("livedata") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                MiniActionCard(
+                    icon = Icons.Default.Eco,
+                    title = "Emissions",
+                    onClick = { navController.navigate("emissions") },
+                    modifier = Modifier.weight(1f)
+                )
+                MiniActionCard(
+                    icon = Icons.Default.Settings,
+                    title = "Settings",
+                    onClick = { navController.navigate("settings") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Breathing room at the end so the last card never sits
+        // against the bottom edge.
+        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
-// ── Vehicle hero — one status, calm styling ───────────────────────────────────
+// ── Header — COSMIC wordmark, connection pill, ORION pill, avatar ───────────
 
 @Composable
-private fun VehicleHeroCard(
-    vehicleInfo: VehicleInfo,
-    adapterCapability: AdapterCapability,
+private fun HomeHeader(
     isConnected: Boolean,
-    statusText: String,
-    statusColor: Color,
-    isLoading: Boolean,
-    profileNickname: String?,
-    onSwitchCar: () -> Unit,
-    onRefresh: () -> Unit
+    vehicleInfo: VehicleInfo,
+    onConnectionClick: () -> Unit,
+    onOrionClick: () -> Unit,
+    onAvatarClick: () -> Unit
 ) {
-    AISCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                // Real connection status — the old hero always said "Connected".
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        statusText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = statusColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Spacer(Modifier.height(6.dp))
-
-                Text(
-                    text = if (vehicleInfo.hasVin) vehicleInfo.displayName else "Vehicle Diagnostics",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-
-                if (profileNickname != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = profileNickname,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                        TextButton(
-                            onClick = onSwitchCar,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) {
-                            Text("Switch car", color = AISBlue, fontSize = 12.sp)
-                        }
-                    }
-                }
-
-                if (vehicleInfo.hasVin) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = vehicleInfo.vin,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextDim,
-                        letterSpacing = 1.sp
-                    )
-                }
-
-                if (isConnected) {
-                    Spacer(Modifier.height(8.dp))
-                    val tierColor = when (adapterCapability.tier) {
-                        AdapterTier.BASIC -> StatusUnknown
-                        AdapterTier.MID -> AISBlue
-                        AdapterTier.FULL -> StatusGood
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(tierColor.copy(alpha = 0.12f))
-                            .border(1.dp, tierColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            adapterCapability.tier.name + " ADAPTER",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tierColor,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                // Vehicle visual — a true 3D car render needs a model asset;
-                // the existing car icon is kept as the calm placeholder.
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "COSMIC",
+                fontSize = 28.sp,
+                color = CosmicColors.textPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 2.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            // Real connection state — the old hero always said "Connected".
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CosmicColors.surfaceVariant)
+                    .border(1.dp, CosmicColors.divider, RoundedCornerShape(20.dp))
+                    .clickable(onClick = onConnectionClick)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(SurfaceVariant)
-                        .border(1.dp, DividerColor, RoundedCornerShape(20.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.DirectionsCar,
-                        contentDescription = null,
-                        tint = TextDim,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    if (isLoading) {
-                        LoadingSpinner(size = 18.dp, color = TextSecondary)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (isConnected) StatusGood else CosmicColors.textDim)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isConnected) {
+                        "Connected · ${vehicleInfo.displayName}"
+                    } else if (vehicleInfo.hasVin) {
+                        "Not connected · ${vehicleInfo.displayName}"
                     } else {
-                        Icon(Icons.Default.Refresh, "Refresh", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                    }
-                }
+                        "Not connected"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CosmicColors.textSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
+        }
+
+        // ORION pill — opens AI chat.
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(CosmicColors.surfaceVariant)
+                .border(1.dp, CosmicColors.divider, RoundedCornerShape(20.dp))
+                .clickable(onClick = onOrionClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = AISBlue,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "ORION",
+                style = MaterialTheme.typography.labelMedium,
+                color = CosmicColors.textPrimary,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+
+        Spacer(Modifier.width(10.dp))
+
+        // Avatar placeholder — opens Settings. No user photo is stored in
+        // the app, so this is a plain person icon, not a fake face.
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(CosmicColors.surfaceVariant)
+                .border(1.dp, CosmicColors.divider, CircleShape)
+                .clickable(onClick = onAvatarClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Person,
+                contentDescription = "Settings",
+                tint = CosmicColors.textSecondary,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
 
-// ── Health-map statuses — same thresholds as the cards, so the map and
-// the cards can never disagree. Colours come only from live readings and
-// the DTC count; nothing is invented. ──────────────────────────────────────
-
-private fun areaStatuses(
-    voltage: Float?,
-    fuelLevel: Float?,
-    coolantTemp: Float?,
-    /** Null when the fault codes weren't read — never a 0 that reads as "no codes". */
-    dtcCount: Int?
-): List<AreaHealth> {
-    val engine = when {
-        coolantTemp == null && dtcCount == null -> AreaHealth("Engine", "No data", TextDim)
-        coolantTemp != null && coolantTemp > 110.0 -> AreaHealth("Engine", "Overheating", StatusCritical)
-        dtcCount != null && dtcCount > 0 -> AreaHealth(
-            "Engine",
-            "Check — $dtcCount fault${if (dtcCount != 1) "s" else ""}",
-            StatusWarning
-        )
-        dtcCount == null -> AreaHealth("Engine", "Codes not read", TextSecondary)
-        coolantTemp != null && coolantTemp < 80.0 -> AreaHealth("Engine", "Warming up", TextSecondary)
-        else -> AreaHealth("Engine", "Normal", StatusGood)
-    }
-    val battery = when {
-        voltage == null -> AreaHealth("Battery", "No data", TextDim)
-        voltage >= 12.4 -> AreaHealth("Battery", "Good", StatusGood)
-        voltage >= 11.8 -> AreaHealth("Battery", "Monitor", StatusWarning)
-        else -> AreaHealth("Battery", "Low", StatusCritical)
-    }
-    val fuel = when {
-        fuelLevel == null -> AreaHealth("Fuel", "No data", TextDim)
-        fuelLevel < 15.0 -> AreaHealth("Fuel", "Low", StatusWarning)
-        else -> AreaHealth("Fuel", "OK", StatusGood)
-    }
-    // Standard OBD-II does not report tire pressure — always "Not reported".
-    val tires = AreaHealth("Tires", "Not reported", TextDim)
-    return listOf(engine, battery, fuel, tires)
-}
+// ── Ask ORION bar — tap anywhere to open AI chat ────────────────────────────
 
 @Composable
-private fun QuietLink(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(label, color = TextSecondary)
+private fun AskOrionBar(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(CosmicColors.card)
+            .border(
+                1.5.dp,
+                Brush.horizontalGradient(listOf(AISBlue, Color(0xFF4DD8FF))),
+                RoundedCornerShape(20.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = AISBlue,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Ask ORION anything...",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Tap or say \"Hey Orion\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+            }
+            Icon(
+                Icons.Default.Mic,
+                contentDescription = "Voice input",
+                tint = CosmicColors.textSecondary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }
 
-// ── Health score — one number, one verdict, details behind one tap ────────
+// ── Health card — score ring + status + plain-English detail lines ──────────
 
 @Composable
-private fun HealthScoreCard(healthScore: HealthScore) {
+private fun HealthRingCard(
+    healthScore: HealthScore,
+    scan: ScanResult?,
+    batteryVolts: Double?,
+    emissionsReady: Boolean?,
+    emissionsRead: Boolean,
+    isLoading: Boolean
+) {
     var showWhy by remember { mutableStateOf(false) }
     val score = healthScore.score
     val scoreColor = when {
-        score == null -> TextDim
+        score == null -> CosmicColors.textDim
         score >= 90 -> StatusGood
         score >= 75 -> StatusGood
         score >= 50 -> StatusWarning
         else -> StatusCritical
     }
 
+    // Detail line 1 — modules scanned and fault codes, only from a scan
+    // the car actually answered. Never a 0 that would call an unread car
+    // clean.
+    val codesLine = when {
+        scan == null -> "No scan yet — connect your adapter and scan"
+        !scan.dtcsRead -> "Fault codes couldn't be read"
+        scan.modulesScanned.isNotEmpty() ->
+            "All ${scan.modulesScanned.size} modules scanned · " +
+                "${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""}"
+        else -> "${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""}"
+    }
+
+    // Detail line 2 — battery and emissions, each honest about "not read".
+    val batteryPart = when {
+        batteryVolts == null -> "Battery: not read"
+        batteryVolts >= 12.4 -> "Battery: %.1fV (Good)".format(batteryVolts)
+        batteryVolts >= 11.8 -> "Battery: %.1fV (Monitor)".format(batteryVolts)
+        else -> "Battery: %.1fV (Low)".format(batteryVolts)
+    }
+    val emissionsPart = when {
+        !emissionsRead -> "Emissions: not read"
+        emissionsReady == true -> "Emissions: Ready"
+        else -> "Emissions: Not ready"
+    }
+
     AISCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Score ring — a 270° arc with the number in the middle.
+            ScoreRing(
+                score = score,
+                scoreColor = scoreColor,
+                modifier = Modifier.size(120.dp)
+            )
+            Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "CAR HEALTH",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextDim,
-                    letterSpacing = 1.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (score == null) "—" else "$score / 100",
-                    fontSize = 30.sp,
-                    color = if (score == null) TextDim else TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 34.sp
-                )
-                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -433,9 +433,11 @@ private fun HealthScoreCard(healthScore: HealthScore) {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        healthScore.verdict,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        text = if (isLoading && score == null) "Checking vehicle…"
+                        else healthScore.verdict,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CosmicColors.textPrimary,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
                 if (score == null && healthScore.missing.isNotEmpty()) {
@@ -443,199 +445,335 @@ private fun HealthScoreCard(healthScore: HealthScore) {
                     Text(
                         "Couldn't read: ${healthScore.missing.joinToString(", ")}. Try the scan again.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                 }
-            }
-            if (score != null && healthScore.deductions.isNotEmpty()) {
-                TextButton(onClick = { showWhy = !showWhy }) {
-                    Text(
-                        if (showWhy) "Hide why" else "See why",
-                        color = AISBlue,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                if (score != null && healthScore.deductions.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(
+                        onClick = { showWhy = !showWhy },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            if (showWhy) "Hide why" else "See why",
+                            color = AISBlue,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
 
-        if (showWhy) {
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = CosmicColors.divider)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            codesLine,
+            style = MaterialTheme.typography.bodyMedium,
+            color = CosmicColors.textSecondary
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "$batteryPart · $emissionsPart",
+            style = MaterialTheme.typography.bodyMedium,
+            color = CosmicColors.textSecondary
+        )
+
+        if (showWhy && score != null) {
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = DividerColor)
+            HorizontalDivider(color = CosmicColors.divider)
             Spacer(Modifier.height(12.dp))
             Text(
                 "What cost points (from the last scan):",
                 style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(6.dp))
-            healthScore.deductions.forEach { deduction ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        deduction.label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "−${deduction.pointsLost}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusWarning,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
             if (healthScore.deductions.isEmpty()) {
                 Text(
                     "Nothing cost points — everything the car reported looked good.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
+            } else {
+                healthScore.deductions.forEach { deduction ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            deduction.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "−${deduction.pointsLost}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusWarning,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-// ── Health cards ──────────────────────────────────────────────────────────────
+// ── Score ring — 270° progress arc, number + label in the middle ────────────
 
 @Composable
-private fun HealthCard(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    status: String,
-    statusColor: Color,
-    context: String,
-    progress: Float? = null,
+private fun ScoreRing(
+    score: Int?,
+    scoreColor: Color,
     modifier: Modifier = Modifier
 ) {
-    // Bento health card: small uppercase muted label, one big number,
-    // status as a word + dot (never colour alone), one short context line,
-    // thin progress bar under Battery/Fuel only. Muted monochrome icon.
-    AISCard(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = TextDim, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
+    val trackColor = CosmicColors.divider
+    val fraction = (score ?: 0) / 100f
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 10.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(
+                color = trackColor,
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            if (score != null) {
+                drawArc(
+                    color = scoreColor,
+                    startAngle = 135f,
+                    sweepAngle = 270f * fraction,
+                    useCenter = false,
+                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = TextDim,
+                text = score?.toString() ?: "—",
+                fontSize = 40.sp,
+                color = if (score == null) CosmicColors.textDim else CosmicColors.textPrimary,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 44.sp
+            )
+            Text(
+                "HEALTH SCORE",
+                fontSize = 9.sp,
+                color = CosmicColors.textDim,
                 letterSpacing = 1.5.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            value,
-            fontSize = 30.sp,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 34.sp
-        )
-        Spacer(Modifier.height(6.dp))
+    }
+}
+
+// ── Primary card — Scan My Car, gradient treatment ──────────────────────────
+
+@Composable
+private fun PrimaryScanCard(
+    isConnected: Boolean,
+    onClick: () -> Unit
+) {
+    val gradient = Brush.horizontalGradient(listOf(AISBlue, Color(0xFF4DD8FF)))
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        AISBlue.copy(alpha = 0.16f),
+                        Color(0xFF4DD8FF).copy(alpha = 0.16f)
+                    )
+                )
+            )
+            .border(1.5.dp, gradient, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(statusColor)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(status, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(context, style = MaterialTheme.typography.bodySmall, color = TextDim)
-        if (progress != null) {
-            Spacer(Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(DividerColor)
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(AISBlue.copy(alpha = 0.18f))
+                    .border(1.dp, AISBlue.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(statusColor)
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    tint = AISBlue,
+                    modifier = Modifier.size(28.dp)
                 )
             }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Scan My Car",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (isConnected) "Run a full live diagnostic scan & code check"
+                    else "Connect your adapter, then run a full scan",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                HomeChip("Quick scan · 45s")
+            }
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = CosmicColors.textDim,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
 
-@Composable
-private fun BatteryCard(value: LiveDataParameter?, modifier: Modifier = Modifier) {
-    val volts = value?.value
-    val (display, status, color) = when {
-        volts == null -> Triple("—", "Connect adapter to read", TextDim)
-        volts >= 12.4 -> Triple("%.1f V".format(volts), "Good", StatusGood)
-        volts >= 11.8 -> Triple("%.1f V".format(volts), "Monitor", StatusWarning)
-        else -> Triple("%.1f V".format(volts), "Low — check battery", StatusCritical)
-    }
-    // Progress across a 11–13 V window; hidden until a reading exists.
-    val progress = volts?.let { ((it - 11f) / 2f).toFloat().coerceIn(0f, 1f) }
-    HealthCard(
-        Icons.Default.BatteryChargingFull, "Battery", display, status, color,
-        context = "Normal is 12.4–12.7 V", progress = progress, modifier = modifier
-    )
-}
+// ── Big home action card — one job, one tap, full width ─────────────────────
 
 @Composable
-private fun FuelCard(value: LiveDataParameter?, modifier: Modifier = Modifier) {
-    val level = value?.value
-    val (display, status, color) = when {
-        level == null -> Triple("—", "Connect adapter to read", TextDim)
-        level < 15.0 -> Triple("%.0f%%".format(level), "Low fuel", StatusWarning)
-        else -> Triple("%.0f%%".format(level), "OK", StatusGood)
-    }
-    val progress = level?.let { (it / 100f).toFloat().coerceIn(0f, 1f) }
-    HealthCard(
-        Icons.Default.LocalGasStation, "Fuel", display, status, color,
-        context = "Refuel below 15%", progress = progress, modifier = modifier
-    )
-}
-
-@Composable
-private fun EngineCard(
-    coolantTemp: LiveDataParameter?,
-    engineLoad: LiveDataParameter?,
+private fun HomeActionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    chips: List<String> = emptyList(),
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val temp = coolantTemp?.value
-    val load = engineLoad?.value
-    val loadSuffix = load?.let { " · Load %.0f%%".format(it) } ?: ""
-    val (display, status, color) = when {
-        temp == null -> Triple("—", "Connect adapter to read", TextDim)
-        temp in 80.0..110.0 -> Triple("%.0f°C".format(temp), "Normal$loadSuffix", StatusGood)
-        temp < 80.0 -> Triple("%.0f°C".format(temp), "Warming up$loadSuffix", TextSecondary)
-        else -> Triple("%.0f°C".format(temp), "Overheating — check now$loadSuffix", StatusCritical)
+    AISCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(AISBlue.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = AISBlue, modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+                if (chips.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chips.forEach { HomeChip(it) }
+                    }
+                }
+            }
+            Icon(
+                Icons.Default.ChevronRight,
+                null,
+                tint = CosmicColors.textDim,
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
-    HealthCard(
-        Icons.Default.Thermostat, "Engine", display, status, color,
-        context = "Normal is 80–110 °C", modifier = modifier
+}
+
+// ── My Cars — big card with one chip per car ────────────────────────────────
+
+@Composable
+private fun MyCarsCard(
+    profiles: List<VehicleProfile>,
+    onClick: () -> Unit
+) {
+    val chips = profiles.take(3).map { profile ->
+        val name = profile.nickname.ifBlank { profile.carDescription }
+            .ifBlank { "Car" }
+        if (profile.lastDtcCount >= 0) {
+            "$name · ${profile.lastDtcCount} code${if (profile.lastDtcCount != 1) "s" else ""}"
+        } else {
+            "$name · not scanned"
+        }
+    }
+    HomeActionCard(
+        icon = Icons.Default.DirectionsCar,
+        title = "My Cars",
+        subtitle = if (profiles.isEmpty()) {
+            "Add your cars and switch between them"
+        } else {
+            "Manage ${profiles.size} vehicle${if (profiles.size != 1) "s" else ""} in your garage"
+        },
+        chips = chips,
+        onClick = onClick
     )
 }
 
+// ── Small chip — rounded outline, quiet text ────────────────────────────────
+
 @Composable
-private fun TireCard(modifier: Modifier = Modifier) {
-    // Tire pressure is not readable over standard OBD-II — it needs
-    // manufacturer-specific TPMS access the app does not have yet. The card
-    // says so plainly instead of inventing a pressure reading.
-    HealthCard(
-        Icons.Default.Circle,
-        "Tires",
-        "—",
-        "Not reported by OBD-II",
-        TextDim,
-        context = "Needs manufacturer TPMS access",
+private fun HomeChip(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .border(1.dp, CosmicColors.divider, RoundedCornerShape(20.dp))
+            .background(CosmicColors.surfaceVariant)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = CosmicColors.textSecondary,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+// ── Small home action card — half width, icon + label ───────────────────────
+
+@Composable
+private fun MiniActionCard(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AISCard(
         modifier = modifier
-    )
+            .clickable(onClick = onClick)
+    ) {
+        Column {
+            Icon(icon, null, tint = AISBlue, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = CosmicColors.textPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
 }

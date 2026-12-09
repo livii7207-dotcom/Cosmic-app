@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +40,7 @@ fun SecurityScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AISTopBar(
@@ -72,13 +71,13 @@ fun SecurityScreen(
                         Text(
                             "Anti-Theft & Immobilizer",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = TextPrimary,
+                            color = CosmicColors.textPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             "Diagnostic read — informational only",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = CosmicColors.textSecondary
                         )
                         Spacer(Modifier.height(6.dp))
                         OemDetectionBadge(oem = state.detectedOem)
@@ -124,7 +123,7 @@ fun SecurityScreen(
                     Text(
                         if (state.scannedVin.isNotBlank()) "Scanned VIN: ${state.scannedVin}" else "No VIN scanned yet",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (state.scannedVin.isNotBlank()) TextSecondary else TextDim,
+                        color = if (state.scannedVin.isNotBlank()) CosmicColors.textSecondary else CosmicColors.textDim,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedButton(
@@ -156,7 +155,7 @@ fun SecurityScreen(
                     AISCard {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             LoadingSpinner(size = 24.dp)
-                            Text("Reading security module...", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text("Reading security module...", style = MaterialTheme.typography.bodyMedium, color = CosmicColors.textSecondary)
                         }
                     }
                 }
@@ -297,7 +296,7 @@ fun SecurityScreen(
                                     Text(
                                         "Security-Related DTCs",
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = TextPrimary,
+                                        color = CosmicColors.textPrimary,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -309,7 +308,7 @@ fun SecurityScreen(
                                     ) {
                                         Text("•", color = StatusWarning, style = MaterialTheme.typography.bodySmall)
                                         Text(code, style = MaterialTheme.typography.bodySmall,
-                                            color = TextPrimary, fontWeight = FontWeight.Medium)
+                                            color = CosmicColors.textPrimary, fontWeight = FontWeight.Medium)
                                     }
                                 }
                             }
@@ -327,24 +326,24 @@ fun SecurityScreen(
                         Text(
                             "Fault Reset",
                             style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
+                            color = CosmicColors.textPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             "Clears stored immobilizer faults and anti-theft status. " +
                                     "Requires Full-tier adapter. Does not bypass security systems.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = CosmicColors.textSecondary
                         )
 
                         if (!isFullTier) {
                             AISCard {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Default.Lock, null, tint = TextDim, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Lock, null, tint = CosmicColors.textDim, modifier = Modifier.size(16.dp))
                                     Text(
                                         "Full-tier adapter required (e.g. OBDLink MX+)",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextDim
+                                        color = CosmicColors.textDim
                                     )
                                 }
                             }
@@ -358,10 +357,10 @@ fun SecurityScreen(
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = StatusWarningDim,
                                 contentColor = StatusWarning,
-                                disabledContainerColor = SurfaceVariant,
-                                disabledContentColor = TextDim
+                                disabledContainerColor = CosmicColors.surfaceVariant,
+                                disabledContentColor = CosmicColors.textDim
                             ),
-                            border = BorderStroke(1.dp, if (isFullTier) StatusWarning.copy(alpha = 0.5f) else BorderColor)
+                            border = BorderStroke(1.dp, if (isFullTier) StatusWarning.copy(alpha = 0.5f) else CosmicColors.border)
                         ) {
                             Icon(Icons.Default.LockReset, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -374,12 +373,12 @@ fun SecurityScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1A1000),
+                                containerColor = StatusWarning.copy(alpha = 0.12f),
                                 contentColor = StatusWarning,
-                                disabledContainerColor = SurfaceVariant,
-                                disabledContentColor = TextDim
+                                disabledContainerColor = CosmicColors.surfaceVariant,
+                                disabledContentColor = CosmicColors.textDim
                             ),
-                            border = BorderStroke(1.dp, if (isFullTier) StatusWarning.copy(alpha = 0.4f) else BorderColor)
+                            border = BorderStroke(1.dp, if (isFullTier) StatusWarning.copy(alpha = 0.4f) else CosmicColors.border)
                         ) {
                             if (state.isClearing) {
                                 LoadingSpinner(size = 16.dp, color = StatusWarning)
@@ -406,10 +405,10 @@ fun SecurityScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF001020),
+                                containerColor = AISBlue.copy(alpha = 0.10f),
                                 contentColor = AISBlue,
-                                disabledContainerColor = SurfaceVariant,
-                                disabledContentColor = TextDim
+                                disabledContainerColor = CosmicColors.surfaceVariant,
+                                disabledContentColor = CosmicColors.textDim
                             ),
                             border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
                         ) {
@@ -432,14 +431,14 @@ fun SecurityScreen(
                         Text(
                             "Transponder Key Code",
                             style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
+                            color = CosmicColors.textPrimary,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             "Reads the PIN/SKC stored in the ECU used for key programming. " +
                                     "Read-only — requires UDS-capable adapter.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = CosmicColors.textSecondary
                         )
                         Button(
                             onClick = { viewModel.readKeyCode() },
@@ -447,10 +446,10 @@ fun SecurityScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF001020),
+                                containerColor = AISBlue.copy(alpha = 0.10f),
                                 contentColor = AISBlue,
-                                disabledContainerColor = SurfaceVariant,
-                                disabledContentColor = TextDim
+                                disabledContainerColor = CosmicColors.surfaceVariant,
+                                disabledContentColor = CosmicColors.textDim
                             ),
                             border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
                         ) {
@@ -541,16 +540,14 @@ fun SecurityScreen(
 @Composable
 private fun SecurityOverviewCard(status: SecurityStatus) {
     val canStart = status.canStart
-    val bgBrush = if (canStart)
-        Brush.horizontalGradient(listOf(Color(0xFF001A10), Color(0xFF001808)))
-    else
-        Brush.horizontalGradient(listOf(Color(0xFF1A0800), Color(0xFF150600)))
+    val bgColor = if (canStart) StatusGood.copy(alpha = 0.10f)
+    else StatusCritical.copy(alpha = 0.10f)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(bgBrush)
+            .background(bgColor)
             .border(
                 1.dp,
                 if (canStart) StatusGood.copy(alpha = 0.3f) else StatusCritical.copy(alpha = 0.3f),
@@ -572,7 +569,7 @@ private fun SecurityOverviewCard(status: SecurityStatus) {
                 Text(
                     status.statusSummary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
             }
             Box(
@@ -604,8 +601,8 @@ private fun SecurityStatusTile(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBackground),
-        border = BorderStroke(1.dp, DividerColor)
+        colors = CardDefaults.cardColors(containerColor = CosmicColors.card),
+        border = BorderStroke(1.dp, CosmicColors.divider)
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -622,9 +619,9 @@ private fun SecurityStatusTile(
                 Icon(icon, null, tint = statusColor, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                Text(value, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                Text(description, style = MaterialTheme.typography.labelSmall, color = TextDim)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = CosmicColors.textSecondary)
+                Text(value, style = MaterialTheme.typography.titleSmall, color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold)
+                Text(description, style = MaterialTheme.typography.labelSmall, color = CosmicColors.textDim)
             }
             Box(
                 modifier = Modifier
@@ -643,16 +640,16 @@ private fun UnsupportedCard() {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth().padding(16.dp)
         ) {
-            Icon(Icons.Default.Info, null, tint = TextDim, modifier = Modifier.size(40.dp))
+            Icon(Icons.Default.Info, null, tint = CosmicColors.textDim, modifier = Modifier.size(40.dp))
             Spacer(Modifier.height(12.dp))
             Text("Security Status Not Supported", style = MaterialTheme.typography.titleMedium,
-                color = TextSecondary, fontWeight = FontWeight.SemiBold)
+                color = CosmicColors.textSecondary, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(
                 "This vehicle or adapter does not support security module diagnostics. " +
                         "A Full-tier adapter and UDS-compatible vehicle are required.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextDim,
+                color = CosmicColors.textDim,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
@@ -691,8 +688,8 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (hasCode) Color(0xFF001520) else Color(0xFF0D0D0D))
-            .border(1.dp, if (hasCode) AISBlue.copy(alpha = 0.5f) else DividerColor, RoundedCornerShape(14.dp))
+            .background(if (hasCode) AISBlue.copy(alpha = 0.10f) else CosmicColors.surfaceVariant)
+            .border(1.dp, if (hasCode) AISBlue.copy(alpha = 0.5f) else CosmicColors.divider, RoundedCornerShape(14.dp))
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -700,12 +697,12 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
         Icon(
             if (hasCode) Icons.Default.VpnKey else Icons.Default.Info,
             null,
-            tint = if (hasCode) AISBlue else TextDim,
+            tint = if (hasCode) AISBlue else CosmicColors.textDim,
             modifier = Modifier.size(20.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             if (hasCode) {
-                Text("PIN / Key Code", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text("PIN / Key Code", style = MaterialTheme.typography.labelSmall, color = CosmicColors.textSecondary)
                 Text(
                     result.pinCode ?: result.rawHex ?: "",
                     style = MaterialTheme.typography.titleMedium,
@@ -713,9 +710,9 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp
                 )
-                Text("Raw: ${result.rawHex}", style = MaterialTheme.typography.labelSmall, color = TextDim)
+                Text("Raw: ${result.rawHex}", style = MaterialTheme.typography.labelSmall, color = CosmicColors.textDim)
             } else {
-                Text(result.message, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text(result.message, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textSecondary)
             }
         }
     }
@@ -724,7 +721,7 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
 @Composable
 private fun OemDetectionBadge(oem: VehicleOem) {
     val (label, color) = when (oem) {
-        VehicleOem.GENERIC -> "OEM: Detecting..." to TextDim
+        VehicleOem.GENERIC -> "OEM: Detecting..." to CosmicColors.textDim
         else               -> "OEM: ${oem.displayName}" to AISBlue
     }
     Row(
@@ -777,7 +774,7 @@ private fun OneTimeStartCard(
             Text(
                 "One-Time Start",
                 style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -788,7 +785,7 @@ private fun OneTimeStartCard(
                     "Scan your VIN first — the app needs to know the vehicle before " +
                         "it can show one-time start options.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
@@ -804,7 +801,7 @@ private fun OneTimeStartCard(
                         "Honda brake-pedal one-time start code procedure yet, so it " +
                         "cannot show a code for this vehicle — never enter a guessed code.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -812,14 +809,14 @@ private fun OneTimeStartCard(
                         "open with the OBD adapter connected (TesterPresent keepalive). " +
                         "Use that to start once without a working key.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "To add the brake-pedal code entry, the verified procedure for " +
                         "this model and year is still needed.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextDim
+                    color = CosmicColors.textDim
                 )
             }
             else -> {
@@ -828,7 +825,7 @@ private fun OneTimeStartCard(
                         "start flow doesn't apply. Emergency Key Mode below is the " +
                         "available one-time start option.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
             }
         }
@@ -848,18 +845,16 @@ private fun EmergencyKeyModeCard(
         label = "pa"
     )
 
-    val bgBrush = if (isActive)
-        Brush.horizontalGradient(listOf(Color(0xFF001A08), Color(0xFF001208)))
-    else
-        Brush.horizontalGradient(listOf(Color(0xFF0D0D12), Color(0xFF080810)))
+    val bgColor = if (isActive) StatusGood.copy(alpha = 0.10f)
+    else CosmicColors.surfaceVariant
 
-    val borderColor = if (isActive) StatusGood.copy(alpha = 0.5f) else BorderColor
+    val borderColor = if (isActive) StatusGood.copy(alpha = 0.5f) else CosmicColors.border
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(bgBrush)
+            .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
             .padding(16.dp)
     ) {
@@ -870,13 +865,13 @@ private fun EmergencyKeyModeCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Key, null, tint = if (isActive) StatusGood else TextDim, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Key, null, tint = if (isActive) StatusGood else CosmicColors.textDim, modifier = Modifier.size(18.dp))
                     Text(
                         "Emergency Key Mode",
                         fontFamily = OrbitronFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
-                        color = if (isActive) StatusGood else TextPrimary,
+                        color = if (isActive) StatusGood else CosmicColors.textPrimary,
                         letterSpacing = 0.5.sp
                     )
                 }
@@ -912,7 +907,7 @@ private fun EmergencyKeyModeCard(
                         "Useful for lost or failed transponder keys. OBD adapter must stay plugged in.",
                 fontFamily = RajdhaniFamily,
                 fontSize = 12.sp,
-                color = TextDim,
+                color = CosmicColors.textDim,
                 lineHeight = 17.sp
             )
 
@@ -931,7 +926,7 @@ private fun EmergencyKeyModeCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isActive) StatusCriticalDim else Color(0xFF001808),
+                    containerColor = if (isActive) StatusCriticalDim else StatusGood.copy(alpha = 0.12f),
                     contentColor = if (isActive) StatusCritical else StatusGood
                 ),
                 border = BorderStroke(1.dp, if (isActive) StatusCritical.copy(0.5f) else StatusGood.copy(0.4f))
@@ -962,9 +957,9 @@ private fun ClearConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardBackgroundElevated,
-        title = { Text(title, color = TextPrimary, fontWeight = FontWeight.Bold) },
-        text = { Text(message, color = TextSecondary, style = MaterialTheme.typography.bodyMedium) },
+        containerColor = CosmicColors.cardElevated,
+        title = { Text(title, color = CosmicColors.textPrimary, fontWeight = FontWeight.Bold) },
+        text = { Text(message, color = CosmicColors.textSecondary, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
             Button(
                 onClick = onConfirm,
@@ -972,7 +967,7 @@ private fun ClearConfirmDialog(
             ) { Text("Proceed", color = Color.Black, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = CosmicColors.textSecondary) }
         }
     )
 }

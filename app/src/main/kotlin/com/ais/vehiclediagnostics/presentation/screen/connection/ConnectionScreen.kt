@@ -77,15 +77,15 @@ import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.AISBlueDark
-import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
-import com.ais.vehiclediagnostics.presentation.theme.DividerColor
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.background
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.divider
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
 import com.ais.vehiclediagnostics.presentation.theme.StatusGood
 import com.ais.vehiclediagnostics.presentation.theme.StatusWarning
-import com.ais.vehiclediagnostics.presentation.theme.SurfaceVariant
-import com.ais.vehiclediagnostics.presentation.theme.TextDim
-import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
-import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.surfaceVariant
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textDim
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
@@ -122,7 +122,7 @@ fun ConnectionScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
         Column(
             modifier = Modifier
@@ -224,7 +224,7 @@ private fun AppLogoSection() {
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 4.sp
             ),
-            color = TextPrimary
+            color = CosmicColors.textPrimary
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -240,7 +240,7 @@ private fun AppLogoSection() {
         Text(
             text = "Connect your OBD-II adapter to begin",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = CosmicColors.textSecondary,
             textAlign = TextAlign.Center
         )
     }
@@ -295,8 +295,8 @@ private fun DisconnectedContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
-                .background(SurfaceVariant)
-                .border(1.dp, DividerColor, RoundedCornerShape(50))
+                .background(CosmicColors.surfaceVariant)
+                .border(1.dp, CosmicColors.divider, RoundedCornerShape(50))
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -304,13 +304,13 @@ private fun DisconnectedContent(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(TextDim)
+                    .background(CosmicColors.textDim)
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 "Not connected — pick a transport to begin",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
         }
 
@@ -382,7 +382,7 @@ private fun DisconnectedContent(
                                     letterSpacing = 2.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = TextSecondary,
+                                color = CosmicColors.textSecondary,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(bottom = 10.dp)
@@ -400,7 +400,7 @@ private fun DisconnectedContent(
                                         )
                                         if (device != pairedDevices.last()) {
                                             HorizontalDivider(
-                                                color = DividerColor,
+                                                color = CosmicColors.divider,
                                                 thickness = 1.dp,
                                                 modifier = Modifier.padding(horizontal = 4.dp)
                                             )
@@ -445,7 +445,7 @@ private fun DisconnectedContent(
                         text = "BLE adapters advertise themselves — no pairing needed. " +
                             "Only adapters exposing an ELM327 BLE service appear here.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = CosmicColors.textSecondary,
                         textAlign = TextAlign.Center
                     )
 
@@ -463,7 +463,7 @@ private fun DisconnectedContent(
                                     letterSpacing = 2.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = TextSecondary,
+                                color = CosmicColors.textSecondary,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(bottom = 10.dp)
@@ -481,7 +481,7 @@ private fun DisconnectedContent(
                                         )
                                         if (device != bleDevices.last()) {
                                             HorizontalDivider(
-                                                color = DividerColor,
+                                                color = CosmicColors.divider,
                                                 thickness = 1.dp,
                                                 modifier = Modifier.padding(horizontal = 4.dp)
                                             )
@@ -510,7 +510,7 @@ private fun DisconnectedContent(
                             text = "No USB OBD adapter detected. Plug one in and " +
                                 "it will appear here.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            color = CosmicColors.textSecondary,
                             textAlign = TextAlign.Center
                         )
                     } else {
@@ -521,7 +521,7 @@ private fun DisconnectedContent(
                                     letterSpacing = 2.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = TextSecondary,
+                                color = CosmicColors.textSecondary,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(bottom = 10.dp)
@@ -536,7 +536,7 @@ private fun DisconnectedContent(
                                         )
                                         if (index < usbDevices.lastIndex) {
                                             HorizontalDivider(
-                                                color = DividerColor,
+                                                color = CosmicColors.divider,
                                                 thickness = 1.dp,
                                                 modifier = Modifier.padding(horizontal = 4.dp)
                                             )
@@ -558,8 +558,8 @@ private fun DisconnectedContent(
                 .fillMaxWidth()
                 .height(48.dp),
             shape = RoundedCornerShape(50),
-            border = androidx.compose.foundation.BorderStroke(1.dp, DividerColor),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+            border = androidx.compose.foundation.BorderStroke(1.dp, CosmicColors.divider),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = CosmicColors.textPrimary)
         ) {
             Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -578,8 +578,8 @@ private fun DisconnectedContent(
                 .fillMaxWidth()
                 .height(48.dp),
             shape = RoundedCornerShape(50),
-            border = androidx.compose.foundation.BorderStroke(1.dp, DividerColor),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+            border = androidx.compose.foundation.BorderStroke(1.dp, CosmicColors.divider),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = CosmicColors.textPrimary)
         ) {
             Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -608,8 +608,8 @@ private fun TransportPicker(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
-            .background(SurfaceVariant)
-            .border(1.dp, DividerColor, RoundedCornerShape(50))
+            .background(CosmicColors.surfaceVariant)
+            .border(1.dp, CosmicColors.divider, RoundedCornerShape(50))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -629,7 +629,7 @@ private fun TransportPicker(
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     ),
-                    color = if (isSelected) Color(0xFF0B0E14) else TextSecondary
+                    color = if (isSelected) Color(0xFF0B0E14) else CosmicColors.textSecondary
                 )
             }
         }
@@ -649,7 +649,7 @@ private fun WifiConnectSection(
         Text(
             text = "WiFi adapter",
             style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary,
+            color = CosmicColors.textPrimary,
             fontWeight = FontWeight.SemiBold
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -657,7 +657,7 @@ private fun WifiConnectSection(
             text = "Join the adapter's WiFi network in system settings first, " +
                 "then connect here. Most ELM327 WiFi adapters are 192.168.0.10:35000.",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
+            color = CosmicColors.textSecondary
         )
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -711,7 +711,7 @@ private fun WifiConnectSection(
             text = "WiFi adapters are diagnostics only — key programming needs " +
                 "a Full adapter over Bluetooth.",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = CosmicColors.textSecondary,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
@@ -724,7 +724,7 @@ private fun GuideCard() {
         Text(
             "Connect your adapter",
             style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary,
+            color = CosmicColors.textPrimary,
             fontWeight = FontWeight.SemiBold
         )
         Spacer(modifier = Modifier.height(10.dp))
@@ -735,7 +735,7 @@ private fun GuideCard() {
         Text(
             "No adapter yet? You can still scan your VIN with the camera below.",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
+            color = CosmicColors.textSecondary
         )
     }
 }
@@ -756,7 +756,7 @@ private fun GuideStep(number: String, text: String) {
         Text(
             text,
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = CosmicColors.textSecondary,
             modifier = Modifier.weight(1f)
         )
     }
@@ -787,20 +787,20 @@ private fun AdapterCompatibilityCard() {
                 Text(
                     "Which adapter works?",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
+                    color = CosmicColors.textPrimary,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     "MX+ and LX are fully compatible — tap to see the full list",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
             }
             Icon(
                 imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                 contentDescription = if (expanded) "Collapse" else "Expand",
-                tint = TextSecondary,
+                tint = CosmicColors.textSecondary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -811,7 +811,7 @@ private fun AdapterCompatibilityCard() {
                     "Pick a transport below. MX+ works over classic Bluetooth and BLE, " +
                         "the LX is classic only, and WiFi ELM327 adapters connect over WiFi.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
                 Spacer(Modifier.height(12.dp))
 
@@ -853,7 +853,7 @@ private fun AdapterCompatibilitySection(
         Text(
             title,
             style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary,
+            color = CosmicColors.textPrimary,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -863,7 +863,7 @@ private fun AdapterCompatibilitySection(
             Text(
                 "•  $adapter",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
         }
     }
@@ -889,7 +889,7 @@ private fun PermissionRequiredCard(
             Text(
                 text = "Bluetooth Permission Required",
                 style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
@@ -901,7 +901,7 @@ private fun PermissionRequiredCard(
                     "Grant Bluetooth permission to discover and connect to OBD-II adapters."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(16.dp))
@@ -955,7 +955,7 @@ private fun BluetoothDeviceRow(
             Text(
                 text = device.name ?: "Unknown Device",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -964,7 +964,7 @@ private fun BluetoothDeviceRow(
             Text(
                 text = device.address,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
         }
 
@@ -1011,7 +1011,7 @@ private fun UsbDeviceRow(
             Text(
                 text = device.productName ?: device.deviceName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1020,7 +1020,7 @@ private fun UsbDeviceRow(
             Text(
                 text = "USB · VID ${device.vendorId.toString(16).uppercase()}:${device.productId.toString(16).uppercase()}",
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
         }
 
@@ -1064,7 +1064,7 @@ private fun ConnectingContent(deviceName: String) {
             Text(
                 text = deviceName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -1076,7 +1076,7 @@ private fun ConnectingContent(deviceName: String) {
             Text(
                 text = "Establishing OBD-II link...",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center
             )
         }
@@ -1128,7 +1128,7 @@ private fun ConnectedContent(
             Text(
                 text = capability.adapterName,
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
@@ -1147,7 +1147,7 @@ private fun ConnectedContent(
                     color = when (capability.compatibility) {
                         AdapterCompatibility.FULL -> StatusGood
                         AdapterCompatibility.NOT_COMPATIBLE -> StatusCritical
-                        else -> TextSecondary
+                        else -> CosmicColors.textSecondary
                     },
                     textAlign = TextAlign.Center
                 )
@@ -1158,7 +1158,7 @@ private fun ConnectedContent(
                 Text(
                     text = capability.firmwareVersion.take(60),
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
+                    color = CosmicColors.textSecondary,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -1166,7 +1166,7 @@ private fun ConnectedContent(
             }
 
             HorizontalDivider(
-                color = DividerColor,
+                color = CosmicColors.divider,
                 modifier = Modifier.padding(top = 16.dp, bottom = 14.dp)
             )
 
@@ -1216,14 +1216,14 @@ private fun CapabilityChip(label: String, enabled: Boolean) {
                 .size(8.dp)
                 .clip(CircleShape)
                 .background(
-                    if (enabled) StatusGood else TextSecondary.copy(alpha = 0.28f)
+                    if (enabled) StatusGood else CosmicColors.textSecondary.copy(alpha = 0.28f)
                 )
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = if (enabled) TextPrimary else TextSecondary.copy(alpha = 0.45f)
+            color = if (enabled) CosmicColors.textPrimary else CosmicColors.textSecondary.copy(alpha = 0.45f)
         )
     }
 }
@@ -1273,7 +1273,7 @@ private fun ErrorContent(
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis

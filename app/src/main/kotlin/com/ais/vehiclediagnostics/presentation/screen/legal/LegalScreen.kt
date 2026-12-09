@@ -23,10 +23,10 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
-import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
-import com.ais.vehiclediagnostics.presentation.theme.TextDim
-import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
-import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.background
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textDim
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
 
 /**
  * LegalScreen: the full legal page, reachable any time from Settings
@@ -41,7 +41,7 @@ fun LegalScreen(navController: NavController) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -63,13 +63,13 @@ fun LegalScreen(navController: NavController) {
                     Text(
                         section.title,
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary, fontWeight = FontWeight.SemiBold
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         section.body,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary, lineHeight = 22.sp
+                        color = CosmicColors.textSecondary, lineHeight = 22.sp
                     )
                 }
             }
@@ -78,7 +78,7 @@ fun LegalScreen(navController: NavController) {
                 "This is a plain-English summary, not legal advice, and it " +
                     "has not been reviewed by a lawyer.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextDim, textAlign = TextAlign.Center,
+                color = CosmicColors.textDim, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
 

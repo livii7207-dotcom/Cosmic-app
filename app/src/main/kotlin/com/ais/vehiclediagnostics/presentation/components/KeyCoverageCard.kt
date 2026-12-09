@@ -9,8 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
-import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textPrimary
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors.textSecondary
 
 /**
  * KeyCoverageCard: The honest answer to "which cars can this app
@@ -32,7 +32,7 @@ fun KeyCoverageCard(modifier: Modifier = Modifier) {
         Text(
             "Which cars can it program a key for?",
             style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary, fontWeight = FontWeight.SemiBold
+            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -41,7 +41,7 @@ fun KeyCoverageCard(modifier: Modifier = Modifier) {
                 "Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, " +
                 "VW / Audi, and BMW / Mini.",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
+            color = CosmicColors.textSecondary
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -49,7 +49,7 @@ fun KeyCoverageCard(modifier: Modifier = Modifier) {
                 "Hyundai / Kia, Mercedes, and Tesla: check by VIN — " +
                 "you may need a locksmith or dealer.",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
+            color = CosmicColors.textSecondary
         )
     }
 }
