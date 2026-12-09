@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.presentation.screen.payperkey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,10 +20,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,6 +39,7 @@ import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.components.KeyCoverageCard
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
+import com.ais.vehiclediagnostics.presentation.components.rememberPressScaleModifier
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.*
 
@@ -215,13 +220,21 @@ fun PayPerKeyScreen(
                 }
             }
 
-            // Program button
+            // Program button — spring press-scale + a small haptic tick:
+            // this is the primary action on the screen.
+            val haptics = LocalHapticFeedback.current
+            val programPressSource = remember { MutableInteractionSource() }
             Button(
-                onClick = { viewModel.programOneKey() },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.programOneKey()
+                },
                 enabled = state.keyCredits > 0 && !state.isWorking,
+                interactionSource = programPressSource,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(52.dp)
+                    .then(rememberPressScaleModifier(programPressSource)),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AISBlue,

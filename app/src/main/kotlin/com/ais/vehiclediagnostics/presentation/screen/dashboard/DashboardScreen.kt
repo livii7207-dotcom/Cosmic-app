@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +40,11 @@ import com.ais.vehiclediagnostics.domain.model.ScanResult
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
+import com.ais.vehiclediagnostics.presentation.components.Pressable
+import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.presentation.components.orionSheenBrush
+import com.ais.vehiclediagnostics.presentation.components.rememberAnimatedScore
+import com.ais.vehiclediagnostics.presentation.components.staggeredEntrance
 import com.ais.vehiclediagnostics.presentation.theme.*
 
 // ── Home feed, reference layout ──────────────────────────────────────────────
@@ -66,8 +72,18 @@ fun DashboardScreen(
     val scan = uiState.scanResult
     val healthScore = uiState.healthScore
 
+    // Home entrance: cards fade + slide up in a short staggered sequence
+    // (see staggeredEntrance — whole sequence lands in under ~600ms).
+    // Reduced motion skips it entirely. The flag flips true on the first
+    // frame, so items already on screen never re-animate on scroll.
+    val motionOn = motionEnabled()
+    var entered by remember { mutableStateOf(false) }
+
     // Re-read the active car when coming back from My cars.
-    LaunchedEffect(Unit) { viewModel.refreshActiveProfile() }
+    LaunchedEffect(Unit) {
+        viewModel.refreshActiveProfile()
+        entered = true
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -80,18 +96,22 @@ fun DashboardScreen(
     ) {
         // ── Header: COSMIC, connection pill, ORION pill, avatar ─────────
         item {
-            HomeHeader(
-                isConnected = uiState.isConnected,
-                vehicleInfo = uiState.vehicleInfo,
-                onConnectionClick = { navController.navigate("connection") },
-                onOrionClick = { navController.navigate("assistant") },
-                onAvatarClick = { navController.navigate("settings") }
-            )
+            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 0, motionOn)) {
+                HomeHeader(
+                    isConnected = uiState.isConnected,
+                    vehicleInfo = uiState.vehicleInfo,
+                    onConnectionClick = { navController.navigate("connection") },
+                    onOrionClick = { navController.navigate("assistant") },
+                    onAvatarClick = { navController.navigate("settings") }
+                )
+            }
         }
 
         // ── Ask ORION bar — opens AI chat ───────────────────────────────
         item {
-            AskOrionBar(onClick = { navController.navigate("assistant") })
+            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 1, motionOn)) {
+                AskOrionBar(onClick = { navController.navigate("assistant") })
+            }
         }
 
         // ── Honest error state (was silently swallowed before) ─────────
@@ -101,54 +121,64 @@ fun DashboardScreen(
 
         // ── Health card: score ring + status + detail lines ────────────
         item {
-            HealthRingCard(
-                healthScore = healthScore,
-                scan = scan,
-                batteryVolts = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
-                emissionsReady = uiState.emissionsStatus?.isReadyForInspection,
-                emissionsRead = uiState.emissionsStatus?.monitorsRead == true,
-                isLoading = uiState.isLoading
-            )
+            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 2, motionOn)) {
+                HealthRingCard(
+                    healthScore = healthScore,
+                    scan = scan,
+                    batteryVolts = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
+                    emissionsReady = uiState.emissionsStatus?.isReadyForInspection,
+                    emissionsRead = uiState.emissionsStatus?.monitorsRead == true,
+                    isLoading = uiState.isLoading
+                )
+            }
         }
 
         // ── Scan My Car — the primary action, gradient treatment ───────
         item {
-            PrimaryScanCard(
-                isConnected = uiState.isConnected,
-                onClick = {
-                    navController.navigate(if (uiState.isConnected) "diagnostics" else "connection")
-                }
-            )
+            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 3, motionOn)) {
+                PrimaryScanCard(
+                    isConnected = uiState.isConnected,
+                    onClick = {
+                        navController.navigate(if (uiState.isConnected) "diagnostics" else "connection")
+                    }
+                )
+            }
         }
 
         // ── Program a Spare Key ────────────────────────────────────────
         item {
-            HomeActionCard(
-                icon = Icons.Default.VpnKey,
-                title = "Program a Spare Key",
-                subtitle = "Add or program physical key or push-to-start fob",
-                chips = listOf("\$19.99 · No subscription"),
-                onClick = { navController.navigate("security") }
-            )
+            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 4, motionOn)) {
+                HomeActionCard(
+                    icon = Icons.Default.VpnKey,
+                    title = "Program a Spare Key",
+                    subtitle = "Add or program physical key or push-to-start fob",
+                    chips = listOf("\$19.99 · No subscription"),
+                    onClick = { navController.navigate("security") }
+                )
+            }
         }
 
         // ── Check a Car Before Buying ──────────────────────────────────
         item {
-            HomeActionCard(
-                icon = Icons.Default.FactCheck,
-                title = "Check a Car Before Buying",
-                subtitle = "Pre-purchase inspection, VIN history & red flags",
-                chips = listOf("Used-car check"),
-                onClick = { navController.navigate("prepurchase") }
-            )
+            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 5, motionOn)) {
+                HomeActionCard(
+                    icon = Icons.Default.FactCheck,
+                    title = "Check a Car Before Buying",
+                    subtitle = "Pre-purchase inspection, VIN history & red flags",
+                    chips = listOf("Used-car check"),
+                    onClick = { navController.navigate("prepurchase") }
+                )
+            }
         }
 
         // ── My Cars ────────────────────────────────────────────────────
         item {
-            MyCarsCard(
-                profiles = uiState.profiles,
-                onClick = { navController.navigate("vehicles") }
-            )
+            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 6, motionOn)) {
+                MyCarsCard(
+                    profiles = uiState.profiles,
+                    onClick = { navController.navigate("vehicles") }
+                )
+            }
         }
 
         // ── More tools — smaller cards, two across ──────────────────────
@@ -320,50 +350,55 @@ private fun HomeHeader(
 }
 
 // ── Ask ORION bar — tap anywhere to open AI chat ────────────────────────────
+// The gradient border carries a very slow, subtle sheen (one pass every
+// ~4.2s, same hues, only the bright centre drifts). Quiet on purpose —
+// it never flashes. Reduced motion shows the static gradient instead.
 
 @Composable
 private fun AskOrionBar(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(CosmicColors.card)
-            .border(
-                1.5.dp,
-                Brush.horizontalGradient(listOf(AISBlue, Color(0xFF4DD8FF))),
-                RoundedCornerShape(20.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = AISBlue,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Ask ORION anything...",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CosmicColors.textPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "Tap or say \"Hey Orion\"",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CosmicColors.textSecondary
-                )
+    val motionOn = motionEnabled()
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        val borderBrush = orionSheenBrush(widthPx, motionOn)
+        Pressable(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CosmicColors.card)
+                    .border(1.5.dp, borderBrush, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = AISBlue,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Ask ORION anything...",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CosmicColors.textPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "Tap or say \"Hey Orion\"",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                    }
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = "Voice input",
+                        tint = CosmicColors.textSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
-            Icon(
-                Icons.Default.Mic,
-                contentDescription = "Voice input",
-                tint = CosmicColors.textSecondary,
-                modifier = Modifier.size(22.dp)
-            )
         }
     }
 }
@@ -524,6 +559,9 @@ private fun HealthRingCard(
 }
 
 // ── Score ring — 270° progress arc, number + label in the middle ────────────
+// The ring sweeps in on a soft spring and the number counts up whenever
+// the score changes (first load, or a new scan). Reduced motion snaps
+// straight to the final values.
 
 @Composable
 private fun ScoreRing(
@@ -532,7 +570,7 @@ private fun ScoreRing(
     modifier: Modifier = Modifier
 ) {
     val trackColor = CosmicColors.divider
-    val fraction = (score ?: 0) / 100f
+    val (ringFraction, animatedScore) = rememberAnimatedScore(score, motionEnabled())
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val stroke = 10.dp.toPx()
@@ -551,7 +589,7 @@ private fun ScoreRing(
                 drawArc(
                     color = scoreColor,
                     startAngle = 135f,
-                    sweepAngle = 270f * fraction,
+                    sweepAngle = 270f * ringFraction,
                     useCenter = false,
                     topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
                     size = arcSize,
@@ -561,7 +599,7 @@ private fun ScoreRing(
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = score?.toString() ?: "—",
+                text = if (score == null) "—" else animatedScore.toString(),
                 fontSize = 40.sp,
                 color = if (score == null) CosmicColors.textDim else CosmicColors.textPrimary,
                 fontWeight = FontWeight.Bold,
@@ -586,22 +624,23 @@ private fun PrimaryScanCard(
     onClick: () -> Unit
 ) {
     val gradient = Brush.horizontalGradient(listOf(AISBlue, Color(0xFF4DD8FF)))
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        AISBlue.copy(alpha = 0.16f),
-                        Color(0xFF4DD8FF).copy(alpha = 0.16f)
+    // The primary action: spring press-scale plus a small haptic tick.
+    Pressable(onClick = onClick, haptic = true, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            AISBlue.copy(alpha = 0.16f),
+                            Color(0xFF4DD8FF).copy(alpha = 0.16f)
+                        )
                     )
                 )
-            )
-            .border(1.5.dp, gradient, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .padding(16.dp)
-    ) {
+                .border(1.5.dp, gradient, RoundedCornerShape(20.dp))
+                .padding(16.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -643,6 +682,7 @@ private fun PrimaryScanCard(
                 modifier = Modifier.size(22.dp)
             )
         }
+        }
     }
 }
 
@@ -657,48 +697,49 @@ private fun HomeActionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    AISCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AISBlue.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, null, tint = AISBlue, modifier = Modifier.size(28.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CosmicColors.textPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CosmicColors.textSecondary
-                )
-                if (chips.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        chips.forEach { HomeChip(it) }
+    // Spring press-scale on tap; the ripple stays.
+    Pressable(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+        AISCard(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(AISBlue.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, null, tint = AISBlue, modifier = Modifier.size(28.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CosmicColors.textPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CosmicColors.textSecondary
+                    )
+                    if (chips.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            chips.forEach { HomeChip(it) }
+                        }
                     }
                 }
+                Icon(
+                    Icons.Default.ChevronRight,
+                    null,
+                    tint = CosmicColors.textDim,
+                    modifier = Modifier.size(22.dp)
+                )
             }
-            Icon(
-                Icons.Default.ChevronRight,
-                null,
-                tint = CosmicColors.textDim,
-                modifier = Modifier.size(22.dp)
-            )
         }
     }
 }
@@ -761,19 +802,21 @@ private fun MiniActionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    AISCard(
-        modifier = modifier
-            .clickable(onClick = onClick)
-    ) {
-        Column {
-            Icon(icon, null, tint = AISBlue, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.height(10.dp))
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                color = CosmicColors.textPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
+    // Spring press-scale on tap; the ripple stays.
+    Pressable(onClick = onClick, modifier = modifier) {
+        AISCard(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column {
+                Icon(icon, null, tint = AISBlue, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.ais.vehiclediagnostics.presentation.screen.security
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -469,11 +472,19 @@ fun SecurityScreen(
 
                         Spacer(Modifier.height(8.dp))
                         // Primary action on this screen: expressive pill button.
+                        // Spring press-scale + a small haptic tick on tap.
+                        val haptics = LocalHapticFeedback.current
+                        val programKeyPressSource = remember { MutableInteractionSource() }
                         Button(
-                            onClick = { navController.navigate("payperkey") },
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                navController.navigate("payperkey")
+                            },
+                            interactionSource = programKeyPressSource,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(56.dp),
+                                .height(56.dp)
+                                .then(rememberPressScaleModifier(programKeyPressSource)),
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = AISBlue,

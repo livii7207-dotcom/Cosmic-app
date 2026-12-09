@@ -1,7 +1,7 @@
 package com.ais.vehiclediagnostics.presentation.navigation
 
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -51,10 +52,17 @@ object Routes {
     const val LEGAL_FIRST_RUN = "legal_first_run"
 }
 
-private val navEnter = fadeIn(tween(300)) + slideInHorizontally(tween(300)) { it / 6 }
-private val navExit  = fadeOut(tween(220)) + slideOutHorizontally(tween(220)) { -it / 6 }
-private val navPopEnter = fadeIn(tween(300)) + slideInHorizontally(tween(300)) { -it / 6 }
-private val navPopExit  = fadeOut(tween(220)) + slideOutHorizontally(tween(220)) { it / 6 }
+// ── Shared spring transitions for every route ───────────────────────────────
+// One spring for the whole app, so every screen change feels the same:
+// a soft slide (a quarter of the screen width, not a full push) plus a
+// fade, with a gentle overshoot-free spring. No hard cuts, no jarring
+// jumps. Popping back mirrors the direction.
+private val navSpringFloat = spring<Float>(dampingRatio = 0.85f, stiffness = 450f)
+private val navSpringOffset = spring<IntOffset>(dampingRatio = 0.85f, stiffness = 450f)
+private val navEnter = fadeIn(navSpringFloat) + slideInHorizontally(navSpringOffset) { it / 4 }
+private val navExit = fadeOut(navSpringFloat) + slideOutHorizontally(navSpringOffset) { -it / 4 }
+private val navPopEnter = fadeIn(navSpringFloat) + slideInHorizontally(navSpringOffset) { -it / 4 }
+private val navPopExit = fadeOut(navSpringFloat) + slideOutHorizontally(navSpringOffset) { it / 4 }
 
 // ── Navigation ────────────────────────────────────────────────────────────────
 // No bottom navigation bar: it floated over screen content and hid text at
