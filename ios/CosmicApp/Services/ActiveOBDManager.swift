@@ -304,7 +304,7 @@ final class ActiveOBDManager: ObservableObject {
 
     // MARK: - Timeout helper
 
-    private func withTimeout<T>(seconds: Double, operation: () async throws -> T) async throws -> T {
+    private func withTimeout<T>(seconds: Double, operation: @escaping () async throws -> T) async throws -> T {
         try await withThrowingTaskGroup(of: T.self) { group in
             group.addTask { try await operation() }
             group.addTask {
