@@ -149,3 +149,50 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// App icon artwork (base64 decode)
+//
+// Liv's launcher icon PNG is committed as base64 text
+// (app/icon/ic_launcher_art.png.b64) because the tooling used to push code to
+// this repo is text-only and cannot commit binary files. This task decodes it
+// into src/main/res/drawable-nodpi/ic_launcher_art.png before resources are
+// processed, so a clean checkout builds with no committed PNG. The generated
+// PNG is gitignored; the adaptive-icon XML references it as
+// @drawable/ic_launcher_art.
+//
+// To remove this once the PNG can be committed directly: commit
+// ic_launcher_art.png itself, then delete this block, the .b64 file, and the
+// .gitignore entry.
+// ─────────────────────────────────────────────────────────────────────────────
+val decodeLauncherIcon by tasks.registering {
+    val encoded = layout.projectDirectory.file("icon/ic_launcher_art.png.b64")
+    val decoded = layout.projectDirectory.file("src/main/res/drawable-nodpi/ic_launcher_art.png")
+    inputs.file(encoded)
+    outputs.file(decoded)
+    doLast {
+        val base64 = encoded.asFile.readText().filterNot { it.isWhitespace() }
+        val bytes = try {
+            java.util.Base64.getDecoder().decode(base64)
+        } catch (e: IllegalArgumentException) {
+            throw GradleException(
+                "Failed to base64-decode ${encoded.asFile.path}; the committed icon artwork is corrupt.",
+                e
+            )
+        }
+        val pngSignature = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+        if (bytes.size < pngSignature.size ||
+            !bytes.copyOfRange(0, pngSignature.size).contentEquals(pngSignature)
+        ) {
+            throw GradleException(
+                "Decoded ${encoded.asFile.path} is not a PNG; refusing to write ${decoded.asFile.path}."
+            )
+        }
+        decoded.asFile.parentFile.mkdirs()
+        decoded.asFile.writeBytes(bytes)
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(decodeLauncherIcon)
+}

@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive icon background: dark violet gradient. Brighter than the old
-     near-black so the tile still reads on a dark home-screen wallpaper. -->
+<!-- Adaptive icon background: near-black navy sampled from Liv's icon
+     artwork, so the masked tile blends with the art's dark edges. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <gradient
-        android:angle="135"
-        android:startColor="#2A1650"
-        android:endColor="#14082E"
-        android:type="linear" />
+    <solid android:color="#01010F" />
 </shape>
