@@ -17,3 +17,10 @@ local.properties
 
 # Desktop
 desktop/build/
+
+# Generated at build time from ios/icon/*.png.b64
+# (see the pre-build script in ios/project.yml)
+ios/CosmicApp/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+ios/CosmicApp/Assets.xcassets/LaunchIcon.imageset/LaunchIcon@1x.png
+ios/CosmicApp/Assets.xcassets/LaunchIcon.imageset/LaunchIcon@2x.png
+ios/CosmicApp/Assets.xcassets/LaunchIcon.imageset/LaunchIcon@3x.png

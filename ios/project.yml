@@ -29,9 +29,51 @@ targets:
       - path: CosmicApp
         excludes:
           - "**/*.md"
+    # ─────────────────────────────────────────────────────────────────
+    # App icon artwork (base64 decode)
+    #
+    # Liv's icon PNGs are committed as base64 text (ios/icon/*.png.b64)
+    # because the tooling used to push code to this repo is text-only
+    # and cannot commit binary files. This pre-build script decodes
+    # them into CosmicApp/Assets.xcassets before the asset catalog is
+    # compiled, so a clean checkout builds with no committed PNGs. The
+    # generated PNGs are gitignored. ENABLE_USER_SCRIPT_SANDBOXING is
+    # NO (below) only so this script can write into the source tree.
+    #
+    # To remove this once the PNGs can be committed directly: commit
+    # the PNGs into Assets.xcassets, then delete this script, the
+    # ios/icon/*.png.b64 files, the .gitignore entries, and the
+    # ENABLE_USER_SCRIPT_SANDBOXING setting.
+    # ─────────────────────────────────────────────────────────────────
+    preBuildScripts:
+      - name: Decode app icon artwork (base64)
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          decode_icon() {
+            src="$SRCROOT/icon/$1"
+            dst="$SRCROOT/CosmicApp/Assets.xcassets/$2"
+            if [ ! -f "$src" ]; then
+              echo "error: missing base64 icon artwork: $src" >&2
+              exit 1
+            fi
+            mkdir -p "$(dirname "$dst")"
+            /usr/bin/base64 -D -i "$src" -o "$dst"
+            if [ ! -s "$dst" ]; then
+              echo "error: decoded icon artwork is empty: $dst" >&2
+              exit 1
+            fi
+          }
+          decode_icon "AppIcon-1024.png.b64" "AppIcon.appiconset/AppIcon-1024.png"
+          decode_icon "LaunchIcon@1x.png.b64" "LaunchIcon.imageset/LaunchIcon@1x.png"
+          decode_icon "LaunchIcon@2x.png.b64" "LaunchIcon.imageset/LaunchIcon@2x.png"
+          decode_icon "LaunchIcon@3x.png.b64" "LaunchIcon.imageset/LaunchIcon@3x.png"
     settings:
       base:
         PRODUCT_NAME: Cosmic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Only for the base64 icon decode script above; remove with it.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         PRODUCT_BUNDLE_IDENTIFIER: com.ais.cosmicapp
         INFOPLIST_FILE: CosmicApp/Info.plist
         CODE_SIGN_STYLE: Manual
