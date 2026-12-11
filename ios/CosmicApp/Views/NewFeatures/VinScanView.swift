@@ -1,18 +1,20 @@
 import SwiftUI
 
-// Scan VIN: manual entry + validation.
+// Scan VIN: camera barcode scan + OCR fallback + manual entry.
 //
-// Android has a camera scan here (ML Kit); iPhone camera scanning is
-// not ported — this screen is the manual-entry fallback Android also
-// ships, with the same validation: 17 characters from the VIN alphabet
-// (I, O and Q are never used), fuzzy repair of lookalike characters
-// (O→0, I→1, Q→0) offered for confirmation, and the check digit used
-// only as an advisory double-check signal. A valid VIN hands off to
-// the pre-purchase check.
+// Point at the door-jamb VIN barcode (Code 39, or a QR / Data Matrix
+// code carrying the VIN) and a check-digit-valid read captures
+// instantly; printed VINs are read by OCR through the same
+// extraction logic as Android. Validation is shared: 17 characters
+// from the VIN alphabet (I, O and Q are never used), fuzzy repair of
+// lookalike characters (O→0, I→1, Q→0) offered for confirmation,
+// and the check digit used as an advisory double-check signal. A
+// valid VIN hands off to the pre-purchase check.
 
 struct VinScanView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
 
+    @StateObject private var camera = VinCameraController()
     @State private var vinText = ""
     @State private var result: VinValidator.Validation? = nil
     @State private var repairedCandidate: String? = nil
@@ -29,9 +31,23 @@ struct VinScanView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Type the 17-character VIN from the windshield plate or the driver's door jamb sticker.")
+                        Text("Point the camera at the VIN barcode on the driver's door jamb — it captures like a barcode scanner. No barcode? It reads the printed VIN, and you can always type it in.")
                             .font(.system(size: 14))
                             .foregroundColor(AppTheme.textSecondary)
+
+                        VinCameraView(controller: camera)
+
+                        if let candidate = camera.candidate, camera.foundVin == nil {
+                            candidateCard(candidate)
+                        }
+
+                        if camera.foundVin != nil {
+                            CosmicButton(title: "Scan again", icon: "arrow.counterclockwise", style: .secondary) {
+                                result = nil
+                                camera.scanAgain()
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
 
                         if !carVin.isEmpty {
                             Button {
@@ -102,7 +118,7 @@ struct VinScanView: View {
                             .cosmicCard()
                         }
 
-                        Text("Camera scanning isn't on iPhone yet — type the VIN in for now. Nothing here is guessed: the VIN is only checked for the right length, the right characters, and (as a double-check) the right check digit.")
+                        Text("Scanning runs on this phone — no image leaves it. A barcode read is only captured instantly when its check digit matches; anything less certain is shown for you to confirm against the plate, and nothing is guessed.")
                             .font(.system(size: 12))
                             .foregroundColor(AppTheme.textDim)
                     }
@@ -111,6 +127,45 @@ struct VinScanView: View {
             }
             .navigationTitle("Scan VIN")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { camera.start() }
+            .onDisappear { camera.stop() }
+            .onChange(of: camera.foundVin) { foundVin in
+                if let foundVin {
+                    result = VinValidator.validate(foundVin)
+                    repairedCandidate = nil
+                }
+            }
+    }
+
+    // MARK: - Fuzzy candidate
+
+    @ViewBuilder
+    private func candidateCard(_ candidate: VinValidator.Candidate) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Is this your VIN?")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text(candidate.vin)
+                .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                .foregroundColor(AppTheme.textPrimary)
+            Text(candidate.checkDigitOk
+                 ? "The check digit matches, which usually means this read is exact. Compare it against the plate anyway."
+                 : "The check digit doesn't match, so a character may be misread. Compare it against the plate character by character.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            HStack(spacing: 10) {
+                CosmicButton(title: "Yes, use this VIN", style: .primary) {
+                    camera.confirmCandidate()
+                }
+                .frame(maxWidth: .infinity)
+                CosmicButton(title: "No — keep scanning", style: .secondary) {
+                    camera.dismissCandidate()
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding()
+        .cosmicCard()
     }
 
     // MARK: - Result

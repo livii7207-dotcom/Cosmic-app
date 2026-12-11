@@ -34,7 +34,7 @@
     <string>Cosmic uses the microphone for voice commands — tap the mic icon to ask ORION questions by voice.</string>
 
     <key>NSCameraUsageDescription</key>
-    <string>Cosmic uses the camera to take a photo of a key for your key vault, saved only on this phone.</string>
+    <string>Cosmic uses the camera to scan a VIN barcode and to take a photo of a key for your key vault. Scanning happens on this phone; photos are saved only on this phone.</string>
 
     <key>NSPhotoLibraryUsageDescription</key>
     <string>Cosmic uses your photo library so you can add a photo of a key to your key vault, saved only on this phone.</string>

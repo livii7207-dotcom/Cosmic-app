@@ -119,19 +119,80 @@ enum VinValidator {
     /// VIN. Returns the most plausible 17-character candidate, or nil
     /// when nothing in the text is even close. The caller shows it to
     /// the user for confirmation instead of silently discarding it.
-    struct Candidate {
+    struct Candidate: Equatable {
         var vin: String
         var checkDigitOk: Bool
     }
 
-    static func bestCandidate(from text: String) -> Candidate? {
-        let tokens = text.uppercased()
+    private static func tokensOf(_ text: String) -> [String] {
+        text.uppercased()
             .split(whereSeparator: { $0.isWhitespace })
             .map { String($0.filter { $0.isLetter || $0.isNumber }) }
             .filter { !$0.isEmpty }
+    }
+
+    /// Extra plausibility bar for VINs found by sliding-window search:
+    /// a real VIN mixes letters and digits, its last six characters
+    /// are mostly the numeric serial, and position 10 is a model-year
+    /// code. Ordinary label words fail this, which keeps window
+    /// search from inventing VINs out of the rest of the label.
+    private static func isPlausibleVin(_ vin: String) -> Bool {
+        guard isValidStructure(vin) else { return false }
+        let chars = Array(vin)
+        return chars.filter { $0.isNumber }.count >= 5
+            && chars[11...].filter { $0.isNumber }.count >= 4
+            && yearCodes[chars[9]] != nil
+    }
+
+    /// Every 17-character window of each OCR line's alphanumeric
+    /// stream, confusion-corrected and plausibility-filtered. This is
+    /// what makes capture work on a real label: OCR routinely returns
+    /// the VIN glued to its label ("VIN:1HG…"), split into three or
+    /// more chunks, or — from the Code 39 barcode — with a prefix
+    /// character, none of which is an exact 17-character token.
+    private static func lineWindows(_ text: String) -> [String] {
+        var windows: [String] = []
+        for line in text.uppercased().components(separatedBy: .newlines) {
+            let stream = Array(line.filter { $0.isLetter || $0.isNumber })
+            guard stream.count >= 17 else { continue }
+            for i in 0...(stream.count - 17) {
+                let window = String(stream[i..<(i + 17)])
+                guard let corrected = correctConfusions(window),
+                      isPlausibleVin(corrected) else { continue }
+                windows.append(corrected)
+            }
+        }
+        return windows
+    }
+
+    /// Clean VIN extraction from barcode or OCR text, for auto-accept:
+    /// an exact 17-character token (or two tokens joined), or a
+    /// sliding-window read whose check digit matches — the
+    /// check-digit requirement is what makes window reads safe to
+    /// accept without asking. Nil when nothing qualifies; see
+    /// `bestCandidate` for the ask-the-user fallback. Mirrors Android
+    /// `VinValidator.extractVin`.
+    static func extractVin(from text: String) -> String? {
+        let tokens = tokensOf(text)
+        for token in tokens where isValidStructure(token) {
+            return token
+        }
+        if tokens.count > 1 {
+            for i in 0..<(tokens.count - 1) {
+                let joined = tokens[i] + tokens[i + 1]
+                if isValidStructure(joined) { return joined }
+            }
+        }
+        return lineWindows(text).first { hasValidCheckDigit($0) }
+    }
+
+    static func bestCandidate(from text: String) -> Candidate? {
+        let tokens = tokensOf(text)
         var joined = tokens
-        for i in 0..<(tokens.count - 1) {
-            joined.append(tokens[i] + tokens[i + 1])
+        if tokens.count > 1 {
+            for i in 0..<(tokens.count - 1) {
+                joined.append(tokens[i] + tokens[i + 1])
+            }
         }
         var fallback: Candidate? = nil
         for token in joined where token.count == 17 {
@@ -139,6 +200,12 @@ enum VinValidator {
             let candidate = Candidate(vin: corrected, checkDigitOk: hasValidCheckDigit(corrected))
             if candidate.checkDigitOk { return candidate }
             if fallback == nil { fallback = candidate }
+        }
+        // Window reads are only offered when the check digit matches —
+        // an unconfirmed window out of label text is too likely to be
+        // a coincidence to put in front of the user.
+        for window in lineWindows(text) where hasValidCheckDigit(window) {
+            return Candidate(vin: window, checkDigitOk: true)
         }
         return fallback
     }
