@@ -9,7 +9,9 @@ import SwiftUI
 // from the VIN alphabet (I, O and Q are never used), fuzzy repair of
 // lookalike characters (O→0, I→1, Q→0) offered for confirmation,
 // and the check digit used as an advisory double-check signal. A
-// valid VIN hands off to the pre-purchase check.
+// confident capture (check digit valid) hands off to the
+// pre-purchase check automatically — zero taps. Only a fuzzy read
+// asks for confirmation, and that confirmation is the last tap.
 
 struct VinScanView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
@@ -18,6 +20,10 @@ struct VinScanView: View {
     @State private var vinText = ""
     @State private var result: VinValidator.Validation? = nil
     @State private var repairedCandidate: String? = nil
+    /// Zero-tap handoff: set on a confident capture (or a confirmed
+    /// candidate) to open the buyer's report with the VIN filled in.
+    @State private var showCapturedReport = false
+    @State private var capturedReportVin = ""
 
     private var normalized: String { VinValidator.normalize(vinText) }
 
@@ -118,7 +124,7 @@ struct VinScanView: View {
                             .cosmicCard()
                         }
 
-                        Text("Scanning runs on this phone — no image leaves it. A barcode read is only captured instantly when its check digit matches; anything less certain is shown for you to confirm against the plate, and nothing is guessed.")
+                        Text("Scanning runs on this phone — no image leaves it. A read whose check digit matches is saved and opened in the buyer's report automatically; anything less certain is shown for you to confirm against the plate, and nothing is guessed.")
                             .font(.system(size: 12))
                             .foregroundColor(AppTheme.textDim)
                     }
@@ -127,12 +133,30 @@ struct VinScanView: View {
             }
             .navigationTitle("Scan VIN")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $showCapturedReport) {
+                PrePurchaseView(initialVIN: capturedReportVin)
+                    .id(capturedReportVin)
+            }
             .onAppear { camera.start() }
             .onDisappear { camera.stop() }
             .onChange(of: camera.foundVin) { foundVin in
-                if let foundVin {
-                    result = VinValidator.validate(foundVin)
-                    repairedCandidate = nil
+                guard let foundVin else { return }
+                // Zero tap: a confident capture (check digit valid), or
+                // a fuzzy candidate the user just confirmed, saves into
+                // the buyer's report and opens it. The VIN stays visible
+                // on the preview during the brief success moment and in
+                // the report's editable VIN field afterwards, so a wrong
+                // character is easy to correct or rescan. Guarded by
+                // the foundVin identity check so repeated frames and
+                // returning from the report never navigate twice.
+                vinText = foundVin
+                result = VinValidator.validate(foundVin)
+                repairedCandidate = nil
+                capturedReportVin = foundVin
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+                    if camera.foundVin == foundVin && !showCapturedReport {
+                        showCapturedReport = true
+                    }
                 }
             }
     }

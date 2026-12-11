@@ -67,6 +67,19 @@ struct PrePurchaseView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                             .onChange(of: vin) { _ in vinConfirmed = false }
 
+                        // Correction path for a zero-tap captured VIN:
+                        // it is visible and editable right here, and
+                        // rescanning is one obvious tap back.
+                        HStack(spacing: 10) {
+                            Text("Wrong character? Edit the VIN above, or rescan it.")
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textDim)
+                            Spacer()
+                            Button("Rescan / change VIN") { dismiss() }
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(AppTheme.neonBlue)
+                        }
+
                         CosmicButton(
                             title: isChecking ? "Checking…" : "Check this car",
                             icon: "checkmark.shield.fill",

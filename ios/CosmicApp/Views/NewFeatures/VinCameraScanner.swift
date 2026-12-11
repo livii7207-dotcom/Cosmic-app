@@ -8,7 +8,8 @@ import Vision
 // Point at the door-jamb VIN barcode (Code 39) — or a QR / Data
 // Matrix code carrying the VIN — and a check-digit-valid read
 // captures instantly with haptic + visual success feedback, like a
-// barcode scanner: point, capture, done. When no barcode is
+// barcode scanner: point, capture, done — VinScanView then saves it
+// into the buyer's report with zero taps. When no barcode is
 // readable, Vision text recognition reads the printed VIN through
 // the same extraction logic as Android (VinValidator.extractVin /
 // bestCandidate), with a live "Camera sees:" status bar so a failing
@@ -372,7 +373,19 @@ extension VinCameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
         let seenText = lines.joined(separator: "\n")
 
         if let vin = VinValidator.extractVin(from: seenText) {
-            capture(vin)
+            if VinValidator.hasValidCheckDigit(vin) {
+                // Clean OCR read, check digit valid: confident capture —
+                // VinScanView auto-saves it with zero taps.
+                capture(vin)
+            } else {
+                // Exact-looking OCR read whose check digit fails: never
+                // auto-accept; offer it for explicit confirmation.
+                applyScanResult(
+                    candidate: VinValidator.Candidate(vin: vin, checkDigitOk: false),
+                    sawText: true,
+                    seenText: seenText
+                )
+            }
             return
         }
 
