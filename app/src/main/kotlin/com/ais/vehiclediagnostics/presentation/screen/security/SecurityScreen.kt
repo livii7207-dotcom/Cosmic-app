@@ -134,7 +134,10 @@ fun SecurityScreen(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
-                        Text("Scan VIN", color = AISBlue, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (state.scannedVin.isNotBlank()) "Change / rescan" else "Scan VIN",
+                            color = AISBlue, fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 

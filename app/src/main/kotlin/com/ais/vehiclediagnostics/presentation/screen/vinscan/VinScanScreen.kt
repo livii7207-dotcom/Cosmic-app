@@ -81,9 +81,12 @@ import kotlinx.coroutines.delay
 
 /**
  * VinScanScreen: Point the phone camera at the VIN barcode or the printed
- * VIN on the windshield / door jamb. ML Kit reads it, the VIN is validated
- * (17 characters, VIN alphabet), and the user confirms it before anything
- * is saved. A manual entry field is always available as a fallback.
+ * VIN on the windshield / door jamb. ML Kit reads it and the VIN is
+ * validated (17 characters, VIN alphabet). A confident capture — check
+ * digit valid — saves itself and opens Security with zero taps; only a
+ * fuzzy read asks the user to confirm. A manual entry field is always
+ * available as a fallback, and Security keeps a rescan entry point next
+ * to the saved VIN if a character ever needs correcting.
  *
  * The scan fills in the VIN only. It does not — and cannot — discover live
  * fault codes, key codes or start codes for the car; those still need an
@@ -133,19 +136,27 @@ fun VinScanScreen(
     val analyzer = remember {
         VinAnalyzer(
             callbackExecutor = analysisExecutor,
-            onVinFound = { vin -> viewModel.onVinDetected(vin) },
+            onVinFound = { vin -> viewModel.onVinDetected(vin, autoSave = true) },
             onCandidateSeen = { candidate, sawText, seenText ->
                 viewModel.onCandidateSeen(candidate, sawText, seenText)
             }
         )
     }
 
-    // Once the VIN is confirmed, go to the Security screen where the
-    // one-time start options for that vehicle are shown.
+    // Zero tap: a confident capture (or a confirmed candidate) saves
+    // itself, shows a brief success moment on the preview, then goes to
+    // the Security screen where the saved VIN and one-time start options
+    // are shown. Guarded so repeated frames / recompositions can never
+    // navigate twice.
+    var navigatedToSecurity by remember { mutableStateOf(false) }
     LaunchedEffect(state.saved) {
-        if (state.saved) {
-            navController.navigate("security") {
-                popUpTo("vinscan") { inclusive = true }
+        if (state.saved && !navigatedToSecurity) {
+            delay(650)
+            if (viewModel.uiState.value.saved && !navigatedToSecurity) {
+                navigatedToSecurity = true
+                navController.navigate("security") {
+                    popUpTo("vinscan") { inclusive = true }
+                }
             }
         }
     }
@@ -412,6 +423,8 @@ fun VinScanScreen(
                         ) {
                             Text(
                                 when {
+                                    state.saved ->
+                                        "VIN captured and saved: ${state.scannedVin}"
                                     state.scannedVin.isNotBlank() ->
                                         "VIN captured: ${state.scannedVin}"
                                     state.candidateVin.isNotBlank() ->
@@ -537,23 +550,35 @@ fun VinScanScreen(
                             )
                         }
                         Spacer(Modifier.height(14.dp))
-                        Button(
-                            onClick = { viewModel.confirmVin() },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AISBlue, contentColor = Color(0xFF080C10)
+                        if (state.saved) {
+                            // Zero tap: already saved; Security is opening
+                            // and keeps the VIN plus a rescan/change entry
+                            // point visible for correction.
+                            Text(
+                                "Saved — opening Security…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StatusGood,
+                                fontWeight = FontWeight.SemiBold
                             )
-                        ) {
-                            Text("Use this VIN", fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { viewModel.scanAgain() },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Scan again", color = CosmicColors.textSecondary)
+                        } else {
+                            Button(
+                                onClick = { viewModel.confirmVin() },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AISBlue, contentColor = Color(0xFF080C10)
+                                )
+                            ) {
+                                Text("Use this VIN", fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { viewModel.scanAgain() },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Scan again", color = CosmicColors.textSecondary)
+                            }
                         }
                     }
                 }
@@ -719,8 +744,20 @@ private class VinAnalyzer(
         textRecognizer.process(image)
             .addOnSuccessListener(callbackExecutor) { visionText ->
                 VinValidator.extractVin(visionText.text)?.let { vin ->
-                    found = true
-                    onVinFound(vin)
+                    if (VinValidator.hasValidCheckDigit(vin)) {
+                        // Clean OCR read, check digit valid: confident
+                        // capture — auto-saves with zero taps.
+                        found = true
+                        onVinFound(vin)
+                    } else {
+                        // Exact-looking OCR read whose check digit fails:
+                        // never auto-accept; offer it for confirmation.
+                        onCandidateSeen(
+                            VinValidator.OcrCandidate(vin, false),
+                            true,
+                            visionText.text
+                        )
+                    }
                     return@addOnSuccessListener
                 }
                 // No clean VIN — report the best fuzzy candidate (or that

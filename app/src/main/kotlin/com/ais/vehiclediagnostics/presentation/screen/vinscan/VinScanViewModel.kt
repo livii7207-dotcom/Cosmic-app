@@ -20,6 +20,8 @@ data class VinScanUiState(
     val error: String? = null,
     val cameraError: Boolean = false,
     val saved: Boolean = false,
+    /** True when a confident camera capture saved itself with zero taps. */
+    val autoSaved: Boolean = false,
     /** Live feedback while scanning: best text seen so far, or a hint. */
     val liveHint: String = "Point at the VIN barcode or printed VIN",
     /** Best-guess VIN from fuzzy OCR matching, awaiting user confirmation. */
@@ -36,8 +38,10 @@ data class VinScanUiState(
  *
  * A scanned VIN only identifies the vehicle — it never invents fault codes,
  * key codes or start codes. The validated VIN is saved to
- * [VehicleIdentityRepository] when the user confirms it, so the Security
- * screen can detect the OEM without an OBD adapter connected.
+ * [VehicleIdentityRepository] immediately on a confident camera capture
+ * (check digit valid — zero taps), or when the user confirms a fuzzy
+ * candidate / typed VIN, so the Security screen can detect the OEM
+ * without an OBD adapter connected.
  *
  * OCR is fuzzy by nature: when the camera sees text it cannot read cleanly,
  * the analyzer reports its best candidate ([onCandidateSeen]) and the UI
@@ -56,17 +60,37 @@ class VinScanViewModel @Inject constructor(
     private var dismissedCandidateVin: String = ""
     private var dismissedCandidateAtMs: Long = 0L
 
-    fun onVinDetected(raw: String) {
+    /**
+     * A VIN read by the camera. With [autoSave] set, a check-digit-valid
+     * capture saves itself immediately (zero tap) and [VinScanUiState.saved]
+     * drives navigation to Security. A read whose check digit fails is
+     * never auto-saved here — the analyzer routes those to the candidate
+     * confirmation card instead.
+     */
+    fun onVinDetected(raw: String, autoSave: Boolean = false) {
+        acceptVin(raw, saveImmediately = autoSave, autoSaved = autoSave)
+    }
+
+    private fun acceptVin(raw: String, saveImmediately: Boolean, autoSaved: Boolean) {
+        // Capture once: repeated frames after a save must not save or
+        // navigate twice. "Scan again" is the only way back to scanning.
+        if (_uiState.value.saved) return
         when (val result = VinValidator.validate(raw)) {
-            is VinValidator.Validation.Valid -> _uiState.update {
-                it.copy(
-                    scannedVin = result.vin,
-                    checkDigitOk = result.checkDigitOk,
-                    detectedOem = OemSeedKeyCalculator.detectFromVin(result.vin),
-                    candidateVin = "",
-                    liveHint = "",
-                    error = null
-                )
+            is VinValidator.Validation.Valid -> {
+                val shouldSave = saveImmediately && (result.checkDigitOk || !autoSaved)
+                if (shouldSave) vehicleIdentity.saveScannedVin(result.vin)
+                _uiState.update {
+                    it.copy(
+                        scannedVin = result.vin,
+                        checkDigitOk = result.checkDigitOk,
+                        detectedOem = OemSeedKeyCalculator.detectFromVin(result.vin),
+                        candidateVin = "",
+                        liveHint = "",
+                        error = null,
+                        saved = shouldSave,
+                        autoSaved = shouldSave && autoSaved
+                    )
+                }
             }
             is VinValidator.Validation.Invalid -> _uiState.update { it.copy(error = result.reason) }
         }
@@ -112,11 +136,15 @@ class VinScanViewModel @Inject constructor(
         }
     }
 
-    /** The user confirmed the fuzzy-OCR candidate — treat it as the scanned VIN. */
+    /**
+     * The user confirmed the fuzzy-OCR candidate. That confirmation is
+     * the one deliberate tap for an uncertain read, so it saves and
+     * navigates immediately — no second "Use this VIN" tap.
+     */
     fun confirmCandidate() {
         val candidate = _uiState.value.candidateVin
         if (candidate.isBlank()) return
-        onVinDetected(candidate)
+        acceptVin(candidate, saveImmediately = true, autoSaved = false)
     }
 
     /** The user rejected the candidate — keep scanning for a cleaner read. */
@@ -141,6 +169,7 @@ class VinScanViewModel @Inject constructor(
     }
 
     fun confirmVin() {
+        if (_uiState.value.saved) return
         val vin = _uiState.value.scannedVin
         if (vin.isBlank()) return
         vehicleIdentity.saveScannedVin(vin)
@@ -156,8 +185,11 @@ class VinScanViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 scannedVin = "",
+                checkDigitOk = true,
                 candidateVin = "",
                 error = null,
+                saved = false,
+                autoSaved = false,
                 lastSeenText = "",
                 liveHint = "Point at the VIN barcode or printed VIN",
                 scanNonce = it.scanNonce + 1
