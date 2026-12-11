@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.util.Size
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -14,6 +15,8 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -47,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -117,7 +121,9 @@ fun VinScanScreen(
         VinAnalyzer(
             callbackExecutor = analysisExecutor,
             onVinFound = { vin -> viewModel.onVinDetected(vin) },
-            onCandidateSeen = { candidate, sawText -> viewModel.onCandidateSeen(candidate, sawText) }
+            onCandidateSeen = { candidate, sawText, seenText ->
+                viewModel.onCandidateSeen(candidate, sawText, seenText)
+            }
         )
     }
 
@@ -153,7 +159,23 @@ fun VinScanScreen(
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(pv.surfaceProvider)
             }
+            // Ask for a high-resolution analysis stream. Without this,
+            // CameraX defaults ImageAnalysis to a low resolution
+            // (typically 640x480) while the preview stays sharp — the
+            // user sees a clear VIN plate, but OCR gets a frame where
+            // the characters are too small to read, so capture silently
+            // never happens.
             val analysis = ImageAnalysis.Builder()
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1920, 1080),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            )
+                        )
+                        .build()
+                )
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build().also {
                     it.setAnalyzer(analysisExecutor, analyzer)
@@ -360,17 +382,46 @@ fun VinScanScreen(
                                 )
                             }
                         }
-                        Text(
-                            "Fit the VIN plate inside the frame — tap to focus, pinch to zoom",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
+                        // Live status overlaid on the preview itself: the
+                        // result/candidate cards sit below this tall
+                        // preview in a scrolling column, so without this
+                        // a successful capture happens off-screen and
+                        // looks like nothing happened. The "Camera sees"
+                        // line shows the raw OCR text so a failing scan
+                        // is never silent.
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .padding(vertical = 8.dp, horizontal = 8.dp)
-                        )
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(vertical = 8.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                when {
+                                    state.scannedVin.isNotBlank() ->
+                                        "VIN found: ${state.scannedVin} — scroll down to use it"
+                                    state.candidateVin.isNotBlank() ->
+                                        "Possible VIN below — scroll down to check it"
+                                    state.liveHint.isNotBlank() -> state.liveHint
+                                    else -> "Fit the VIN plate inside the frame — tap to focus, pinch to zoom"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                if (state.lastSeenText.isBlank())
+                                    "Camera sees: nothing readable yet"
+                                else
+                                    "Camera sees: ${state.lastSeenText}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.75f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     if (state.cameraError) {
@@ -381,16 +432,6 @@ fun VinScanScreen(
                         )
                     }
 
-                    // Live feedback while scanning.
-                    if (state.scannedVin.isBlank() && state.candidateVin.isBlank() && state.liveHint.isNotBlank()) {
-                        Text(
-                            state.liveHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CosmicColors.textSecondary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
                 }
 
                 // Fuzzy-OCR candidate: the camera almost read a VIN.
@@ -562,7 +603,7 @@ private class VinAnalyzer(
     /** ML Kit callbacks run here too — nothing in the analyzer touches main. */
     private val callbackExecutor: java.util.concurrent.Executor,
     private val onVinFound: (String) -> Unit,
-    private val onCandidateSeen: (VinValidator.OcrCandidate?, Boolean) -> Unit
+    private val onCandidateSeen: (VinValidator.OcrCandidate?, Boolean, String) -> Unit
 ) : ImageAnalysis.Analyzer {
 
     private val barcodeScanner = BarcodeScanning.getClient()
@@ -603,8 +644,10 @@ private class VinAnalyzer(
         barcodeScanner.process(inputImage)
             .addOnSuccessListener(callbackExecutor) { barcodes ->
                 for (barcode in barcodes) {
-                    val vin = VinValidator.normalize(barcode.rawValue ?: continue)
-                    if (VinValidator.isValidStructure(vin)) {
+                    // extractVin, not exact-match: VIN barcodes often
+                    // carry a prefix character around the 17-char VIN.
+                    val vin = VinValidator.extractVin(barcode.rawValue ?: continue)
+                    if (vin != null) {
                         found = true
                         onVinFound(vin)
                         imageProxy.close()
@@ -619,34 +662,20 @@ private class VinAnalyzer(
     private fun runTextRecognition(image: InputImage, imageProxy: ImageProxy) {
         textRecognizer.process(image)
             .addOnSuccessListener(callbackExecutor) { visionText ->
-                findVinInText(visionText.text)?.let { vin ->
+                VinValidator.extractVin(visionText.text)?.let { vin ->
                     found = true
                     onVinFound(vin)
                     return@addOnSuccessListener
                 }
                 // No clean VIN — report the best fuzzy candidate (or that
-                // text was visible at all) so the UI can give live feedback.
+                // text was visible at all) plus the raw text, so the UI
+                // can show live feedback instead of failing silently.
                 onCandidateSeen(
                     VinValidator.bestCandidate(visionText.text),
-                    visionText.text.isNotBlank()
+                    visionText.text.isNotBlank(),
+                    visionText.text
                 )
             }
             .addOnCompleteListener(callbackExecutor) { imageProxy.close() }
-    }
-
-    private fun findVinInText(text: String): String? {
-        val tokens = text.uppercase()
-            .split(Regex("\\s+"))
-            .map { token -> token.filter { ch -> ch.isLetterOrDigit() } }
-            .filter { it.isNotEmpty() }
-        for (token in tokens) {
-            if (VinValidator.isValidStructure(token)) return token
-        }
-        // VIN printed split across two lines, e.g. "1HGCM826" + "33A004352"
-        for (i in 0 until tokens.size - 1) {
-            val joined = tokens[i] + tokens[i + 1]
-            if (VinValidator.isValidStructure(joined)) return joined
-        }
-        return null
     }
 }

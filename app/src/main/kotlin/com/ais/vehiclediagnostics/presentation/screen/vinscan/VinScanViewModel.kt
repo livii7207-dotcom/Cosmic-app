@@ -26,7 +26,9 @@ data class VinScanUiState(
     val candidateVin: String = "",
     val candidateCheckDigitOk: Boolean = true,
     /** Bumped on "Scan again" so the screen rebinds CameraX and the analyzer restarts. */
-    val scanNonce: Int = 0
+    val scanNonce: Int = 0,
+    /** Raw text the camera most recently read, shown live so a failing scan is never silent. */
+    val lastSeenText: String = ""
 )
 
 /**
@@ -49,6 +51,11 @@ class VinScanViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(VinScanUiState())
     val uiState: StateFlow<VinScanUiState> = _uiState.asStateFlow()
 
+    // A candidate the user just rejected: don't re-offer the identical
+    // read on the very next frame, or "No — keep scanning" does nothing.
+    private var dismissedCandidateVin: String = ""
+    private var dismissedCandidateAtMs: Long = 0L
+
     fun onVinDetected(raw: String) {
         when (val result = VinValidator.validate(raw)) {
             is VinValidator.Validation.Valid -> _uiState.update {
@@ -70,14 +77,33 @@ class VinScanViewModel @Inject constructor(
      * so far, or a hint when text is visible but not readable yet.
      * Ignored once a clean VIN has been found.
      */
-    fun onCandidateSeen(candidate: VinValidator.OcrCandidate?, sawText: Boolean) {
+    fun onCandidateSeen(candidate: VinValidator.OcrCandidate?, sawText: Boolean, seenText: String) {
+        val snippet = seenText.replace(Regex("\\s+"), " ").trim().take(120)
         _uiState.update { state ->
             if (state.scannedVin.isNotBlank()) return@update state
+            // Candidate stickiness: frames arrive ~2x/second and most
+            // yield no candidate, so overwriting unconditionally made
+            // the confirmation card flicker in and out before it could
+            // be tapped. Keep the shown candidate until a better one
+            // (check digit matches) replaces it or the user dismisses it.
+            val dismissedRecently = candidate != null &&
+                candidate.vin == dismissedCandidateVin &&
+                System.currentTimeMillis() - dismissedCandidateAtMs < 15_000
+            val effective = when {
+                candidate == null || dismissedRecently -> null
+                state.candidateVin.isBlank() -> candidate
+                candidate.vin == state.candidateVin -> candidate
+                candidate.checkDigitOk && !state.candidateCheckDigitOk -> candidate
+                else -> null
+            }
+            val shownVin = effective?.vin ?: state.candidateVin
+            val shownCheckOk = effective?.checkDigitOk ?: state.candidateCheckDigitOk
             state.copy(
-                candidateVin = candidate?.vin ?: "",
-                candidateCheckDigitOk = candidate?.checkDigitOk ?: true,
+                candidateVin = shownVin,
+                candidateCheckDigitOk = shownCheckOk,
+                lastSeenText = snippet,
                 liveHint = when {
-                    candidate != null -> ""
+                    shownVin.isNotBlank() -> ""
                     sawText -> "I can see text but can't read it yet — hold steady, " +
                         "move closer, and keep the VIN inside the frame."
                     else -> "Point at the VIN barcode or printed VIN"
@@ -95,6 +121,8 @@ class VinScanViewModel @Inject constructor(
 
     /** The user rejected the candidate — keep scanning for a cleaner read. */
     fun dismissCandidate() {
+        dismissedCandidateVin = _uiState.value.candidateVin
+        dismissedCandidateAtMs = System.currentTimeMillis()
         _uiState.update { it.copy(candidateVin = "", liveHint = "Point at the VIN barcode or printed VIN") }
     }
 
@@ -124,11 +152,13 @@ class VinScanViewModel @Inject constructor(
         // stops after its first valid VIN (see VinAnalyzer.reset), so
         // bump scanNonce to make the screen rebind CameraX with a
         // reset analyzer. Without this, "Scan again" never scans again.
+        dismissedCandidateVin = ""
         _uiState.update {
             it.copy(
                 scannedVin = "",
                 candidateVin = "",
                 error = null,
+                lastSeenText = "",
                 liveHint = "Point at the VIN barcode or printed VIN",
                 scanNonce = it.scanNonce + 1
             )

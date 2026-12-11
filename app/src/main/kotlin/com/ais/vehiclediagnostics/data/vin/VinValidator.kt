@@ -70,11 +70,69 @@ object VinValidator {
      */
     data class OcrCandidate(val vin: String, val checkDigitOk: Boolean)
 
-    fun bestCandidate(text: String): OcrCandidate? {
-        val tokens = text.uppercase()
+    private fun tokensOf(text: String): List<String> =
+        text.uppercase()
             .split(Regex("\\s+"))
             .map { token -> token.filter { ch -> ch.isLetterOrDigit() } }
             .filter { it.isNotEmpty() }
+
+    /**
+     * Extra plausibility bar for VINs found by sliding-window search
+     * (below): a real VIN mixes letters and digits, its last six
+     * characters are mostly the numeric serial, and position 10 is a
+     * model-year code. Ordinary label words ("MANUFACTURED BY…") fail
+     * this, which keeps window search from inventing VINs out of the
+     * rest of the door-jamb label.
+     */
+    private fun isPlausibleVin(vin: String): Boolean =
+        isValidStructure(vin) &&
+            vin.count { it.isDigit() } >= 5 &&
+            vin.substring(11).count { it.isDigit() } >= 4 &&
+            vin[9] in YEAR_CODES
+
+    /**
+     * Every 17-character window of each OCR line's alphanumeric stream,
+     * OCR-confusion-corrected and plausibility-filtered. This is what
+     * makes capture work on a real label: ML Kit routinely returns the
+     * VIN glued to its label ("VIN:1HG…"), split into three or more
+     * chunks ("1HGCM 8263 3A00 4352"), or — from the Code 39 barcode —
+     * with a prefix character, none of which is an exact 17-character
+     * token. Searching per line (not the whole label) plus
+     * [isPlausibleVin] keeps false windows out.
+     */
+    private fun lineWindows(text: String): List<String> = buildList {
+        for (line in text.uppercase().lines()) {
+            val stream = line.filter { it.isLetterOrDigit() }
+            if (stream.length < 17) continue
+            for (i in 0..stream.length - 17) {
+                val corrected = correctOcrConfusions(stream.substring(i, i + 17)) ?: continue
+                if (isPlausibleVin(corrected)) add(corrected)
+            }
+        }
+    }
+
+    /**
+     * Clean VIN extraction from OCR or barcode text, for auto-accept:
+     * an exact 17-character token (or two tokens joined), or a
+     * sliding-window read whose check digit matches — the check-digit
+     * requirement is what makes window reads safe to accept without
+     * asking. Null when nothing qualifies; see [bestCandidate] for the
+     * ask-the-user fallback.
+     */
+    fun extractVin(text: String): String? {
+        val tokens = tokensOf(text)
+        for (token in tokens) {
+            if (isValidStructure(token)) return token
+        }
+        for (i in 0 until tokens.size - 1) {
+            val joined = tokens[i] + tokens[i + 1]
+            if (isValidStructure(joined)) return joined
+        }
+        return lineWindows(text).firstOrNull { hasValidCheckDigit(it) }
+    }
+
+    fun bestCandidate(text: String): OcrCandidate? {
+        val tokens = tokensOf(text)
         val joined = buildList {
             addAll(tokens)
             for (i in 0 until tokens.size - 1) add(tokens[i] + tokens[i + 1])
@@ -86,6 +144,12 @@ object VinValidator {
             val candidate = OcrCandidate(corrected, hasValidCheckDigit(corrected))
             if (candidate.checkDigitOk) return candidate
             if (fallback == null) fallback = candidate
+        }
+        // Window reads are only offered when the check digit matches —
+        // an unconfirmed window out of label text is too likely to be
+        // a coincidence to put in front of the user.
+        for (window in lineWindows(text)) {
+            if (hasValidCheckDigit(window)) return OcrCandidate(window, true)
         }
         return fallback
     }
