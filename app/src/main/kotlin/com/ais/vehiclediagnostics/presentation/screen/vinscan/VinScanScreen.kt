@@ -46,7 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +68,8 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import com.google.mlkit.vision.barcode.Barcode
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -98,6 +102,15 @@ fun VinScanScreen(
     viewModel: VinScanViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val haptics = LocalHapticFeedback.current
+    // QR-style capture feedback: the moment a VIN is captured, buzz once
+    // (same haptic used elsewhere in the app) alongside the on-preview
+    // "VIN captured" overlay, so success is obvious without scrolling.
+    LaunchedEffect(state.scannedVin) {
+        if (state.scannedVin.isNotBlank()) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA)
@@ -400,7 +413,7 @@ fun VinScanScreen(
                             Text(
                                 when {
                                     state.scannedVin.isNotBlank() ->
-                                        "VIN found: ${state.scannedVin} — scroll down to use it"
+                                        "VIN captured: ${state.scannedVin}"
                                     state.candidateVin.isNotBlank() ->
                                         "Possible VIN below — scroll down to check it"
                                     state.liveHint.isNotBlank() -> state.liveHint
@@ -591,11 +604,11 @@ fun VinScanScreen(
 }
 
 /**
- * Reads VINs from camera frames: first the VIN barcode (Code 39 on the
- * door-jamb / windshield label), then the printed VIN characters via text
- * recognition. Runs on a background executor, throttled to every 3rd
- * frame, and stops as soon as a structurally valid 17-character VIN is
- * found. Frames that don't yield a clean VIN still report their best
+ * Reads VINs from camera frames QR-style: barcode first (Code 39 on the
+ * door-jamb / windshield label, plus QR Code and Data Matrix) on every
+ * available frame, with printed-VIN text recognition as a throttled
+ * fallback. A check-digit-valid barcode read captures instantly; a
+ * structural read whose check digit fails is only offered as a candidate. Frames that don't yield a clean VIN still report their best
  * fuzzy candidate (see [VinValidator.bestCandidate]) so the UI can show
  * live feedback instead of silently rejecting a near-miss read.
  */
@@ -606,10 +619,23 @@ private class VinAnalyzer(
     private val onCandidateSeen: (VinValidator.OcrCandidate?, Boolean, String) -> Unit
 ) : ImageAnalysis.Analyzer {
 
-    private val barcodeScanner = BarcodeScanning.getClient()
+    // QR-style scanning: Code 39 is the standard door-jamb VIN barcode;
+    // QR Code and Data Matrix cover newer labels. Restricting formats
+    // keeps detection fast and avoids unrelated barcodes.
+    private val barcodeScanner = BarcodeScanning.getClient(
+        BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_CODE_39,
+                Barcode.FORMAT_QR_CODE,
+                Barcode.FORMAT_DATA_MATRIX
+            )
+            .build()
+    )
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private var lastAnalyzedMs = 0L
-    private var frameCount = 0
+    private var lastOcrMs = 0L
+
+    @Volatile
+    private var inFlight = false
 
     @Volatile
     private var found = false
@@ -621,42 +647,72 @@ private class VinAnalyzer(
      */
     fun reset() {
         found = false
-        frameCount = 0
-        lastAnalyzedMs = 0L
+        inFlight = false
+        lastOcrMs = 0L
     }
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
-        frameCount++
-        val now = System.currentTimeMillis()
-        // Throttle: every 3rd frame, at most ~2 recognitions per second.
-        if (found || frameCount % 3 != 0 || now - lastAnalyzedMs < 500) {
+        // Barcode-first, QR-style: check every available frame for a
+        // barcode (KEEP_ONLY_LATEST drops stale frames upstream); only
+        // the OCR fallback is throttled, to ~2 recognitions per second.
+        if (found || inFlight) {
             imageProxy.close()
             return
         }
-        lastAnalyzedMs = now
         val mediaImage = imageProxy.image
         if (mediaImage == null) {
             imageProxy.close()
             return
         }
+        inFlight = true
         val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
         barcodeScanner.process(inputImage)
             .addOnSuccessListener(callbackExecutor) { barcodes ->
+                var uncheckedVin: String? = null
+                var uncheckedRaw = ""
                 for (barcode in barcodes) {
                     // extractVin, not exact-match: VIN barcodes often
                     // carry a prefix character around the 17-char VIN.
-                    val vin = VinValidator.extractVin(barcode.rawValue ?: continue)
-                    if (vin != null) {
+                    val raw = barcode.rawValue ?: continue
+                    val vin = VinValidator.extractVin(raw) ?: continue
+                    if (VinValidator.hasValidCheckDigit(vin)) {
+                        // Check-digit-valid barcode read: capture instantly.
                         found = true
                         onVinFound(vin)
+                        inFlight = false
                         imageProxy.close()
                         return@addOnSuccessListener
                     }
+                    if (uncheckedVin == null) {
+                        uncheckedVin = vin
+                        uncheckedRaw = raw
+                    }
                 }
-                runTextRecognition(inputImage, imageProxy)
+                // No instant barcode capture. A structural barcode read
+                // whose check digit fails is offered as a candidate for
+                // the user to verify, never auto-accepted.
+                if (uncheckedVin != null) {
+                    onCandidateSeen(
+                        VinValidator.OcrCandidate(uncheckedVin, false),
+                        true,
+                        uncheckedRaw
+                    )
+                }
+                maybeRunTextRecognition(inputImage, imageProxy)
             }
-            .addOnFailureListener(callbackExecutor) { runTextRecognition(inputImage, imageProxy) }
+            .addOnFailureListener(callbackExecutor) { maybeRunTextRecognition(inputImage, imageProxy) }
+    }
+
+    private fun maybeRunTextRecognition(image: InputImage, imageProxy: ImageProxy) {
+        val now = System.currentTimeMillis()
+        if (now - lastOcrMs < 500) {
+            inFlight = false
+            imageProxy.close()
+            return
+        }
+        lastOcrMs = now
+        runTextRecognition(image, imageProxy)
     }
 
     private fun runTextRecognition(image: InputImage, imageProxy: ImageProxy) {
@@ -676,6 +732,9 @@ private class VinAnalyzer(
                     visionText.text
                 )
             }
-            .addOnCompleteListener(callbackExecutor) { imageProxy.close() }
+            .addOnCompleteListener(callbackExecutor) {
+                inFlight = false
+                imageProxy.close()
+            }
     }
 }
