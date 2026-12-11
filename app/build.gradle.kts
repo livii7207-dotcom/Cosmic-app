@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -173,7 +175,7 @@ val decodeLauncherIcon by tasks.registering {
     doLast {
         val base64 = encoded.asFile.readText().filterNot { it.isWhitespace() }
         val bytes = try {
-            java.util.Base64.getDecoder().decode(base64)
+            Base64.getDecoder().decode(base64)
         } catch (e: IllegalArgumentException) {
             throw GradleException(
                 "Failed to base64-decode ${encoded.asFile.path}; the committed icon artwork is corrupt.",
