@@ -27,6 +27,7 @@ import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScr
 import com.ais.vehiclediagnostics.presentation.screen.emissions.EmissionsScreen
 import com.ais.vehiclediagnostics.presentation.screen.keyvault.KeyVaultScreen
 import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
+import com.ais.vehiclediagnostics.presentation.screen.onboardkey.OnboardKeyGuideScreen
 import com.ais.vehiclediagnostics.presentation.screen.payperkey.PayPerKeyScreen
 import com.ais.vehiclediagnostics.presentation.screen.prepurchase.PrePurchaseScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
@@ -48,6 +49,7 @@ object Routes {
     const val PRE_PURCHASE = "prepurchase"
     const val TRIPS = "trips"
     const val KEY_VAULT = "keyvault"
+    const val ONBOARD_KEY = "onboardkey"
     const val LEGAL = "legal"
     const val LEGAL_FIRST_RUN = "legal_first_run"
 }
@@ -177,6 +179,11 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { TripsScreen(navController) }
+
+        composable(Routes.ONBOARD_KEY,
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { OnboardKeyGuideScreen(navController) }
 
         composable(Routes.KEY_VAULT,
             enterTransition = { navEnter }, exitTransition = { navExit },

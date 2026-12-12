@@ -251,6 +251,18 @@ fun SecurityScreen(
                 fontWeight = FontWeight.Bold
             )
         }
+        Spacer(Modifier.height(12.dp))
+
+        // Manufacturer-published onboard procedures: the car learns
+        // the key itself, no adapter, guided steps + timers. Kept
+        // clearly separate from OBD enrollment above, which is not
+        // yet proven on a real car.
+        ModuleStatusRow(
+            title = "Add a Key Yourself",
+            detail = "No adapter — GM · Ford · Chrysler · Mazda guides",
+            color = CosmicTokens.Green,
+            onClick = { navController.navigate("onboardkey") }
+        )
         Spacer(Modifier.height(18.dp))
 
         ModuleStatusRow(
