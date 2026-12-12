@@ -275,6 +275,15 @@ fun PayPerKeyScreen(
                 Text("Add a free test credit (no charge)", color = CosmicColors.textSecondary)
             }
 
+            if (state.isWorking && state.programmingStateLabel.isNotBlank()) {
+                Text(
+                    state.programmingStateLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CosmicColors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             if (state.securityWaitRemainingSeconds > 0 && state.securityWaitExplanation.isNotBlank()) {
                 Text(
                     state.securityWaitExplanation,

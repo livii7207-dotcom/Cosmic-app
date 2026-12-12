@@ -23,6 +23,7 @@ import androidx.compose.animation.core.*
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.security.HondaKeyGuide
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.domain.model.*
@@ -116,6 +117,42 @@ fun SecurityScreen(
                 )
 
                 KeyCoverageCard()
+
+                if (state.detectedOem == VehicleOem.HONDA) {
+                    val guide = HondaKeyGuide.guideForModelYear(state.modelYear)
+                    AISCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Your Honda key",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CosmicColors.textPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            guide.chipEra,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            guide.blankGuidance,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            guide.addKeyNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            guide.allKeysLostNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textDim
+                        )
+                    }
+                }
 
                 // Scanned VIN + entry point to the camera scan
                 Row(
@@ -508,12 +545,6 @@ fun SecurityScreen(
                     onScanVin = { navController.navigate("vinscan") }
                 )
 
-                // Emergency Key Mode
-                EmergencyKeyModeCard(
-                    isActive = state.isEmergencyKeyActive,
-                    onStart = { viewModel.startEmergencyKeyMode() },
-                    onStop = { viewModel.stopEmergencyKeyMode() }
-                )
 
                 Spacer(Modifier.height(80.dp))
             }
@@ -768,8 +799,7 @@ private fun OemDetectionBadge(oem: VehicleOem) {
  *   start code procedure, so it shows no code and no steps. A guessed
  *   code could lock the car out. The working one-time start path today is
  *   Emergency Key Mode (TesterPresent keepalive, adapter connected).
- * - Other OEM: the Honda flow doesn't apply; Emergency Key Mode is the
- *   available one-time start option.
+ * - Other OEM: the Honda flow doesn't apply.
  */
 @Composable
 private fun OneTimeStartCard(
@@ -819,9 +849,10 @@ private fun OneTimeStartCard(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "What works today: Emergency Key Mode below holds the immobilizer " +
-                        "open with the OBD adapter connected (TesterPresent keepalive). " +
-                        "Use that to start once without a working key.",
+                    "There is no app trick that starts a Honda without a registered " +
+                        "key — a diagnostic keep-alive cannot substitute for the " +
+                        "transponder handshake. A credentialed locksmith can program " +
+                        "a key; bring every key you want to keep working.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CosmicColors.textSecondary
                 )
@@ -836,126 +867,9 @@ private fun OneTimeStartCard(
             else -> {
                 Text(
                     "This VIN is a ${detectedOem.displayName}, so the Honda one-time " +
-                        "start flow doesn't apply. Emergency Key Mode below is the " +
-                        "available one-time start option.",
+                        "start flow doesn't apply to this vehicle.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CosmicColors.textSecondary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmergencyKeyModeCard(
-    isActive: Boolean,
-    onStart: () -> Unit,
-    onStop: () -> Unit
-) {
-    val pulse = rememberInfiniteTransition(label = "ekey_pulse")
-    val pulseAlpha by pulse.animateFloat(
-        initialValue = 0.4f, targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pa"
-    )
-
-    val bgColor = if (isActive) StatusGood.copy(alpha = 0.10f)
-    else CosmicColors.surfaceVariant
-
-    val borderColor = if (isActive) StatusGood.copy(alpha = 0.5f) else CosmicColors.border
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-            .padding(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Key, null, tint = if (isActive) StatusGood else CosmicColors.textDim, modifier = Modifier.size(18.dp))
-                    Text(
-                        "Emergency Key Mode",
-                        fontFamily = OrbitronFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = if (isActive) StatusGood else CosmicColors.textPrimary,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-                if (isActive) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(StatusGood.copy(alpha = 0.15f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(StatusGood.copy(alpha = pulseAlpha))
-                        )
-                        Text(
-                            "KEY ACTIVE",
-                            fontFamily = RajdhaniFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.sp,
-                            color = StatusGood,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-            }
-
-            Text(
-                "Sends TesterPresent (UDS 0x3E) keepalive every 1.5s to hold the immobilizer open. " +
-                        "Useful for lost or failed transponder keys. OBD adapter must stay plugged in.",
-                fontFamily = RajdhaniFamily,
-                fontSize = 12.sp,
-                color = CosmicColors.textDim,
-                lineHeight = 17.sp
-            )
-
-            if (isActive) {
-                Text(
-                    "⚠ OBD adapter must remain connected",
-                    fontFamily = RajdhaniFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp,
-                    color = StatusWarning.copy(alpha = pulseAlpha)
-                )
-            }
-
-            Button(
-                onClick = if (isActive) onStop else onStart,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isActive) StatusCriticalDim else StatusGood.copy(alpha = 0.12f),
-                    contentColor = if (isActive) StatusCritical else StatusGood
-                ),
-                border = BorderStroke(1.dp, if (isActive) StatusCritical.copy(0.5f) else StatusGood.copy(0.4f))
-            ) {
-                Icon(
-                    if (isActive) Icons.Default.Stop else Icons.Default.PlayArrow,
-                    null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (isActive) "Stop Emergency Key Mode" else "Start Emergency Key Mode",
-                    fontFamily = RajdhaniFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp
                 )
             }
         }

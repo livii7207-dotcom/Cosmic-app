@@ -58,7 +58,6 @@ fun AssistantScreen(
 
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
-    var showBypassConfirm by remember { mutableStateOf(false) }
 
     val onMicClick = {
         if (micPermission.status.isGranted) viewModel.toggleListening()
@@ -72,13 +71,11 @@ fun AssistantScreen(
         navController?.navigate("connection")
     }
 
-    // Suggestion chips — PROGRAM KEY opens the pay-per-key screen, BYPASS
-    // asks for confirmation first, the rest go to the ViewModel. Used by
-    // the empty state below.
+    // Suggestion chips — PROGRAM KEY opens the pay-per-key screen,
+    // the rest go to the ViewModel. Used by the empty state below.
     val onSuggestionClick: (String) -> Unit = { suggestion ->
         when (suggestion) {
             "PROGRAM KEY" -> navController?.navigate("payperkey")
-            "BYPASS" -> showBypassConfirm = true
             else -> viewModel.selectFloatingSuggestion(suggestion)
         }
     }
@@ -198,35 +195,6 @@ fun AssistantScreen(
             }
         )
 
-        // Confirmation for the one-tap bypass — it changes the car, so it
-        // asks first instead of running from a chip tap.
-        if (showBypassConfirm) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { showBypassConfirm = false },
-                title = { Text("Run immobilizer bypass?") },
-                text = {
-                    Text(
-                        "This runs the seed-key bypass and holds the immobilizer open. " +
-                            "The adapter must stay connected. Only do this on your own vehicle."
-                    )
-                },
-                confirmButton = {
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            viewModel.selectFloatingSuggestion("BYPASS")
-                            showBypassConfirm = false
-                        }
-                    ) {
-                        Text("Proceed")
-                    }
-                },
-                dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { showBypassConfirm = false }) {
-                        Text("Cancel")
-                    }
-                }
-            )
-        }
     }
 }
 

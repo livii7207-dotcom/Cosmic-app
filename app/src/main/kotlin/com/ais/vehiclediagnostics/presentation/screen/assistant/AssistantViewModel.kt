@@ -27,7 +27,7 @@ data class AssistantUiState(
     val inputText: String = "",
     val isTyping: Boolean = false,
     val isMuted: Boolean = false,
-    val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "BYPASS"),
+    val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "LIVE DATA"),
     val liveMetrics: Map<String, String> = emptyMap(),
     val voiceState: VoiceState = VoiceState(),
     /** A mechanic summary built from the latest scan; the screen shares it once. */
@@ -175,31 +175,10 @@ class AssistantViewModel @Inject constructor(
     fun selectFloatingSuggestion(suggestion: String) {
         viewModelScope.launch {
             when (suggestion) {
-                "BYPASS" -> performBypass()
                 "DASH CLEAR" -> performDashClear()
                 "PROGRAM KEY" -> performKeyProgram()
                 "HEALTH SCAN" -> performHealthScan()
             }
-        }
-    }
-
-    private suspend fun performBypass() {
-        _orbState.value = OrbState.THINKING
-        if (!voltageWatchdog.isOperationSafe()) {
-            val status = voltageWatchdog.watchdogStatus.value
-            orionVoiceEngine.speakBatteryWarning(status.batteryVoltage)
-            _orbState.value = OrbState.IDLE
-            return
-        }
-
-        _orbState.value = OrbState.THINKING
-        securityProtocol.performSeedKeyBypass().onSuccess {
-            _orbState.value = OrbState.SUCCESS
-            orionVoiceEngine.speakOperationResult("bypass", true)
-            securityProtocol.maintainImmobilizerBypass()
-        }.onFailure {
-            _orbState.value = OrbState.ALERT
-            orionVoiceEngine.speakOperationResult("bypass", false)
         }
     }
 

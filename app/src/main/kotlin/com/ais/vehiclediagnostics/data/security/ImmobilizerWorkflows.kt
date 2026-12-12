@@ -278,11 +278,11 @@ class ImmobilizerWorkflows @Inject constructor(
 
     /**
      * Initiates the vehicle's security challenge process via the
-     * existing seed-key path (SecurityProtocol.performSeedKeyBypass).
+     * existing seed-key path (SecurityProtocol.performSecurityAccess).
      * Returns the security context updated with the attempt result.
      */
     suspend fun requestSecurityAuthorization(security: SecurityContext): SecurityContext {
-        val result = securityProtocol.performSeedKeyBypass()
+        val result = securityProtocol.performSecurityAccess()
         val updated = security.copy(
             authorized = result.isSuccess,
             authorizationLevel = if (result.isSuccess) 1 else null,
@@ -613,13 +613,16 @@ class ImmobilizerWorkflows @Inject constructor(
      */
     suspend fun runKeyProgrammingWorkflow(
         context: WorkflowContext,
-        onSecurityWait: (remainingSeconds: Int) -> Unit = {}
+        onSecurityWait: (remainingSeconds: Int) -> Unit = {},
+        onState: (ProgrammingState) -> Unit = {}
     ): WorkflowResult {
         val fail = { message: String ->
+            onState(ProgrammingState.Failed(message))
             val failed = context.copy(outcome = message, outcomeSuccess = false)
             logWorkflowOutcome(failed)
             WorkflowResult(success = false, message = message, context = failed)
         }
+        onState(ProgrammingState.CheckingPreconditions)
         val preconditions = verifySecurityPreconditions(context.vehicle)
         if (!preconditions.passed) {
             return fail("Preconditions failed: ${preconditions.failures.joinToString("; ")}")
@@ -627,10 +630,12 @@ class ImmobilizerWorkflows @Inject constructor(
         // Warnings are presented to the technician by the UI before
         // confirmation; here we record that they apply to this run.
         presentSecurityWarnings(context)
+        onState(ProgrammingState.AwaitingConfirmation)
         val confirmed = requireTechnicianConfirmation(context)
         if (confirmed.isFailure) {
             return fail(confirmed.exceptionOrNull()?.message ?: "Technician confirmation is required.")
         }
+        onState(ProgrammingState.RequestingAuthorization)
         val authorized = requestSecurityAuthorization(
             context.security ?: SecurityContext(context.vehicle, false, null, 0)
         )
@@ -644,6 +649,7 @@ class ImmobilizerWorkflows @Inject constructor(
         // with a per-second countdown for the UI instead of failing.
         val waitSeconds = SecurityWaitPolicy.waitSecondsForVin(context.vehicle.vin)
         if (waitSeconds > 0) {
+            onState(ProgrammingState.SecurityWait)
             var remaining = waitSeconds
             while (remaining > 0) {
                 onSecurityWait(remaining)
@@ -652,20 +658,24 @@ class ImmobilizerWorkflows @Inject constructor(
             }
             onSecurityWait(0)
         }
+        onState(ProgrammingState.PreparingEnrollment)
         val prepared = prepareKeyEnrollment(ctx)
         if (prepared.isFailure) {
             return fail(prepared.exceptionOrNull()?.message ?: "Key enrollment could not be prepared.")
         }
+        onState(ProgrammingState.EnrollingKey)
         val enrolled = enrollNewKey(ctx)
         if (enrolled.isFailure) {
             // Best effort: still try to exit learning mode cleanly.
             runCatching { finalizeKeyEnrollment(ctx) }
             return fail("Key enrollment failed: ${enrolled.exceptionOrNull()?.message}")
         }
+        onState(ProgrammingState.Finalizing)
         val finalized = finalizeKeyEnrollment(ctx)
         if (finalized.isFailure) {
             return fail(finalized.exceptionOrNull()?.message ?: "Could not exit learning mode cleanly.")
         }
+        onState(ProgrammingState.Verifying)
         val startEnabled = confirmStartEnable(ctx)
         if (startEnabled.isFailure) {
             return fail(
@@ -678,6 +688,7 @@ class ImmobilizerWorkflows @Inject constructor(
             outcomeSuccess = true
         )
         logWorkflowOutcome(done)
+        onState(ProgrammingState.Success(done.outcome ?: "Key programmed."))
         return WorkflowResult(success = true, message = done.outcome ?: "Key programmed.", context = done)
     }
 

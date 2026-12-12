@@ -44,9 +44,11 @@ fun KeyCoverageCard(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "For 2020+ cars, and for brands like Honda, Nissan, " +
-                "Hyundai / Kia, Mercedes, and Tesla: check by VIN — " +
-                "you may need a locksmith or dealer.",
+            "Mazda support is coming. Honda needs a credentialed " +
+                "locksmith (Cosmic identifies your key type below), and " +
+                "Mercedes keys use specialist infrared hardware. For " +
+                "2020+ cars and other brands, check by VIN — you may " +
+                "need a locksmith or dealer.",
             style = MaterialTheme.typography.bodySmall,
             color = CosmicColors.textSecondary
         )

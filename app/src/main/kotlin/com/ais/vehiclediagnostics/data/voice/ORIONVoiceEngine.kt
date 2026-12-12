@@ -44,12 +44,11 @@ class ORIONVoiceEngine @Inject constructor(
     }
 
     /**
-     * Speak a bypass or security operation result
+     * Speak a security operation result
      */
     fun speakOperationResult(operation: String, success: Boolean) {
         val message = if (success) {
             when (operation.lowercase()) {
-                "bypass" -> "$userName, immobilizer bypass complete. Security gate is held open."
                 "dash_clear" -> "All modules have been swept. The cluster is clean."
                 "key_program" -> "Handshake complete. The new key is registered. You're good to go."
                 "alarm_silence" -> "Alarm silenced and disarmed."
@@ -57,7 +56,6 @@ class ORIONVoiceEngine @Inject constructor(
             }
         } else {
             when (operation.lowercase()) {
-                "bypass" -> "$userName, bypass operation failed. Check the connection and try again."
                 "dash_clear" -> "Module sweep failed. Some codes remain."
                 "key_program" -> "Key programming failed. Verify the PIN and try again."
                 else -> "Operation failed. Please review and retry."
@@ -90,7 +88,7 @@ class ORIONVoiceEngine @Inject constructor(
      * Speak a battery voltage warning
      */
     fun speakBatteryWarning(voltage: Double) {
-        val message = "$userName, the battery is too low for a safe bypass. Voltage is ${"%.1f".format(voltage)}V. Connect a charger to continue."
+        val message = "$userName, the battery is too low for safe key programming. Voltage is ${"%.1f".format(voltage)}V. Connect a charger to continue."
         speakIfReady(message)
     }
 

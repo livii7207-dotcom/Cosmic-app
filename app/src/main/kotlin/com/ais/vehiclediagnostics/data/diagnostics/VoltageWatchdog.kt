@@ -12,7 +12,7 @@ import javax.inject.Singleton
 
 /**
  * VoltageWatchdog: Monitors battery voltage and CAN-bus load to ensure safe operation
- * before executing security-critical operations like immobilizer bypass or key programming.
+ * before executing security-critical operations like key programming.
  *
  * Safety thresholds:
  * - Battery voltage must be >= 12.1V (programming at lower voltage can corrupt ECU)

@@ -8,7 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * SecurityProtocol: Handles OBD-II Mode 04 (Clear Codes), UDS 0x27 (Seed-Key Bypass),
+ * SecurityProtocol: Handles OBD-II Mode 04 (Clear Codes), UDS 0x27 (Security Access),
  * and advanced immobilizer/anti-theft operations.
  *
  * UDS framing rule (ISO 14229): a request is sent with its own service ID
@@ -23,7 +23,7 @@ import javax.inject.Singleton
  *   routine 0x0101, the PIN address 0xF190) are OEM-specific and
  *   UNVALIDATED. They are the common documented values; a given ECU may
  *   use a different routine or address, and only a real-car test proves it.
- * - The seed-key algorithms behind [performSeedKeyBypass] are Level-1
+ * - The seed-key algorithms behind [performSecurityAccess] are Level-1
  *   public variants for pre-2018 vehicles (see OemSeedKeyCalculator).
  *   Honda/Acura and several other brands have no OEM algorithm in the
  *   app and fall back to a generic key — see [OemSeedKeyCalculator.seedKeySupport].
@@ -128,10 +128,10 @@ class SecurityProtocol @Inject constructor(
     }
 
     /**
-     * UDS Service 0x27: Security Access (Seed-Key Bypass)
+     * UDS Service 0x27: Security Access (seed-key)
      * Auto-detects the vehicle OEM from VIN, then uses the matching seed-key algorithm.
      */
-    suspend fun performSeedKeyBypass(): Result<SeedKeyResult> {
+    suspend fun performSecurityAccess(): Result<SeedKeyResult> {
         return try {
             // Detect OEM from VIN before requesting the seed
             val oem = detectOemFromVin()
@@ -232,23 +232,22 @@ class SecurityProtocol @Inject constructor(
     }
 
     /**
-     * Immobilizer Bypass: Sends a spoofed transponder signal
-     * This keeps the fuel cutoff disabled by continuously sending valid key responses.
+     * Session keep-alive: sends TesterPresent (0x3E 00) every
+     * 2 seconds so a non-default diagnostic session does not hit
+     * its S3 inactivity timeout (~5 s) and drop back to default,
+     * which would clear any security unlock. Used during long
+     * steps such as the key-learning window. This does not spoof
+     * a key or defeat the immobilizer; it only keeps the
+     * diagnostic session the car already granted from expiring.
      */
-    suspend fun maintainImmobilizerBypass(durationSeconds: Int = 60): Result<String> {
+    suspend fun keepSessionAlive(durationSeconds: Int = 60): Result<String> {
         return try {
-            val startTime = System.currentTimeMillis()
-            val endTime = startTime + (durationSeconds * 1000)
-
+            val endTime = System.currentTimeMillis() + (durationSeconds * 1000L)
             while (System.currentTimeMillis() < endTime) {
-                // TesterPresent (Service 0x3E, sub-function 0x00). The
-                // old "62 3E 00" prefixed the request with the 0x22
-                // positive-response SID — a real ECU rejects that.
                 obdConnection.sendCommand("3E 00")
-                delay(500) // Send every 500ms to maintain the bypass
+                delay(2_000)
             }
-
-            Result.success("Immobilizer bypass maintained for $durationSeconds seconds.")
+            Result.success("Diagnostic session kept alive for $durationSeconds seconds.")
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -274,6 +273,7 @@ class SecurityProtocol @Inject constructor(
             // reply. An empty reply or an ELM "OK" is not proof the keys
             // were erased.
             if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
+                keepSessionAlive(40)
                 Result.success("All registered keys have been erased. Vehicle is ready for new key programming.")
             } else {
                 Result.failure(Exception("AKL reset failed: $response"))
@@ -326,7 +326,7 @@ class SecurityProtocol @Inject constructor(
      * 0x27 seed-key — a PIN is not a seed-key):
      * 1. Extended diagnostic session (0x10 0x03) — programming needs
      *    the extended session, not the default session.
-     * 2. Real security access via [performSeedKeyBypass] (0x27 01 / 0x27 02).
+     * 2. Real security access via [performSecurityAccess] (0x27 01 / 0x27 02).
      * 3. RoutineControl (0x31 0x01) to open the learning window. The
      *    routine ID 0x0101 and the PIN option record are OEM-specific
      *    and unvalidated — see the class doc.
@@ -342,9 +342,9 @@ class SecurityProtocol @Inject constructor(
             delay(100)
 
             // Step 2: Security access (seed-key, not the PIN)
-            val bypass = performSeedKeyBypass()
-            if (bypass.isFailure) {
-                return Result.failure(bypass.exceptionOrNull() ?: Exception("Security access failed"))
+            val access = performSecurityAccess()
+            if (access.isFailure) {
+                return Result.failure(access.exceptionOrNull() ?: Exception("Security access failed"))
             }
             delay(100)
 
@@ -356,7 +356,11 @@ class SecurityProtocol @Inject constructor(
 
             // Positive response to 0x31 is 0x71, at the start of the reply.
             if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
-                Result.success("Learning window opened. Place new key in ignition coil. Waiting 40 seconds...")
+                // Hold the session open with TesterPresent while the
+                // car learns the key, so the S3 timeout cannot drop
+                // the session and clear the security unlock mid-learn.
+                keepSessionAlive(40)
+                Result.success("Learning window completed. Test the new key in the ignition.")
             } else {
                 Result.failure(Exception("Failed to open learning window: $response"))
             }
@@ -395,9 +399,9 @@ class SecurityProtocol @Inject constructor(
             delay(100)
 
             // Step 2: Security access (seed-key)
-            val bypass = performSeedKeyBypass()
-            if (bypass.isFailure) {
-                return Result.failure(bypass.exceptionOrNull() ?: Exception("Security access failed"))
+            val access = performSecurityAccess()
+            if (access.isFailure) {
+                return Result.failure(access.exceptionOrNull() ?: Exception("Security access failed"))
             }
             delay(100)
 
@@ -409,11 +413,12 @@ class SecurityProtocol @Inject constructor(
 
             // Positive response to 0x31 is 0x71, at the start of the reply.
             if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
+                keepSessionAlive(40)
                 Result.success(
                     "Smart-key learning window opened. Hold the new fob against the " +
                         "start button (or place it in the fob slot), then press the start " +
-                        "button once WITHOUT the brake. The fob should be learned within " +
-                        "40 seconds. Remember: the emergency blade inside the fob still " +
+                        "button once WITHOUT the brake. The learning window has finished — " +
+                        "test the fob. Remember: the emergency blade inside the fob still " +
                         "needs to be cut separately."
                 )
             } else {

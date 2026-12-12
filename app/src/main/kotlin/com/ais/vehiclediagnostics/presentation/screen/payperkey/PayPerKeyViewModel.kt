@@ -7,6 +7,9 @@ import com.ais.vehiclediagnostics.data.billing.PaymentStatus
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
+import com.ais.vehiclediagnostics.data.security.KeyCoverage
+import com.ais.vehiclediagnostics.data.security.KeyCoverageChecker
+import com.ais.vehiclediagnostics.data.security.ProgrammingFailure
 import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.RiskLevel
 import com.ais.vehiclediagnostics.data.security.SecurityWaitPolicy
@@ -33,7 +36,9 @@ data class PayPerKeyUiState(
     val pendingContext: WorkflowContext? = null,
     /** Seconds left in the vehicle-enforced GM/Ford security wait; 0 = not waiting. */
     val securityWaitRemainingSeconds: Int = 0,
-    val securityWaitExplanation: String = ""
+    val securityWaitExplanation: String = "",
+    /** Current key-programming state-machine step, for display. */
+    val programmingStateLabel: String = ""
 )
 
 /**
@@ -135,13 +140,30 @@ class PayPerKeyViewModel @Inject constructor(
                 // show its warnings. The workflow itself re-checks
                 // preconditions before it programs anything.
                 val vehicle = workflows.buildVehicleContext()
+                // Honest coverage gate: never take a credit for a car
+                // the app cannot program (Honda, Mercedes, etc.).
+                when (val coverage = KeyCoverageChecker.coverageForVin(vehicle.vin)) {
+                    is KeyCoverage.NotSupported -> {
+                        _uiState.update {
+                            it.copy(
+                                isWorking = false,
+                                errorMessage = ProgrammingFailure.CoverageNotSupported(coverage.reason).userMessage
+                            )
+                        }
+                        return@launch
+                    }
+                    else -> Unit
+                }
                 val context = workflows.buildWorkflowContext(
                     vehicle = vehicle,
                     workflowName = WorkflowNames.KEY_PROGRAMMING,
                     riskLevel = RiskLevel.HIGH,
                     keyType = _uiState.value.selectedKeyType
                 )
-                val warnings = workflows.presentSecurityWarnings(context)
+                val coverageNote = (KeyCoverageChecker.coverageForVin(vehicle.vin)
+                    as? KeyCoverage.Partial)?.reason
+                val warnings = listOfNotNull(coverageNote) +
+                    workflows.presentSecurityWarnings(context)
                 _uiState.update {
                     it.copy(
                         isWorking = false,
@@ -170,10 +192,12 @@ class PayPerKeyViewModel @Inject constructor(
             }
             try {
                 val result = workflows.runKeyProgrammingWorkflow(
-                    context.copy(technicianConfirmed = true)
-                ) { remaining ->
+                    context.copy(technicianConfirmed = true),
+                    onSecurityWait = { remaining ->
                     _uiState.update { it.copy(securityWaitRemainingSeconds = remaining) }
-                }
+                }, onState = { state ->
+                    _uiState.update { it.copy(programmingStateLabel = state.label) }
+                })
                 if (result.success) {
                     payPerKeyManager.consumeCredit()
                     _uiState.update {
