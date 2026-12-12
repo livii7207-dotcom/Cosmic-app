@@ -9,6 +9,7 @@ import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
 import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.RiskLevel
+import com.ais.vehiclediagnostics.data.security.SecurityWaitPolicy
 import com.ais.vehiclediagnostics.data.security.WorkflowContext
 import com.ais.vehiclediagnostics.data.security.WorkflowNames
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
@@ -29,7 +30,10 @@ data class PayPerKeyUiState(
     val errorMessage: String? = null,
     /** Warnings + context waiting for the technician to confirm. */
     val confirmationWarnings: List<String>? = null,
-    val pendingContext: WorkflowContext? = null
+    val pendingContext: WorkflowContext? = null,
+    /** Seconds left in the vehicle-enforced GM/Ford security wait; 0 = not waiting. */
+    val securityWaitRemainingSeconds: Int = 0,
+    val securityWaitExplanation: String = ""
 )
 
 /**
@@ -157,17 +161,26 @@ class PayPerKeyViewModel @Inject constructor(
     fun confirmProgramming() {
         val context = _uiState.value.pendingContext ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isWorking = true, confirmationWarnings = null) }
+            _uiState.update {
+                it.copy(
+                    isWorking = true,
+                    confirmationWarnings = null,
+                    securityWaitExplanation = SecurityWaitPolicy.explanationForVin(context.vehicle.vin)
+                )
+            }
             try {
                 val result = workflows.runKeyProgrammingWorkflow(
                     context.copy(technicianConfirmed = true)
-                )
+                ) { remaining ->
+                    _uiState.update { it.copy(securityWaitRemainingSeconds = remaining) }
+                }
                 if (result.success) {
                     payPerKeyManager.consumeCredit()
                     _uiState.update {
                         it.copy(
                             isWorking = false,
                             pendingContext = null,
+                            securityWaitRemainingSeconds = 0,
                             resultMessage = "Key programmed. 1 credit used — " +
                                 "${_uiState.value.keyCredits} left."
                         )
@@ -177,6 +190,7 @@ class PayPerKeyViewModel @Inject constructor(
                         it.copy(
                             isWorking = false,
                             pendingContext = null,
+                            securityWaitRemainingSeconds = 0,
                             errorMessage = "Key programming failed: ${result.message}. " +
                                 "No credit was used — try again."
                         )
@@ -187,6 +201,7 @@ class PayPerKeyViewModel @Inject constructor(
                     it.copy(
                         isWorking = false,
                         pendingContext = null,
+                        securityWaitRemainingSeconds = 0,
                         errorMessage = "Key programming failed: ${e.message}. No credit was used."
                     )
                 }

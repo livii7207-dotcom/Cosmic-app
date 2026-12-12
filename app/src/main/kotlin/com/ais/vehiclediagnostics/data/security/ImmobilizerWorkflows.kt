@@ -9,6 +9,7 @@ import com.ais.vehiclediagnostics.domain.model.SecurityStatus
 import com.ais.vehiclediagnostics.domain.model.StartAuthorizationState
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.delay
 
 /**
  * ImmobilizerWorkflows: the Orion.pdf workflow layer.
@@ -238,6 +239,9 @@ class ImmobilizerWorkflows @Inject constructor(
             WorkflowNames.KEY_PROGRAMMING -> listOf(
                 "You are about to program a key for ${context.vehicle.vin.ifBlank { "this vehicle" }}.",
                 "Only proceed with a blank key / fob for this vehicle. A credit is spent only if the key programs successfully."
+            ) + listOfNotNull(
+                SecurityWaitPolicy.explanationForVin(context.vehicle.vin)
+                    .takeIf { it.isNotBlank() }
             ) + common
             WorkflowNames.IMMOBILIZER_ALIGNMENT -> listOf(
                 "Module alignment synchronizes the immobilizer, BCM and ECM.",
@@ -607,7 +611,10 @@ class ImmobilizerWorkflows @Inject constructor(
      * workflow and its outcome is logged. A credit is spent by the
      * caller only when this returns success.
      */
-    suspend fun runKeyProgrammingWorkflow(context: WorkflowContext): WorkflowResult {
+    suspend fun runKeyProgrammingWorkflow(
+        context: WorkflowContext,
+        onSecurityWait: (remainingSeconds: Int) -> Unit = {}
+    ): WorkflowResult {
         val fail = { message: String ->
             val failed = context.copy(outcome = message, outcomeSuccess = false)
             logWorkflowOutcome(failed)
@@ -632,6 +639,19 @@ class ImmobilizerWorkflows @Inject constructor(
             return fail(authCheck.exceptionOrNull()?.message ?: "Security access was not granted.")
         }
         val ctx = context.copy(security = authorized)
+        // Vehicle-enforced security wait (GM/Ford ≈10 minutes). The
+        // car refuses key learning until it elapses, so wait it out
+        // with a per-second countdown for the UI instead of failing.
+        val waitSeconds = SecurityWaitPolicy.waitSecondsForVin(context.vehicle.vin)
+        if (waitSeconds > 0) {
+            var remaining = waitSeconds
+            while (remaining > 0) {
+                onSecurityWait(remaining)
+                delay(1_000)
+                remaining--
+            }
+            onSecurityWait(0)
+        }
         val prepared = prepareKeyEnrollment(ctx)
         if (prepared.isFailure) {
             return fail(prepared.exceptionOrNull()?.message ?: "Key enrollment could not be prepared.")

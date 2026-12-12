@@ -246,7 +246,16 @@ fun PayPerKeyScreen(
                 if (state.isWorking) {
                     LoadingSpinner(size = 18.dp, color = Color(0xFF080C10))
                     Spacer(Modifier.width(8.dp))
-                    Text("Programming key...", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (state.securityWaitRemainingSeconds > 0) {
+                            val m = state.securityWaitRemainingSeconds / 60
+                            val s = state.securityWaitRemainingSeconds % 60
+                            "Security wait ${m}:${s.toString().padStart(2, '0')}"
+                        } else {
+                            "Programming key..."
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
                 } else {
                     Icon(Icons.Default.Key, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -266,6 +275,16 @@ fun PayPerKeyScreen(
                 Text("Add a free test credit (no charge)", color = CosmicColors.textSecondary)
             }
 
+            if (state.securityWaitRemainingSeconds > 0 && state.securityWaitExplanation.isNotBlank()) {
+                Text(
+                    state.securityWaitExplanation,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CosmicColors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             state.resultMessage?.let { message ->
                 Text(
                     message,
