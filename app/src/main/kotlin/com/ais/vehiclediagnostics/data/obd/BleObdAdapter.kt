@@ -203,14 +203,14 @@ class BleObdAdapter private constructor(
             val gatt = device.connectGatt(
                 context, false, callback, BluetoothDevice.TRANSPORT_LE
             ) ?: throw IOException(
-                "Could not open a BLE connection to ${device.address}"
+                "Could not open a BLE connection to ${BluetoothPermissions.safeAddress(device)}"
             )
             try {
                 if (!callback.connectLatch.await(timeoutMs, TimeUnit.MILLISECONDS) ||
                     !callback.connected
                 ) {
                     throw IOException(
-                        "BLE connection to ${device.name ?: device.address} timed out"
+                        "BLE connection to ${BluetoothPermissions.safeLabel(device)} timed out"
                     )
                 }
                 if (!gatt.discoverServices()) {
@@ -225,7 +225,7 @@ class BleObdAdapter private constructor(
                 }
                 val (tx, rx) = resolveCharacteristics(gatt)
                     ?: throw IOException(
-                        "No ELM327 BLE service found on ${device.name ?: device.address}. " +
+                        "No ELM327 BLE service found on ${BluetoothPermissions.safeLabel(device)}. " +
                             "This adapter does not expose FFF0, 18F0 or the OBDLink BLE service."
                     )
 

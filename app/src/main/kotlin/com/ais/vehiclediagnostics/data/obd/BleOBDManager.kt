@@ -62,6 +62,10 @@ class BleOBDManager @Inject constructor(
     /** True when the phone's Bluetooth radio is switched on. */
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
+    fun hasScanPermission(): Boolean = BluetoothPermissions.hasScan(context)
+
+    fun hasConnectPermission(): Boolean = BluetoothPermissions.hasConnect(context)
+
     /**
      * Scans for BLE OBD adapters for [timeoutMs] (10s, like iOS)
      * and returns the distinct devices found, live-updated in
@@ -72,6 +76,10 @@ class BleOBDManager @Inject constructor(
     @SuppressLint("MissingPermission")
     suspend fun startScan(timeoutMs: Long = 10_000): List<BluetoothDevice> =
         withContext(Dispatchers.IO) {
+            // startScan throws SecurityException without
+            // BLUETOOTH_SCAN; return empty and let the caller
+            // surface the permission message.
+            if (!hasScanPermission()) return@withContext emptyList<BluetoothDevice>()
             val scanner = bluetoothAdapter?.bluetoothLeScanner
                 ?: return@withContext emptyList<BluetoothDevice>()
             _discoveredDevices.value = emptyList()
@@ -80,7 +88,7 @@ class BleOBDManager @Inject constructor(
             val callback = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, result: ScanResult) {
                     val device = result.device ?: return
-                    if (found.putIfAbsent(device.address, device) == null) {
+                    if (found.putIfAbsent(BluetoothPermissions.safeAddress(device), device) == null) {
                         _discoveredDevices.value = found.values.toList()
                     }
                 }
@@ -98,6 +106,12 @@ class BleOBDManager @Inject constructor(
                     .build()
                 scanner.startScan(filters, settings, callback)
                 delay(timeoutMs)
+            } catch (_: SecurityException) {
+                // Permission revoked mid-scan: partial/empty result,
+                // never a crash.
+            } catch (_: Exception) {
+                // Scan start refused (radio off, too many scans…):
+                // same — empty result, caller shows plain error.
             } finally {
                 try {
                     scanner.stopScan(callback)
@@ -110,18 +124,27 @@ class BleOBDManager @Inject constructor(
 
     @SuppressLint("MissingPermission")
     suspend fun connect(device: BluetoothDevice): Result<Unit> = withContext(Dispatchers.IO) {
-        _connectionState.value = ConnectionState.Connecting(device.name ?: device.address)
+        val deviceName = BluetoothPermissions.safeName(device)
+        _connectionState.value =
+            ConnectionState.Connecting(deviceName ?: BluetoothPermissions.safeAddress(device))
         try {
+            if (!hasConnectPermission()) {
+                throw SecurityException(BluetoothPermissions.PERMISSION_MESSAGE)
+            }
             disconnect()
             val bleAdapter = BleObdAdapter.connect(context, device)
             adapter = bleAdapter
             _connectionState.value = ConnectionState.Initializing
             val newSession = Elm327Session(bleAdapter)
             session = newSession
-            val capability = newSession.initialize(device.name, ObdTransport.BLE)
+            val capability = newSession.initialize(deviceName, ObdTransport.BLE)
             _adapterCapability.value = capability
             _connectionState.value = ConnectionState.Connected(capability)
             Result.success(Unit)
+        } catch (e: SecurityException) {
+            _connectionState.value =
+                ConnectionState.Error(BluetoothPermissions.PERMISSION_MESSAGE)
+            Result.failure(e)
         } catch (e: Exception) {
             _connectionState.value =
                 ConnectionState.Error("BLE connection failed: ${e.message}")
@@ -138,7 +161,8 @@ class BleOBDManager @Inject constructor(
     fun disconnect() {
         try {
             adapter?.close()
-        } catch (_: IOException) {
+        } catch (_: Exception) {
+            // Disconnect must never crash.
         }
         adapter = null
         session = null

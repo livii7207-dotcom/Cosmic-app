@@ -42,15 +42,34 @@ class BluetoothOBDManager @Inject constructor(
     /** True when the phone's Bluetooth radio is switched on. */
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
+    fun hasConnectPermission(): Boolean = BluetoothPermissions.hasConnect(context)
+
+    /**
+     * Bonded devices, or empty when BLUETOOTH_CONNECT is missing.
+     * bondedDevices throws SecurityException without it — that was
+     * the Retry-rescan crash. Callers check hasConnectPermission()
+     * to tell "no permission" apart from "none paired".
+     */
     @SuppressLint("MissingPermission")
     fun getPairedDevices(): List<BluetoothDevice> {
-        return bluetoothAdapter?.bondedDevices?.toList() ?: emptyList()
+        if (!hasConnectPermission()) return emptyList()
+        return try {
+            bluetoothAdapter?.bondedDevices?.toList() ?: emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     @SuppressLint("MissingPermission")
     suspend fun connect(device: BluetoothDevice): Result<Unit> = withContext(Dispatchers.IO) {
-        _connectionState.value = ConnectionState.Connecting(device.name ?: "Unknown")
+        val deviceName = BluetoothPermissions.safeName(device)
+        _connectionState.value = ConnectionState.Connecting(deviceName ?: "Unknown")
         try {
+            if (!hasConnectPermission()) {
+                throw SecurityException(BluetoothPermissions.PERMISSION_MESSAGE)
+            }
             disconnect()
             val newSocket = device.createRfcommSocketToServiceRecord(sppUuid)
             bluetoothAdapter?.cancelDiscovery()
@@ -60,11 +79,17 @@ class BluetoothOBDManager @Inject constructor(
             _connectionState.value = ConnectionState.Initializing
             val newSession = Elm327Session(adapter!!)
             session = newSession
-            val capability = newSession.initialize(device.name, ObdTransport.CLASSIC)
+            val capability = newSession.initialize(deviceName, ObdTransport.CLASSIC)
             _adapterCapability.value = capability
             _connectionState.value = ConnectionState.Connected(capability)
             Result.success(Unit)
-        } catch (e: IOException) {
+        } catch (e: SecurityException) {
+            _connectionState.value =
+                ConnectionState.Error(BluetoothPermissions.PERMISSION_MESSAGE)
+            Result.failure(e)
+        } catch (e: Exception) {
+            // IOException and anything else the stack throws:
+            // a failed connect is an error state, never a crash.
             _connectionState.value = ConnectionState.Error("Connection failed: ${e.message}")
             Result.failure(e)
         }
@@ -79,7 +104,10 @@ class BluetoothOBDManager @Inject constructor(
     fun disconnect() {
         try {
             adapter?.close()
-        } catch (_: IOException) {}
+        } catch (_: Exception) {
+            // Disconnect must never crash (incl. SecurityException
+            // if permission was revoked while connected).
+        }
         adapter = null
         session = null
         _connectionState.value = ConnectionState.Disconnected

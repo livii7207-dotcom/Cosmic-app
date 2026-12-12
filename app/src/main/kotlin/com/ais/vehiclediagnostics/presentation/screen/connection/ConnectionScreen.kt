@@ -189,7 +189,19 @@ fun ConnectionScreen(
                             message = uiState.message,
                             onRetry = {
                                 viewModel.clearError()
-                                viewModel.getPairedDevices()
+                                if (!hasConnectPermission) {
+                                    // Retry used to call
+                                    // getPairedDevices() straight
+                                    // into a SecurityException
+                                    // crash when permission was
+                                    // missing. Ask for it instead;
+                                    // the permission card / Scan
+                                    // button takes it from there.
+                                    bluetoothPermissionsState
+                                        .launchMultiplePermissionRequest()
+                                } else {
+                                    viewModel.getPairedDevices()
+                                }
                             }
                         )
                     }
@@ -276,7 +288,7 @@ private fun DisconnectedContent(
     // BLUETOOTH_SCAN. WiFi and USB work without either.
     val needsPermission = when (selectedTransport) {
         ConnectionTransport.CLASSIC -> !hasConnectPermission
-        ConnectionTransport.BLE -> !hasScanPermission
+        ConnectionTransport.BLE -> !hasScanPermission || !hasConnectPermission
         ConnectionTransport.WIFI,
         ConnectionTransport.USB -> false
     }
@@ -388,7 +400,7 @@ private fun DisconnectedContent(
                                     modifier = Modifier.fillMaxWidth(),
                                     userScrollEnabled = false
                                 ) {
-                                    items(pairedDevices, key = { it.address }) { device ->
+                                    items(pairedDevices, key = { com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it) }) { device ->
                                         BluetoothDeviceRow(
                                             device = device,
                                             onClick = { onDeviceClick(device) }
@@ -469,7 +481,7 @@ private fun DisconnectedContent(
                                     modifier = Modifier.fillMaxWidth(),
                                     userScrollEnabled = false
                                 ) {
-                                    items(bleDevices, key = { it.address }) { device ->
+                                    items(bleDevices, key = { com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it) }) { device ->
                                         BluetoothDeviceRow(
                                             device = device,
                                             onClick = { onBleDeviceClick(device) }
@@ -948,7 +960,8 @@ private fun BluetoothDeviceRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = device.name ?: "Unknown Device",
+                text = com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeName(device)
+                    ?: "Unknown Device",
                 style = MaterialTheme.typography.bodyMedium,
                 color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Medium,
@@ -957,7 +970,7 @@ private fun BluetoothDeviceRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = device.address,
+                text = com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(device),
                 style = MaterialTheme.typography.labelSmall,
                 color = CosmicColors.textSecondary
             )

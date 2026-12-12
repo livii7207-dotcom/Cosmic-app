@@ -212,8 +212,10 @@ class UsbOBDManager @Inject constructor(
         }
 
     fun disconnect() {
-        usbConnection?.releaseInterface(usbInterface)
-        usbConnection?.close()
+        // Guarded: disconnect is called from Retry/clearError and
+        // must never crash, whatever state USB is in.
+        try { usbConnection?.releaseInterface(usbInterface) } catch (_: Exception) {}
+        try { usbConnection?.close() } catch (_: Exception) {}
         usbConnection = null
         usbInterface = null
         readEndpoint = null

@@ -11,6 +11,7 @@ import com.ais.vehiclediagnostics.data.notifications.CosmicNotifications
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.ais.vehiclediagnostics.data.obd.BleOBDManager
+import com.ais.vehiclediagnostics.data.obd.BluetoothPermissions
 import com.ais.vehiclediagnostics.data.obd.BluetoothOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.UsbOBDManager
@@ -230,6 +231,19 @@ class ConnectionViewModel @Inject constructor(
     // -------------------------------------------------------------------------
 
     fun getPairedDevices() {
+        // Permission first: bondedDevices throws SecurityException
+        // without BLUETOOTH_CONNECT. This is the Retry path that
+        // crashed the app — it must land on a plain error, and the
+        // screen re-requests the permission from there.
+        if (!bluetoothOBDManager.hasConnectPermission()) {
+            _screenState.update { current ->
+                current.copy(
+                    pairedDevices = emptyList(),
+                    uiState = ConnectionUiState.Error(BluetoothPermissions.PERMISSION_MESSAGE)
+                )
+            }
+            return
+        }
         _screenState.update { it.copy(uiState = ConnectionUiState.Scanning) }
         if (!bluetoothOBDManager.isBluetoothEnabled()) {
             _screenState.update { current ->
@@ -275,6 +289,14 @@ class ConnectionViewModel @Inject constructor(
      * in range instead of the bonded-device list.
      */
     fun startBleScan() {
+        if (!bleOBDManager.hasScanPermission() || !bleOBDManager.hasConnectPermission()) {
+            _screenState.update { current ->
+                current.copy(
+                    uiState = ConnectionUiState.Error(BluetoothPermissions.PERMISSION_MESSAGE)
+                )
+            }
+            return
+        }
         if (!bleOBDManager.isBluetoothEnabled()) {
             _screenState.update { current ->
                 current.copy(
@@ -377,10 +399,7 @@ class ConnectionViewModel @Inject constructor(
         // reported as a lost connection.
         ConnectionForegroundService.stop(context)
         previousState = ConnectionState.Disconnected
-        bluetoothOBDManager.disconnect()
-        bleOBDManager.disconnect()
-        wifiOBDManager.disconnect()
-        usbOBDManager.disconnect()
+        disconnectAllSafely()
         activeOBDManager.deactivate()
         currentSource = ActiveOBDManager.ConnectionType.NONE
         _screenState.update {
@@ -392,14 +411,23 @@ class ConnectionViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Every transport disconnect, individually guarded: a
+     * SecurityException from one (permission revoked while
+     * connected) must not crash Retry/clearError or skip the rest.
+     */
+    private fun disconnectAllSafely() {
+        try { bluetoothOBDManager.disconnect() } catch (_: Exception) {}
+        try { bleOBDManager.disconnect() } catch (_: Exception) {}
+        try { wifiOBDManager.disconnect() } catch (_: Exception) {}
+        try { usbOBDManager.disconnect() } catch (_: Exception) {}
+    }
+
     fun clearError() {
         if (_screenState.value.connectionState is ConnectionState.Error) {
             ConnectionForegroundService.stop(context)
             previousState = ConnectionState.Disconnected
-            bluetoothOBDManager.disconnect()
-            bleOBDManager.disconnect()
-            wifiOBDManager.disconnect()
-            usbOBDManager.disconnect()
+            disconnectAllSafely()
         }
         currentSource = ActiveOBDManager.ConnectionType.NONE
         _screenState.update { it.copy(uiState = ConnectionUiState.Idle) }
