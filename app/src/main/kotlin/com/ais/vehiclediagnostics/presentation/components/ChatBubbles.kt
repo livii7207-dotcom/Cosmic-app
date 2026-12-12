@@ -21,8 +21,10 @@ import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
 import com.ais.vehiclediagnostics.presentation.theme.*
+import kotlinx.coroutines.delay
 
-private val BubbleTextColor = Color(0xFF04050F)
+private val BubbleViolet = Color(0xFF7C6CFF)
+private val BubbleCyan = Color(0xFF4DD8FF)
 
 @Composable
 fun ChatHistory(
@@ -41,6 +43,13 @@ fun ChatHistory(
             )
         }
     } else {
+        // Only a reply that arrives while the screen is open streams
+        // in; history shown on entry is already complete.
+        val initialNewest = remember { messages.maxOfOrNull { it.timestamp } }
+        val newestAssistant = messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+        val streamingTimestamp = newestAssistant
+            ?.takeIf { initialNewest == null || it.timestamp > initialNewest }
+            ?.timestamp
         LazyColumn(
             modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 16.dp),
             reverseLayout = true,
@@ -49,6 +58,7 @@ fun ChatHistory(
             items(messages.reversed(), key = { it.timestamp }) { message ->
                 ChatBubble(
                     message = message,
+                    streamText = message.timestamp == streamingTimestamp,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(280, easing = EaseOutCubic),
                         placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
@@ -62,7 +72,8 @@ fun ChatHistory(
 @Composable
 fun ChatBubble(
     message: ChatMessage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    streamText: Boolean = false
 ) {
     val isUser = message.role == MessageRole.USER
     val shape = RoundedCornerShape(
@@ -71,6 +82,28 @@ fun ChatBubble(
         bottomStart = if (isUser) 18.dp else 5.dp,
         bottomEnd = if (isUser) 5.dp else 18.dp
     )
+
+    // Client-side typewriter reveal over the completed response
+    // (chatStream emits once, not per-token). Word by word, newest
+    // ORION reply only; reduced motion shows the full text at once.
+    val motionOn = motionEnabled()
+    val words = remember(message.timestamp) { message.content.split(" ") }
+    var shownWords by remember(message.timestamp) {
+        mutableIntStateOf(if (streamText && motionOn && !isUser) 0 else words.size)
+    }
+    LaunchedEffect(message.timestamp, streamText) {
+        if (streamText && motionOn && !isUser) {
+            while (shownWords < words.size) {
+                delay(24)
+                shownWords = (shownWords + 2).coerceAtMost(words.size)
+            }
+        } else {
+            shownWords = words.size
+        }
+    }
+    val streamComplete = shownWords >= words.size
+    val displayedText = if (streamComplete) message.content
+        else words.take(shownWords).joinToString(" ")
 
     Box(
         modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -83,24 +116,40 @@ fun ChatBubble(
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
-                        if (isUser) listOf(Color.White.copy(0.22f), Color.White.copy(0.15f))
-                        else        listOf(Color.White.copy(0.15f), Color.White.copy(0.10f))
+                        if (isUser) listOf(
+                            BubbleViolet.copy(alpha = 0.30f),
+                            CosmicColors.cardElevated.copy(alpha = 0.92f)
+                        ) else listOf(
+                            CosmicColors.cardElevated.copy(alpha = 0.94f),
+                            CosmicColors.surface.copy(alpha = 0.94f)
+                        )
                     )
                 )
                 .border(
                     1.dp,
-                    if (isUser) AISBlue.copy(0.50f) else AISViolet.copy(0.40f),
+                    Brush.linearGradient(
+                        if (isUser) listOf(BubbleCyan, BubbleViolet)
+                        else listOf(BubbleViolet, BubbleCyan)
+                    ),
                     shape
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Text(
-                text = message.content,
-                color = BubbleTextColor,
-                style = MaterialTheme.typography.bodyMedium,
-                fontSize = 14.sp,
-                lineHeight = 20.sp
-            )
+            Column {
+                Text(
+                    text = displayedText,
+                    color = CosmicColors.textPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                if (!isUser && streamComplete) {
+                    CarVisualDetector.detect(message.content)?.let { visual ->
+                        Spacer(Modifier.height(10.dp))
+                        CarVisualCard(visual)
+                    }
+                }
+            }
         }
     }
 }
@@ -118,8 +167,8 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .widthIn(max = 68.dp)
                 .clip(shape)
-                .background(Brush.verticalGradient(listOf(Color.White.copy(0.15f), Color.White.copy(0.10f))))
-                .border(1.dp, AISViolet.copy(0.40f), shape)
+                .background(CosmicColors.cardElevated.copy(alpha = 0.94f))
+                .border(1.dp, Brush.linearGradient(listOf(BubbleViolet, BubbleCyan)), shape)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {

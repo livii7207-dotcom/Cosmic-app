@@ -89,13 +89,22 @@ fun TopBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = "ORION",
-                    fontWeight = FontWeight.Bold,
-                    color = CosmicColors.textPrimary,
-                    fontSize = 18.sp,
-                    letterSpacing = 4.sp
-                )
+                Column {
+                    Text(
+                        text = "ORION",
+                        fontWeight = FontWeight.Bold,
+                        color = CosmicColors.textPrimary,
+                        fontSize = 16.sp,
+                        letterSpacing = 4.sp
+                    )
+                    Text(
+                        text = "Cosmic · Automotive Intelligence",
+                        color = CosmicColors.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp
+                    )
+                }
                 // Small quiet status dot — solid, never pulsing.
                 Box(
                     modifier = Modifier

@@ -217,6 +217,24 @@ private fun AssistantEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
+            text = "COSMIC",
+            color = CosmicColors.textPrimary,
+            fontSize = 26.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+            letterSpacing = 6.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "AUTOMOTIVE INTELLIGENCE",
+            color = AISBlue,
+            fontSize = 11.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            letterSpacing = 3.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(
             text = greeting,
             color = CosmicColors.textPrimary,
             fontSize = 18.sp,
