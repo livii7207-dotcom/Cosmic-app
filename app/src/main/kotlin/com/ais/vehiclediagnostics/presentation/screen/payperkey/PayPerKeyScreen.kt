@@ -238,8 +238,10 @@ fun PayPerKeyScreen(
                     ChecklistItem(
                         label = "Vehicle coverage",
                         status = when (val coverage = state.vehicleCoverage) {
-                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Supported ->
-                                "Coverage listed — unvalidated on real cars yet"
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Validated ->
+                                "Coverage validated on a real car"
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.ListedUnvalidated ->
+                                coverage.reason
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial ->
                                 coverage.reason
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
@@ -247,8 +249,10 @@ fun PayPerKeyScreen(
                             null -> "Checked by VIN when you start"
                         },
                         state = when (state.vehicleCoverage) {
-                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Supported ->
-                                CheckState.PENDING
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Validated ->
+                                CheckState.OK
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.ListedUnvalidated ->
+                                CheckState.BLOCKED
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial,
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
                                 CheckState.BLOCKED
@@ -407,6 +411,41 @@ fun PayPerKeyScreen(
             dismissButton = {
                 OutlinedButton(onClick = { viewModel.dismissConfirmation() }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // New-key proof: success/credit only after the user tests the
+    // new key alone and confirms the car recognizes it.
+    if (state.awaitingKeyTest) {
+        AlertDialog(
+            onDismissRequest = { viewModel.answerKeyTest(false) },
+            containerColor = CosmicColors.cardElevated,
+            title = {
+                Text(
+                    "Test the new key now",
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "Move every old key away from the car. Using ONLY the new " +
+                        "key/fob, try to start the car (or unlock and start for a " +
+                        "push-button fob). Did the car recognize the new key?",
+                    color = CosmicColors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.answerKeyTest(true) }) {
+                    Text("Yes — new key works")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { viewModel.answerKeyTest(false) }) {
+                    Text("No / not sure")
                 }
             }
         )

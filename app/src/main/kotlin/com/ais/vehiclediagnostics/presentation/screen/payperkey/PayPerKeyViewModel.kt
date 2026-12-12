@@ -22,6 +22,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -45,7 +46,9 @@ data class PayPerKeyUiState(
     val adapterConnected: Boolean = false,
     val adapterFullTier: Boolean = false,
     /** Null until a programming attempt actually checks coverage by VIN. */
-    val vehicleCoverage: KeyCoverage? = null
+    val vehicleCoverage: KeyCoverage? = null,
+    /** True while waiting for the user to test the new key alone. */
+    val awaitingKeyTest: Boolean = false
 )
 
 /**
@@ -69,6 +72,15 @@ class PayPerKeyViewModel @Inject constructor(
     private val notifications: CosmicNotifications,
     private val wakeLock: CosmicWakeLock
 ) : ViewModel() {
+
+    private var keyTestDeferred: CompletableDeferred<Boolean>? = null
+
+    /** Answer from the "test the new key" dialog. */
+    fun answerKeyTest(recognized: Boolean) {
+        _uiState.update { it.copy(awaitingKeyTest = false) }
+        keyTestDeferred?.complete(recognized)
+        keyTestDeferred = null
+    }
 
     private val _uiState = MutableStateFlow(PayPerKeyUiState())
     val uiState: StateFlow<PayPerKeyUiState> = _uiState.asStateFlow()
@@ -167,10 +179,15 @@ class PayPerKeyViewModel @Inject constructor(
                 // Honest coverage gate: never take a credit for a car
                 // the app cannot program (Honda, Mercedes, etc.).
                 when (val coverage = KeyCoverageChecker.coverageForVin(vehicle.vin)) {
-                    is KeyCoverage.NotSupported, is KeyCoverage.Partial -> {
+                    // Listed-but-unvalidated also stops here: no proven
+                    // routine exists, so nothing is attempted and no
+                    // credit is touched. Only Validated proceeds.
+                    is KeyCoverage.NotSupported, is KeyCoverage.Partial,
+                    is KeyCoverage.ListedUnvalidated -> {
                         val reason = when (coverage) {
                             is KeyCoverage.NotSupported -> coverage.reason
                             is KeyCoverage.Partial -> coverage.reason
+                            is KeyCoverage.ListedUnvalidated -> coverage.reason
                             else -> ""
                         }
                         _uiState.update {

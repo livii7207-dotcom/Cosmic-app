@@ -457,6 +457,19 @@ class ImmobilizerWorkflows @Inject constructor(
      * SecurityProtocol, chosen by context.keyType.
      */
     suspend fun enrollNewKey(context: WorkflowContext): Result<String> {
+        // Gate before any PIN read / routine: no validated profile
+        // means no placeholder commands are sent to the car.
+        val oem = OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
+        if (!ValidatedKeyProfiles.isValidated(oem)) {
+            return Result.failure(
+                IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+            )
+        }
+        if (context.security?.authorized != true) {
+            return Result.failure(IllegalStateException(
+                "Key enrollment requires the single security authorization first."
+            ))
+        }
         val pinResult = securityProtocol.extractSecurityPIN()
         if (pinResult.isFailure) {
             return Result.failure(
@@ -465,7 +478,11 @@ class ImmobilizerWorkflows @Inject constructor(
             )
         }
         val pin = pinResult.getOrThrow()
-        return securityProtocol.programKey(pin, context.keyType ?: KeyType.TRANSPONDER)
+        // alreadyAuthorized: authorization happened once, upstream in
+        // runKeyProgrammingWorkflow — programKey must not repeat it.
+        return securityProtocol.programKey(
+            pin, context.keyType ?: KeyType.TRANSPONDER, alreadyAuthorized = true
+        )
     }
 
     /**
@@ -637,7 +654,16 @@ class ImmobilizerWorkflows @Inject constructor(
     suspend fun runKeyProgrammingWorkflow(
         context: WorkflowContext,
         onSecurityWait: (remainingSeconds: Int) -> Unit = {},
-        onState: (ProgrammingState) -> Unit = {}
+        onState: (ProgrammingState) -> Unit = {},
+        /**
+         * Asked after enrollment: the user tests ONLY the new key
+         * (old keys away from the car) and confirms the car
+         * recognizes/starts with it. Default false — without this
+         * proof there is no success and no credit spent, because a
+         * positive routine response and a start-enable flag do not
+         * prove the NEW key was enrolled.
+         */
+        confirmNewKeyRecognized: suspend () -> Boolean = { false }
     ): WorkflowResult {
         val fail = { message: String ->
             onState(ProgrammingState.Failed(message))
@@ -649,6 +675,13 @@ class ImmobilizerWorkflows @Inject constructor(
         val preconditions = verifySecurityPreconditions(context.vehicle)
         if (!preconditions.passed) {
             return fail("Preconditions failed: ${preconditions.failures.joinToString("; ")}")
+        }
+        // Unvalidated gate, before confirmation/wait/authorization:
+        // stop honestly and point at the onboard procedure instead
+        // of sending placeholder PIN/routine commands.
+        val workflowOem = OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
+        if (!ValidatedKeyProfiles.isValidated(workflowOem)) {
+            return fail(ValidatedKeyProfiles.unvalidatedMessage(workflowOem))
         }
         // Warnings are presented to the technician by the UI before
         // confirmation; here we record that they apply to this run.
@@ -717,11 +750,26 @@ class ImmobilizerWorkflows @Inject constructor(
             return fail(finalized.exceptionOrNull()?.message ?: "Could not exit learning mode cleanly.")
         }
         onState(ProgrammingState.Verifying)
+        // Proof step: routine-positive + start-enable do not prove
+        // the new key enrolled (start-enable may reflect the old
+        // key). The user must test the new key alone and confirm
+        // recognition before success/credit.
+        val recognized = runCatching { confirmNewKeyRecognized() }.getOrDefault(false)
+        if (!recognized) {
+            return fail(
+                "The learning window completed, but the new key was not " +
+                    "confirmed recognized by the car, so success was not " +
+                    "recorded and no credit was used. Test the new key on " +
+                    "its own (old keys away from the car); if it does not " +
+                    "work, a locksmith or dealer can program it."
+            )
+        }
         val startEnabled = confirmStartEnable(ctx)
         if (startEnabled.isFailure) {
             return fail(
-                "Key enrolled, but start authorization is not enabled: " +
-                    "${startEnabled.exceptionOrNull()?.message}"
+                "New key reported recognized, but start authorization is " +
+                    "not enabled: ${startEnabled.exceptionOrNull()?.message} " +
+                    "Success was not recorded and no credit was used."
             )
         }
         val done = ctx.copy(

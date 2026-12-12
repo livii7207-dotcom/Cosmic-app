@@ -32,7 +32,7 @@ data class SecurityUiState(
     val adapterCapability: AdapterCapability = AdapterCapability(),
     val detectedOem: VehicleOem = VehicleOem.GENERIC,
     val seedKeySupport: OemSeedKeyCalculator.SeedKeySupport =
-        OemSeedKeyCalculator.SeedKeySupport.UNVALIDATED,
+        OemSeedKeyCalculator.SeedKeySupport.NOT_LISTED,
     /** Model year decoded from the VIN (position 10), null when unknown. */
     val modelYear: Int? = null,
     val keyType: KeyType = KeyType.UNKNOWN,

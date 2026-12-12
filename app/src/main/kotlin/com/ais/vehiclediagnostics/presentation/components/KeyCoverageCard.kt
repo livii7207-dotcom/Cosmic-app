@@ -17,9 +17,9 @@ import com.ais.vehiclediagnostics.presentation.theme.CosmicColors
  * pay-per-key flow so nobody pays $19.99 expecting a key the app
  * cannot program.
  *
- * Only the six OEM groups with a real seed-key algorithm in
- * OemSeedKeyCalculator are named as supported, and only for older
- * cars (mostly pre-2018). Diagnostics are separate: any 1996+
+ * No OEM has a validated OBD key profile yet, so roadmap brands
+ * are named "listed, unvalidated" — never supported. Diagnostics
+ * are separate: any 1996+
  * OBD-II car can be diagnosed. Everything else — 2020+ cars and
  * brands like Honda, Nissan, Hyundai/Kia, Mercedes and Tesla — is
  * "check by VIN, may need a locksmith/dealer", never a promise.
@@ -35,8 +35,8 @@ fun KeyCoverageCard(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Diagnostics work on any 1996+ car (OBD-II). Key programming " +
-                "is in development for older cars — mostly pre-2018 — for GM, Ford, " +
+            "Diagnostics work on any 1996+ car (OBD-II). OBD key programming " +
+                "is listed but unvalidated for older cars — mostly pre-2018 — for GM, Ford, " +
                 "Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, " +
                 "VW / Audi, and BMW / Mini.",
             style = MaterialTheme.typography.bodySmall,
@@ -44,9 +44,9 @@ fun KeyCoverageCard(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Honest status: the per-make routines are not yet validated " +
-                "on a real car, so programming may fail — no credit is " +
-                "used unless it succeeds.",
+            "Honest status: no per-make routine is validated on a real " +
+                "car yet, so Cosmic will not attempt OBD enrollment — use " +
+                "\"Add a Key Yourself\" where it applies. No credit is used.",
             style = MaterialTheme.typography.bodySmall,
             color = CosmicColors.textSecondary
         )

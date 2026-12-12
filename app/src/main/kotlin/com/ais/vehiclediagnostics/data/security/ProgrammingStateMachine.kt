@@ -103,6 +103,7 @@ sealed class ProgrammingFailure(val userMessage: String, val canRetry: Boolean =
         canRetry = true
     )
     data class CoverageNotSupported(val reason: String) : ProgrammingFailure(reason)
+    data class UnvalidatedProfile(val reason: String) : ProgrammingFailure(reason)
     data class SecurityAccessFailed(val nrc: Int?) : ProgrammingFailure(
         nrc?.let { UdsNegativeResponse.explain(it) }
             ?: "The car did not grant security access."
@@ -117,7 +118,14 @@ sealed class ProgrammingFailure(val userMessage: String, val canRetry: Boolean =
 
 /** Whether Cosmic can program a key for this vehicle, honestly. */
 sealed class KeyCoverage {
-    data class Supported(val notes: String? = null) : KeyCoverage()
+    /** Proven on a real car via a [ValidatedKeyProfile]. Enrollment may run. */
+    data class Validated(val notes: String? = null) : KeyCoverage()
+    /**
+     * Brand is listed/on the roadmap but unvalidated: no proven
+     * algorithm or routine. Enrollment must refuse — this replaces
+     * the old "Supported" label, which overstated unverified formulas.
+     */
+    data class ListedUnvalidated(val reason: String) : KeyCoverage()
     data class Partial(val reason: String) : KeyCoverage()
     data class NotSupported(val reason: String) : KeyCoverage()
 }
@@ -125,44 +133,55 @@ sealed class KeyCoverage {
 object KeyCoverageChecker {
 
     /**
-     * Coverage by OEM, from what is actually implemented — never a
-     * promise the app cannot keep. Mazda is the next planned add
-     * (timed-access PATS subset); Honda needs a credentialed
-     * locksmith; Mercedes keys are written over infrared, not OBD.
+     * Coverage by OEM, from what is actually proven — never a
+     * promise the app cannot keep. No OEM is validated yet, so the
+     * roadmap brands are ListedUnvalidated and enrollment refuses;
+     * the onboard "Add a Key Yourself" procedures are the working
+     * path where they apply. Honda needs a credentialed locksmith;
+     * Mercedes keys are written over infrared, not OBD.
      */
-    fun coverageForOem(oem: VehicleOem): KeyCoverage = when (oem) {
-        VehicleOem.GM, VehicleOem.FORD, VehicleOem.STELLANTIS,
-        VehicleOem.TOYOTA, VehicleOem.VW, VehicleOem.AUDI, VehicleOem.BMW ->
-            KeyCoverage.Supported("Mostly pre-2018. 2020+ cars may still need a locksmith or dealer.")
-        VehicleOem.MAZDA -> KeyCoverage.Partial(
-            "Mazda key programming is coming, but is not in the app yet."
-        )
-        VehicleOem.HONDA -> KeyCoverage.NotSupported(
-            "Honda key programming needs a credentialed locksmith — Honda gates its " +
-                "immobilizer codes behind NASTF registration. Cosmic can still diagnose " +
-                "the car and identify the key type."
-        )
-        VehicleOem.MERCEDES -> KeyCoverage.NotSupported(
-            "Mercedes keys are programmed over infrared with specialist hardware, " +
-                "not through the OBD port. A Mercedes locksmith or dealer can do it."
-        )
-        VehicleOem.GENERIC -> KeyCoverage.Partial(
-            "Could not identify the make from the VIN. Programming may not work on this car."
-        )
-        else -> KeyCoverage.NotSupported(
-            "${oem.displayName} key programming is not supported yet — " +
-                "a locksmith or dealer can program this key."
-        )
+    fun coverageForOem(oem: VehicleOem, modelYear: Int? = null): KeyCoverage {
+        if (ValidatedKeyProfiles.isValidated(oem, modelYear)) {
+            return KeyCoverage.Validated("Proven on a real car for this brand.")
+        }
+        return when (oem) {
+            VehicleOem.GM, VehicleOem.FORD, VehicleOem.STELLANTIS,
+            VehicleOem.TOYOTA, VehicleOem.VW, VehicleOem.AUDI, VehicleOem.BMW ->
+                KeyCoverage.ListedUnvalidated(ValidatedKeyProfiles.unvalidatedMessage(oem))
+            VehicleOem.MAZDA -> KeyCoverage.Partial(
+                "Mazda OBD key programming is listed but unvalidated — not in the app yet. " +
+                    "Try "Add a Key Yourself" if you have two working keys."
+            )
+            VehicleOem.HONDA -> KeyCoverage.NotSupported(
+                "Honda key programming needs a credentialed locksmith — Honda gates its " +
+                    "immobilizer codes behind NASTF registration. Cosmic can still diagnose " +
+                    "the car and identify the key type."
+            )
+            VehicleOem.MERCEDES -> KeyCoverage.NotSupported(
+                "Mercedes keys are programmed over infrared with specialist hardware, " +
+                    "not through the OBD port. A Mercedes locksmith or dealer can do it."
+            )
+            VehicleOem.GENERIC -> KeyCoverage.Partial(
+                "Could not identify the make from the VIN, so Cosmic cannot program " +
+                    "a key for this car. No generic fallback is attempted."
+            )
+            else -> KeyCoverage.NotSupported(
+                "${oem.displayName} key programming is not supported yet — " +
+                    "a locksmith or dealer can program this key."
+            )
+        }
     }
 
     fun coverageForVin(vin: String): KeyCoverage {
         val year = com.ais.vehiclediagnostics.data.vin.VinValidator.modelYear(vin)
-        if (year != null && year >= 2020) {
+        if (year != null && year >= 2020 &&
+            !ValidatedKeyProfiles.isValidated(OemSeedKeyCalculator.detectFromVin(vin), year)
+        ) {
             return KeyCoverage.NotSupported(
                 "This $year car is outside Cosmic's current key coverage — " +
                     "a locksmith or dealer can program this key."
             )
         }
-        return coverageForOem(OemSeedKeyCalculator.detectFromVin(vin))
+        return coverageForOem(OemSeedKeyCalculator.detectFromVin(vin), year)
     }
 }

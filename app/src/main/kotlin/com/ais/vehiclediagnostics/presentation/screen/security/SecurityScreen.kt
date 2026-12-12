@@ -112,16 +112,16 @@ fun SecurityScreen(
     }
 
     // Honest coverage, one short line (full text behind the info tap).
-    // Diagnostics work on any 1996+ car; key programming only has real
-    // algorithms for six OEM groups on older cars (mostly pre-2018).
+    // Diagnostics work on any 1996+ car; OBD key programming is
+    // listed but unvalidated for every brand (no proven profile).
     val modelYear = state.modelYear
-    val coverageSupported =
-        state.seedKeySupport == OemSeedKeyCalculator.SeedKeySupport.SUPPORTED &&
+    val coverageListed =
+        state.seedKeySupport == OemSeedKeyCalculator.SeedKeySupport.LISTED_UNVALIDATED &&
             (modelYear == null || modelYear < 2020)
     val coverageLine = when {
         modelYear != null && modelYear >= 2020 ->
             "This $modelYear: check by VIN — may need a locksmith/dealer"
-        coverageSupported -> "Coverage listed for this brand — not yet proven on a real car"
+        coverageListed -> "Listed, unvalidated — OBD programming not proven yet; try Add a Key Yourself"
         else -> "Check by VIN — may need a locksmith/dealer"
     }
     val coverageColor = CosmicTokens.Amber

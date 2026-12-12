@@ -18,15 +18,14 @@ import javax.inject.Singleton
  * version of this file prefixed several requests with "62"; a real ECU
  * rejects those. Every command below uses the correct request SID.
  *
- * Two honest limits, kept in the code on purpose:
- * - Routine IDs and memory addresses used here (e.g. the key-learning
- *   routine 0x0101, the PIN address 0xF190) are OEM-specific and
- *   UNVALIDATED. They are the common documented values; a given ECU may
- *   use a different routine or address, and only a real-car test proves it.
- * - The seed-key algorithms behind [performSecurityAccess] are Level-1
- *   public variants for pre-2018 vehicles (see OemSeedKeyCalculator).
- *   Honda/Acura and several other brands have no OEM algorithm in the
- *   app and fall back to a generic key — see [OemSeedKeyCalculator.seedKeySupport].
+ * Hard gate, kept in the code on purpose: there is currently NO
+ * validated key profile for any OEM (see [ValidatedKeyProfiles]).
+ * The example PIN address (0xF190), example learning routine
+ * (0x0101) and fixed seed-key formulas that used to live here were
+ * unverified, so they are never sent to a car: security access, PIN
+ * read and enrollment all refuse with an honest message until a
+ * profile is proven on a real car. The onboard "Add a Key Yourself"
+ * procedures remain available — there the car does the learning.
  */
 @Singleton
 class SecurityProtocol @Inject constructor(
@@ -128,45 +127,68 @@ class SecurityProtocol @Inject constructor(
     }
 
     /**
-     * UDS Service 0x27: Security Access (seed-key)
-     * Auto-detects the vehicle OEM from VIN, then uses the matching seed-key algorithm.
+     * UDS Service 0x27: Security Access (seed-key) — the single
+     * authorization point for key programming. Opens the extended
+     * session FIRST (changing session clears any unlock, so session
+     * must precede access), then requests the seed, validates and
+     * isolates it with [UdsSeedParser], and sends the key from the
+     * validated profile's algorithm. Callers must not request
+     * security access again downstream.
+     *
+     * With no validated profile (the current state for every OEM)
+     * this refuses BEFORE sending 0x27 — a guessed key wastes
+     * security attempts and can lock the module.
      */
     suspend fun performSecurityAccess(): Result<SeedKeyResult> {
         return try {
-            // Detect OEM from VIN before requesting the seed
             val oem = detectOemFromVin()
+            val profile = ValidatedKeyProfiles.forOem(oem)
+                ?: return Result.failure(
+                    IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+                )
 
-            // Step 1: Request seed (Service 0x27, Sub-function 0x01)
-            val seedResponse = obdConnection.sendCommand("27 01")
+            // Extended session first; positive response is 0x50.
+            val sessionResponse = obdConnection.sendCommand("10 03")
+            if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
+                return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
+            }
+            delay(100)
 
-            if (seedResponse.isEmpty()) {
-                return Result.failure(Exception("No seed received from vehicle"))
+            val seedResponse = obdConnection.sendCommand(
+                "27 %02X".format(profile.seedRequestSubFunction)
+            )
+            val seedBytes = when (val parsed = UdsSeedParser.parse(seedResponse, profile.seedRequestSubFunction)) {
+                is UdsSeedParser.Result.Seed -> parsed.bytes
+                is UdsSeedParser.Result.AlreadyUnlocked ->
+                    return Result.success(SeedKeyResult(
+                        success = true, seed = ByteArray(0), key = ByteArray(0), oem = oem,
+                        message = "Security access already unlocked (${oem.displayName})."
+                    ))
+                is UdsSeedParser.Result.NegativeResponse ->
+                    return Result.failure(Exception(
+                        "Car refused the seed request: " + UdsNegativeResponse.explain(parsed.nrc)
+                    ))
+                is UdsSeedParser.Result.Malformed ->
+                    return Result.failure(Exception("Invalid seed response: ${parsed.reason}"))
             }
 
-            // Step 2: Extract seed bytes
-            val seedBytes = parseSeedFromResponse(seedResponse)
-
-            // Step 3: OEM-matched key calculation
-            val calculatedKey = OemSeedKeyCalculator.calculateKey(seedBytes, oem)
-
-            // Step 4: Send key back (Service 0x27, Sub-function 0x02)
-            val keyRequest = "27 02 ${calculatedKey.joinToString(" ") { "%02X".format(it) }}"
+            val calculatedKey = profile.seedKeyAlgorithm(seedBytes)
+            val keyRequest = "27 %02X %s".format(
+                profile.keySendSubFunction,
+                calculatedKey.joinToString(" ") { "%02X".format(it) }
+            )
             val keyResponse = obdConnection.sendCommand(keyRequest)
-
-            // Positive response to 0x27 02 is 0x67 0x02, at the start of
-            // the reply. "67" buried inside other data, an ELM "OK", or
-            // an empty reply is NOT security access — a negative
-            // response (0x7F ...) fails here, as it should.
-            if (OBDResponseParser.hasPositiveResponsePrefix(keyResponse, 0x67, 0x02)) {
+            if (OBDResponseParser.hasPositiveResponsePrefix(keyResponse, 0x67, profile.keySendSubFunction)) {
                 Result.success(SeedKeyResult(
-                    success = true,
-                    seed = seedBytes,
-                    key = calculatedKey,
-                    oem = oem,
+                    success = true, seed = seedBytes, key = calculatedKey, oem = oem,
                     message = "Security access granted (${oem.displayName})."
                 ))
             } else {
-                Result.failure(Exception("Key rejected by ${oem.displayName}: $keyResponse"))
+                val nrc = UdsNegativeResponse.parseNrc(keyResponse)
+                Result.failure(Exception(
+                    if (nrc != null) "Key rejected by ${oem.displayName}: " + UdsNegativeResponse.explain(nrc)
+                    else "Key rejected by ${oem.displayName}: $keyResponse"
+                ))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -185,29 +207,35 @@ class SecurityProtocol @Inject constructor(
     }
 
     /**
-     * Extract PIN from BCM Memory
-     * Uses Service 0x23 (Read Memory by Address) to pull the security PIN.
-     *
-     * Correct UDS framing: 0x23, then one addressAndSizeFormat byte
-     * (high nibble = size-field length, low nibble = address-field length),
-     * then the address, then the size. Address 0xF190 is 2 bytes and the
-     * size (4 bytes) is 1 byte, so the format byte is 0x12 — the old
-     * "AA" value was not a valid format byte. Positive response is 0x63
-     * and the PIN bytes follow it; the old code read every hex byte in
-     * the reply (including the header) as the PIN, which was wrong.
-     *
-     * The address itself is a GM/Sierra example only — PIN storage
-     * addresses are OEM-specific and unvalidated for other brands.
+     * Extract PIN from BCM memory (UDS 0x23 ReadMemoryByAddress),
+     * ONLY at a validated profile's documented address. The old
+     * fixed 0xF190 address was a GM example, unvalidated for every
+     * brand, so with no validated profile this refuses without
+     * sending anything to the car.
      */
     suspend fun extractSecurityPIN(): Result<String> {
         return try {
-            // Common BCM PIN storage address (varies by OEM — GM example only)
-            val command = "23 12 F1 90 04"  // ReadMemoryByAddress, addr 0xF190, 4 bytes
+            val oem = detectOemFromVin()
+            val profile = ValidatedKeyProfiles.forOem(oem)
+            val address = profile?.pinAddress
+                ?: return Result.failure(
+                    IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+                )
+            // addressAndSizeFormat: high nibble = size-field length,
+            // low nibble = address-field length (2-byte address here;
+            // wider addresses use their real byte count).
+            val addressBytes = when {
+                address <= 0xFFFF -> 2
+                address <= 0xFFFFFF -> 3
+                else -> 4
+            }
+            val format = 0x10 or addressBytes
+            val addressHex = (addressBytes - 1 downTo 0)
+                .joinToString(" ") { "%02X".format((address shr (it * 8)) and 0xFF) }
+            val command = "23 %02X %s %02X".format(format, addressHex, profile.pinLengthBytes)
             val response = obdConnection.sendCommand(command)
-
             val pinDecimal = parsePinFromReadMemoryResponse(response)
                 ?: return Result.failure(Exception("No PIN in response: $response"))
-
             Result.success(String.format("%04d", pinDecimal))
         } catch (e: Exception) {
             Result.failure(e)
@@ -244,7 +272,15 @@ class SecurityProtocol @Inject constructor(
         return try {
             val endTime = System.currentTimeMillis() + (durationSeconds * 1000L)
             while (System.currentTimeMillis() < endTime) {
-                obdConnection.sendCommand("3E 00")
+                val response = obdConnection.sendCommand("3E 00")
+                // Positive response to 0x3E is 0x7E. A refusal or no
+                // reply means the session may have dropped — that is
+                // a failure the caller must see, not silently ignore.
+                if (!OBDResponseParser.hasPositiveResponsePrefix(response, 0x7E)) {
+                    return Result.failure(Exception(
+                        "Session keep-alive was not confirmed by the car: $response"
+                    ))
+                }
                 delay(2_000)
             }
             Result.success("Diagnostic session kept alive for $durationSeconds seconds.")
@@ -266,14 +302,26 @@ class SecurityProtocol @Inject constructor(
      */
     suspend fun allKeysLostReset(): Result<String> {
         return try {
-            val command = "31 01 FF FF"  // RoutineControl, start routine 0xFFFF (OEM-specific, unvalidated)
+            // No validated erase routine exists for any OEM; the old
+            // 0xFFFF placeholder must never be sent as if real.
+            val oem = detectOemFromVin()
+            if (!ValidatedKeyProfiles.isValidated(oem)) {
+                return Result.failure(
+                    IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+                )
+            }
+            val command = "31 01 FF FF"  // unreachable until a profile defines an erase routine
             val response = obdConnection.sendCommand(command)
 
             // Positive response to 0x31 is 0x71, at the start of the
             // reply. An empty reply or an ELM "OK" is not proof the keys
             // were erased.
             if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
-                keepSessionAlive(40)
+                val alive = keepSessionAlive(40)
+                if (alive.isFailure) {
+                    return Result.failure(alive.exceptionOrNull()
+                        ?: Exception("Session keep-alive failed after AKL reset."))
+                }
                 Result.success("All registered keys have been erased. Vehicle is ready for new key programming.")
             } else {
                 Result.failure(Exception("AKL reset failed: $response"))
@@ -292,7 +340,14 @@ class SecurityProtocol @Inject constructor(
      */
     suspend fun silenceAlarm(): Result<String> {
         return try {
-            val command = "2F 00 01 00"  // Disable alarm output (DID 0001, OEM-specific)
+            // No validated alarm DID exists; never send the placeholder.
+            val oem = detectOemFromVin()
+            if (!ValidatedKeyProfiles.isValidated(oem)) {
+                return Result.failure(
+                    IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+                )
+            }
+            val command = "2F 00 01 00"  // unreachable until a profile defines the DID
             val response = obdConnection.sendCommand(command)
 
             // Positive response to 0x2F is 0x6F, at the start of the
@@ -309,125 +364,106 @@ class SecurityProtocol @Inject constructor(
     }
 
     /**
-     * Program one key — routes to the transponder or push-start flow
-     * based on [keyType]. The security PIN is used as the learning
-     * routine's option record where the OEM expects one.
-     */
-    suspend fun programKey(pin: String, keyType: KeyType): Result<String> =
-        when (keyType) {
-            KeyType.PUSH_START -> addNewPushStartKey(pin)
-            KeyType.TRANSPONDER, KeyType.UNKNOWN -> addNewTransponder(pin)
-        }
-
-    /**
-     * Transponder Learning: Add a new physical key to the vehicle.
+     * Program one key — routes to the transponder or push-start flow.
      *
-     * Correct sequence (the old code sent the PIN as if it were the
-     * 0x27 seed-key — a PIN is not a seed-key):
-     * 1. Extended diagnostic session (0x10 0x03) — programming needs
-     *    the extended session, not the default session.
-     * 2. Real security access via [performSecurityAccess] (0x27 01 / 0x27 02).
-     * 3. RoutineControl (0x31 0x01) to open the learning window. The
-     *    routine ID 0x0101 and the PIN option record are OEM-specific
-     *    and unvalidated — see the class doc.
+     * [alreadyAuthorized] must be true: security access is requested
+     * exactly once, by the workflow via [performSecurityAccess]
+     * (which also opens the extended session). This layer never
+     * re-requests it — a second 0x27 exchange, or a session change
+     * after unlocking, would clear/confuse the authorization.
+     * Enrollment also refuses unless a validated profile exists.
+     *
+     * A positive routine response is NOT proof a key was enrolled;
+     * success here only means "learning window completed" — the
+     * workflow still requires the user to test the new key before
+     * success/credit is recorded.
      */
-    suspend fun addNewTransponder(pin: String): Result<String> {
-        return try {
-            // Step 1: Extended diagnostic session — positive response is
-            // 0x50. An empty reply is not proof the session opened.
-            val sessionResponse = obdConnection.sendCommand("10 03")
-            if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
-                return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
-            }
-            delay(100)
+    suspend fun programKey(
+        pin: String,
+        keyType: KeyType,
+        alreadyAuthorized: Boolean
+    ): Result<String> = when (keyType) {
+        KeyType.PUSH_START -> addNewPushStartKey(pin, alreadyAuthorized)
+        KeyType.TRANSPONDER, KeyType.UNKNOWN -> addNewTransponder(pin, alreadyAuthorized)
+    }
 
-            // Step 2: Security access (seed-key, not the PIN)
-            val access = performSecurityAccess()
-            if (access.isFailure) {
-                return Result.failure(access.exceptionOrNull() ?: Exception("Security access failed"))
-            }
-            delay(100)
-
-            // Step 3: Open transponder learning window
-            val pinBytes = pin.toByteArray()
-            val learnCommand =
-                "31 01 01 01 ${pinBytes.joinToString(" ") { "%02X".format(it) }}"
-            val response = obdConnection.sendCommand(learnCommand)
-
-            // Positive response to 0x31 is 0x71, at the start of the reply.
-            if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
-                // Hold the session open with TesterPresent while the
-                // car learns the key, so the S3 timeout cannot drop
-                // the session and clear the security unlock mid-learn.
-                keepSessionAlive(40)
-                Result.success("Learning window completed. Test the new key in the ignition.")
-            } else {
-                Result.failure(Exception("Failed to open learning window: $response"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    /** Shared enrollment gate + learning-window run. */
+    private suspend fun runLearningWindow(
+        pin: String,
+        alreadyAuthorized: Boolean,
+        completedMessage: String
+    ): Result<String> {
+        if (!alreadyAuthorized) {
+            return Result.failure(IllegalStateException(
+                "Key enrollment requires the single security authorization " +
+                    "from performSecurityAccess first."
+            ))
         }
+        val oem = detectOemFromVin()
+        val profile = ValidatedKeyProfiles.forOem(oem)
+            ?: return Result.failure(
+                IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+            )
+        val routineId = profile.learningRoutineId
+        val pinBytes = pin.toByteArray()
+        val learnCommand = "31 01 %02X %02X %s".format(
+            (routineId shr 8) and 0xFF, routineId and 0xFF,
+            pinBytes.joinToString(" ") { "%02X".format(it) }
+        )
+        val response = obdConnection.sendCommand(learnCommand)
+        if (!OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
+            val nrc = UdsNegativeResponse.parseNrc(response)
+            return Result.failure(Exception(
+                if (nrc != null) "Learning routine refused: " + UdsNegativeResponse.explain(nrc)
+                else "Failed to open learning window: $response"
+            ))
+        }
+        // Hold the session while the car learns; if keep-alive is
+        // not confirmed, the enrollment is unproven — fail, don't
+        // report success on the routine response alone.
+        val alive = keepSessionAlive(40)
+        if (alive.isFailure) {
+            return Result.failure(Exception(
+                "Learning window opened but session keep-alive failed, so " +
+                    "enrollment is not proven: ${alive.exceptionOrNull()?.message}"
+            ))
+        }
+        return Result.success(completedMessage)
     }
 
     /**
-     * Push-to-Start / Smart-Key Learning: Add a new proximity smart fob
-     * to a push-button-start vehicle.
-     *
-     * The bus sequence is the same skeleton as a transponder key
-     * (extended session → seed-key security access → learning routine),
-     * because a smart fob is learned by the same immobilizer/BCM. What
-     * differs is the car, not the protocol: there is no ignition cylinder
-     * and no key-in-ignition switch. The fob is woken by holding it
-     * against the start button (or in the fob slot, if the car has one)
-     * and the start button is pressed once *without* the brake so the
-     * BCM is awake to learn it.
-     *
-     * The learning routine (0x0101) is the same OEM-specific,
-     * unvalidated routine as [addNewTransponder] — it has not been
-     * proven on a real push-start car yet. The small emergency blade
-     * hidden inside a smart fob still has to be cut separately; the app
-     * cannot cut metal.
+     * Transponder learning. Requires the workflow's single prior
+     * authorization; sends only the validated profile's routine.
      */
-    suspend fun addNewPushStartKey(pin: String): Result<String> {
-        return try {
-            // Step 1: Extended diagnostic session — positive response is
-            // 0x50. An empty reply is not proof the session opened.
-            val sessionResponse = obdConnection.sendCommand("10 03")
-            if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
-                return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
-            }
-            delay(100)
-
-            // Step 2: Security access (seed-key)
-            val access = performSecurityAccess()
-            if (access.isFailure) {
-                return Result.failure(access.exceptionOrNull() ?: Exception("Security access failed"))
-            }
-            delay(100)
-
-            // Step 3: Open smart-key learning window
-            val pinBytes = pin.toByteArray()
-            val learnCommand =
-                "31 01 01 01 ${pinBytes.joinToString(" ") { "%02X".format(it) }}"
-            val response = obdConnection.sendCommand(learnCommand)
-
-            // Positive response to 0x31 is 0x71, at the start of the reply.
-            if (OBDResponseParser.hasPositiveResponsePrefix(response, 0x71)) {
-                keepSessionAlive(40)
-                Result.success(
-                    "Smart-key learning window opened. Hold the new fob against the " +
-                        "start button (or place it in the fob slot), then press the start " +
-                        "button once WITHOUT the brake. The learning window has finished — " +
-                        "test the fob. Remember: the emergency blade inside the fob still " +
-                        "needs to be cut separately."
-                )
-            } else {
-                Result.failure(Exception("Failed to open smart-key learning window: $response"))
-            }
+    suspend fun addNewTransponder(pin: String, alreadyAuthorized: Boolean): Result<String> =
+        try {
+            runLearningWindow(
+                pin, alreadyAuthorized,
+                "Learning window completed. Test the new key in the ignition — " +
+                    "success is only recorded once the car recognizes it."
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }
-    }
+
+    /**
+     * Push-to-start / smart-key learning: same validated routine
+     * skeleton; the fob is woken against the start button. The
+     * emergency blade inside the fob still needs cutting separately.
+     */
+    suspend fun addNewPushStartKey(pin: String, alreadyAuthorized: Boolean): Result<String> =
+        try {
+            runLearningWindow(
+                pin, alreadyAuthorized,
+                "Smart-key learning window completed. Hold the new fob against the " +
+                    "start button (or place it in the fob slot), press start once " +
+                    "WITHOUT the brake, then test the fob — success is only recorded " +
+                    "once the car recognizes it. The emergency blade inside the fob " +
+                    "still needs to be cut separately."
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
 
     /**
      * Pre-Flight Safety Check
@@ -462,22 +498,6 @@ class SecurityProtocol @Inject constructor(
     // ──────────────────────────────────────────────────────────────────────────
     // Helper Functions
     // ──────────────────────────────────────────────────────────────────────────
-
-    private fun parseSeedFromResponse(response: String): ByteArray {
-        // Extract hex bytes from OBD response
-        val hexPattern = Regex("[0-9A-Fa-f]{2}")
-        val matches = hexPattern.findAll(response)
-        val byteList = matches.map { it.value.toInt(16).toByte() }.toList()
-        val byteArray = ByteArray(byteList.size)
-        byteList.forEachIndexed { index, byte -> byteArray[index] = byte }
-        return byteArray
-    }
-
-
-    private fun extractHexFromResponse(response: String): String {
-        val hexPattern = Regex("[0-9A-Fa-f]{2}")
-        return hexPattern.findAll(response).map { it.value }.joinToString("")
-    }
 
     private fun parseVoltageFromResponse(response: String): Double {
         // Reply is 41 42 A B; voltage = (A * 256 + B) / 1000.
