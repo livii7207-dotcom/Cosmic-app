@@ -153,6 +153,7 @@ fun DashboardScreen(
                 HomeActionCard(
                     icon = CarKeyFobIcon,
                     title = "Program a Spare Key",
+                    colors = listOf(Color(0xFF7C6CFF), Color(0xFFC44DFF), Color(0xFFFF4DA6)),
                     subtitle = "Add or program physical key or push-to-start fob",
                     chips = listOf("\$19.99 · No subscription"),
                     onClick = { navController.navigate("security") }
@@ -166,6 +167,7 @@ fun DashboardScreen(
                 HomeActionCard(
                     icon = Icons.Default.FactCheck,
                     title = "Check a Car Before Buying",
+                    colors = listOf(Color(0xFF00A86B), Color(0xFF00B8A9), Color(0xFF2EE6A8)),
                     subtitle = "Pre-purchase inspection, VIN history & red flags",
                     chips = listOf("Used-car check"),
                     onClick = { navController.navigate("prepurchase") }
@@ -190,12 +192,14 @@ fun DashboardScreen(
                 MiniActionCard(
                     icon = Icons.Default.Map,
                     title = "Trips",
+                    colors = listOf(Color(0xFFFF7A18), Color(0xFFFF9E2C), Color(0xFFFFC24D)),
                     onClick = { navController.navigate("trips") },
                     modifier = Modifier.weight(1f)
                 )
                 MiniActionCard(
                     icon = CarKeyFobIcon,
                     title = "My saved keys",
+                    colors = listOf(Color(0xFFD98E00), Color(0xFFF2B705), Color(0xFFFFD34D)),
                     onClick = { navController.navigate("keyvault") },
                     modifier = Modifier.weight(1f)
                 )
@@ -209,12 +213,14 @@ fun DashboardScreen(
                 MiniActionCard(
                     icon = Icons.Default.QrCodeScanner,
                     title = "Scan VIN",
+                    colors = listOf(Color(0xFF3E9BFF), Color(0xFF5B6CFF), Color(0xFF7C6CFF)),
                     onClick = { navController.navigate("vinscan") },
                     modifier = Modifier.weight(1f)
                 )
                 MiniActionCard(
                     icon = Icons.Default.Speed,
                     title = "Live data",
+                    colors = listOf(Color(0xFF16A34A), Color(0xFF65A30D), Color(0xFFA3E635)),
                     onClick = { navController.navigate("livedata") },
                     modifier = Modifier.weight(1f)
                 )
@@ -228,12 +234,14 @@ fun DashboardScreen(
                 MiniActionCard(
                     icon = Icons.Default.Eco,
                     title = "Emissions",
+                    colors = listOf(Color(0xFF0D9488), Color(0xFF14B8A6), Color(0xFF5EEAD4)),
                     onClick = { navController.navigate("emissions") },
                     modifier = Modifier.weight(1f)
                 )
                 MiniActionCard(
                     icon = Icons.Default.Settings,
                     title = "Settings",
+                    colors = listOf(Color(0xFF64748B), Color(0xFF7C6CFF), Color(0xFFA78BFA)),
                     onClick = { navController.navigate("settings") },
                     modifier = Modifier.weight(1f)
                 )
@@ -703,16 +711,19 @@ val CarKeyFobIcon: ImageVector
 
 
 // ── Gradient icon tile — concept-art style ──────────────────────────────────
-// Rich violet-to-cyan fill, soft colored glow, white glyph, subtle top
-// inner highlight. Liv: icons should stand out and be easy to see, less
-// boring. Used by every home action/mini card so they read as one set.
+// Rich gradient fill, soft colored glow, white glyph, subtle top inner
+// highlight. Liv: icons should stand out and be easy to see, less boring,
+// and each card gets its OWN colors — one shared violet-to-cyan for
+// everything blended into the background. Default palette is the brand
+// violet-to-cyan (Ask ORION orb); every card passes its own.
 
 @Composable
 private fun GradientIconTile(
     icon: ImageVector,
     tileSize: androidx.compose.ui.unit.Dp = 60.dp,
     iconSize: androidx.compose.ui.unit.Dp = 30.dp,
-    corner: androidx.compose.ui.unit.Dp = 18.dp
+    corner: androidx.compose.ui.unit.Dp = 18.dp,
+    colors: List<Color> = listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF))
 ) {
     Box(
         modifier = Modifier
@@ -720,15 +731,11 @@ private fun GradientIconTile(
             .shadow(
                 elevation = 12.dp,
                 shape = RoundedCornerShape(corner),
-                ambientColor = Color(0xFF7C6CFF).copy(alpha = 0.55f),
-                spotColor = Color(0xFF4DD8FF).copy(alpha = 0.55f)
+                ambientColor = colors.first().copy(alpha = 0.55f),
+                spotColor = colors.last().copy(alpha = 0.55f)
             )
             .clip(RoundedCornerShape(corner))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF))
-                )
-            )
+            .background(Brush.linearGradient(colors))
             .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(corner)),
         contentAlignment = Alignment.Center
     ) {
@@ -789,7 +796,8 @@ private fun PrimaryScanCard(
                 icon = Icons.Default.QrCodeScanner,
                 tileSize = 64.dp,
                 iconSize = 34.dp,
-                corner = 20.dp
+                corner = 20.dp,
+                colors = listOf(Color(0xFF2E7CFF), Color(0xFF00C2FF), Color(0xFF4DD8FF))
             )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -828,6 +836,7 @@ private fun HomeActionCard(
     title: String,
     subtitle: String,
     chips: List<String> = emptyList(),
+    colors: List<Color> = listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF)),
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -837,7 +846,7 @@ private fun HomeActionCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GradientIconTile(icon = icon, tileSize = 60.dp, iconSize = 32.dp)
+                GradientIconTile(icon = icon, tileSize = 60.dp, iconSize = 32.dp, colors = colors)
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -896,6 +905,7 @@ private fun HomeChip(text: String) {
 private fun MiniActionCard(
     icon: ImageVector,
     title: String,
+    colors: List<Color> = listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF)),
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -905,7 +915,7 @@ private fun MiniActionCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column {
-                GradientIconTile(icon = icon, tileSize = 48.dp, iconSize = 26.dp, corner = 15.dp)
+                GradientIconTile(icon = icon, tileSize = 48.dp, iconSize = 26.dp, corner = 15.dp, colors = colors)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     title,
