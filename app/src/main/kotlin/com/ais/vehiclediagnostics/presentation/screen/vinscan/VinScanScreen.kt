@@ -8,8 +8,11 @@ import android.util.Size
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.Surface
+import android.view.View
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
@@ -59,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.vin.VinValidator
@@ -123,7 +127,33 @@ fun VinScanScreen(
     val analysisExecutor: ExecutorService = remember { Executors.newSingleThreadExecutor() }
     DisposableEffect(Unit) { onDispose { analysisExecutor.shutdown() } }
 
-    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    // PreviewView is created ONCE here, never inside AndroidView's
+    // factory. The old code wrote `previewView = pv` from the factory,
+    // i.e. a state write during composition/layout, which churned
+    // recomposition and let the bind effect run before the view was
+    // laid out (0x0) — on the Galaxy that bound a preview surface with
+    // no size and the preview stayed black while analysis/torch worked.
+    val previewView = remember {
+        PreviewView(context).apply {
+            // COMPATIBLE (TextureView): SurfaceView previews go black
+            // inside scrolling/animated containers on some Galaxys.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    var previewLaidOut by remember { mutableStateOf(false) }
+    var bindError by remember { mutableStateOf<String?>(null) }
+    var cameraStateLabel by remember { mutableStateOf<String?>(null) }
+    var streamStateLabel by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(previewView) {
+        val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            // post: no snapshot state write during the layout pass itself
+            if (v.width > 0 && v.height > 0) v.post { previewLaidOut = true }
+        }
+        previewView.addOnLayoutChangeListener(listener)
+        if (previewView.width > 0 && previewView.height > 0) previewLaidOut = true
+        onDispose { previewView.removeOnLayoutChangeListener(listener) }
+    }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
@@ -173,17 +203,40 @@ fun VinScanScreen(
     // Bind CameraX once permission is granted and the preview exists.
     // Re-runs on "Scan again" (scanNonce): the analyzer is reset and
     // CameraX is rebound, so scanning actually restarts.
-    LaunchedEffect(cameraPermission.status.isGranted, previewView, state.scanNonce) {
-        val pv = previewView ?: return@LaunchedEffect
+    LaunchedEffect(cameraPermission.status.isGranted, previewLaidOut, state.scanNonce) {
+        // Never bind before the PreviewView has a real size: binding a
+        // 0x0 preview surface is the black-preview failure on Galaxy.
+        if (!previewLaidOut || previewView.width == 0 || previewView.height == 0) {
+            return@LaunchedEffect
+        }
         if (!cameraPermission.status.isGranted) return@LaunchedEffect
+        val pv = previewView
+        bindError = null
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
             val provider = providerFuture.get()
             cameraProvider = provider
             analyzer.reset()
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(pv.surfaceProvider)
-            }
+            val rotation = pv.display?.rotation ?: Surface.ROTATION_0
+            // Explicit preview size/rotation instead of CameraX defaults:
+            // with analysis pinned at 1920x1080, a default preview stream
+            // can negotiate a size/rotation combo the Galaxy A17 HAL
+            // accepts for analysis but never delivers preview frames for.
+            val preview = Preview.Builder()
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1280, 720),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            )
+                        )
+                        .build()
+                )
+                .setTargetRotation(rotation)
+                .build().also {
+                    it.setSurfaceProvider(pv.surfaceProvider)
+                }
             // Ask for a high-resolution analysis stream. Without this,
             // CameraX defaults ImageAnalysis to a low resolution
             // (typically 640x480) while the preview stays sharp — the
@@ -202,6 +255,7 @@ fun VinScanScreen(
                         .build()
                 )
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setTargetRotation(rotation)
                 .build().also {
                     it.setAnalyzer(analysisExecutor, analyzer)
                 }
@@ -219,7 +273,8 @@ fun VinScanScreen(
                         zoomRatio = zoomState.zoomRatio
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                bindError = e.message ?: e.javaClass.simpleName
                 viewModel.onCameraError()
             }
         }, ContextCompat.getMainExecutor(context))
@@ -227,6 +282,37 @@ fun VinScanScreen(
 
     DisposableEffect(cameraProvider) {
         onDispose { cameraProvider?.unbindAll() }
+    }
+
+    // Surface camera state on the preview instead of silent black:
+    // if the HAL errors or the preview stream never starts, the user
+    // (and a screenshot) can see exactly which state it's stuck in.
+    DisposableEffect(camera, lifecycleOwner) {
+        val bound = camera
+        if (bound == null) {
+            onDispose { }
+        } else {
+            val observer = Observer<CameraState> { cs ->
+                cameraStateLabel = buildString {
+                    append(cs.type.name)
+                    cs.error?.let { append(" · error ").append(it.code) }
+                }
+                if (cs.error != null) {
+                    bindError = "Camera error ${cs.error?.code} (${cs.type.name})"
+                } else if (cs.type == CameraState.Type.OPEN) {
+                    bindError = null
+                }
+            }
+            bound.cameraInfo.cameraState.observe(lifecycleOwner, observer)
+            onDispose { bound.cameraInfo.cameraState.removeObserver(observer) }
+        }
+    }
+    DisposableEffect(previewView, lifecycleOwner) {
+        val observer = Observer<PreviewView.StreamState> { stream ->
+            streamStateLabel = stream.name
+        }
+        previewView.previewStreamState.observe(lifecycleOwner, observer)
+        onDispose { previewView.previewStreamState.removeObserver(observer) }
     }
 
     // Permanently denied = the user denied twice / chose "don't ask
@@ -247,9 +333,216 @@ fun VinScanScreen(
                 onBackClick = { navController.popBackStack() }
             )
 
+            // Preview lives OUTSIDE the scrolling column: a TextureView
+            // preview inside verticalScroll can be measured/laid out at
+            // 0 height or detached on scroll, leaving a black box while
+            // analysis still runs. Fixed preview + status on top, only
+            // the cards/manual entry below scroll.
+            if (cameraPermission.status.isGranted) {
+                // Camera preview — large, with a guide frame, tap to
+                // focus, pinch to zoom, and a flashlight toggle.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .aspectRatio(3f / 4f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, AISBlue.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                ) {
+                    AndroidView(
+                        // The remembered PreviewView itself: no creation
+                        // and no state writes during composition.
+                        factory = { previewView },
+                        update = { pv ->
+                            val scaleDetector = ScaleGestureDetector(
+                                pv.context,
+                                object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                                    override fun onScale(detector: ScaleGestureDetector): Boolean {
+                                        val boundCamera = camera ?: return true
+                                        val newRatio = (zoomRatio * detector.scaleFactor)
+                                            .coerceIn(minZoom, maxZoom)
+                                        zoomRatio = newRatio
+                                        boundCamera.cameraControl.setZoomRatio(newRatio)
+                                        return true
+                                    }
+                                }
+                            )
+                            val tapDetector = GestureDetector(
+                                pv.context,
+                                object : GestureDetector.SimpleOnGestureListener() {
+                                    override fun onSingleTapUp(e: MotionEvent): Boolean {
+                                        val boundCamera = camera ?: return false
+                                        val point = pv.meteringPointFactory.createPoint(e.x, e.y)
+                                        val action = FocusMeteringAction.Builder(
+                                            point,
+                                            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                                        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                                        boundCamera.cameraControl.startFocusAndMetering(action)
+                                        focusPoint = Offset(e.x, e.y)
+                                        return true
+                                    }
+                                }
+                            )
+                            pv.setOnTouchListener { _, event ->
+                                scaleDetector.onTouchEvent(event)
+                                tapDetector.onTouchEvent(event)
+                                true
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Guide frame: keep the VIN plate inside this box.
+                    // Violet-to-cyan gradient with corner accents.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth(0.86f)
+                            .aspectRatio(2.4f)
+                            .border(
+                                2.dp,
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
+                                ),
+                                RoundedCornerShape(12.dp)
+                            )
+                    ) {
+                        listOf(
+                            Alignment.TopStart, Alignment.TopEnd,
+                            Alignment.BottomStart, Alignment.BottomEnd
+                        ).forEach { corner ->
+                            Box(
+                                modifier = Modifier
+                                    .align(corner)
+                                    .size(18.dp)
+                                    .border(
+                                        3.dp,
+                                        if (corner == Alignment.TopStart ||
+                                            corner == Alignment.BottomStart
+                                        ) Color(0xFF7C6CFF) else Color(0xFF4DD8FF),
+                                        RoundedCornerShape(4.dp)
+                                    )
+                            )
+                        }
+                    }
+                    focusPoint?.let { point ->
+                        Box(
+                            modifier = Modifier
+                                .offset { androidx.compose.ui.unit.IntOffset(point.x.toInt() - 30, point.y.toInt() - 30) }
+                                .size(60.dp)
+                                .border(2.dp, Color.White, CircleShape)
+                        )
+                    }
+                    if (hasFlashUnit) {
+                        IconButton(
+                            onClick = {
+                                torchOn = !torchOn
+                                camera?.cameraControl?.enableTorch(torchOn)
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .background(
+                                    if (torchOn) Color(0xFF7C6CFF)
+                                    else Color.Black.copy(alpha = 0.45f),
+                                    CircleShape
+                                )
+                        ) {
+                            Icon(
+                                if (torchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                                contentDescription = if (torchOn) "Turn flashlight off" else "Turn flashlight on",
+                                tint = Color.White
+                            )
+                        }
+                        Text(
+                            if (torchOn) "Light on" else "Light",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 58.dp, end = 14.dp)
+                                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    // Never silent black: bind/camera errors and a
+                    // preview stream that hasn't started are shown here.
+                    if (bindError != null || streamStateLabel != "STREAMING") {
+                        Text(
+                            bindError?.let { "Camera problem: $it" }
+                                ?: "Camera starting… ${cameraStateLabel ?: ""} ${streamStateLabel ?: ""}".trim(),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                                .background(
+                                    if (bindError != null) Color(0xFF8B1E1E)
+                                    else Color.Black.copy(alpha = 0.55f),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    // Live status overlaid on the preview itself: the
+                    // result/candidate cards sit below this tall
+                    // preview in a scrolling column, so without this
+                    // a successful capture happens off-screen and
+                    // looks like nothing happened. The "Camera sees"
+                    // line shows the raw OCR text so a failing scan
+                    // is never silent.
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .padding(vertical = 8.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            when {
+                                state.saved ->
+                                    "VIN captured and saved: ${state.scannedVin}"
+                                state.scannedVin.isNotBlank() ->
+                                    "VIN captured: ${state.scannedVin}"
+                                state.candidateVin.isNotBlank() ->
+                                    "Possible VIN below — scroll down to check it"
+                                state.liveHint.isNotBlank() -> state.liveHint
+                                else -> "Fit the VIN plate inside the frame — tap to focus, pinch to zoom"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            if (state.lastSeenText.isBlank())
+                                "Camera sees: nothing readable yet"
+                            else
+                                "Camera sees: ${state.lastSeenText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.75f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (state.cameraError) {
+                    Text(
+                        "The camera couldn't start on this phone. You can still type the VIN in below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -321,189 +614,6 @@ fun VinScanScreen(
                             }
                         }
                     }
-                } else {
-                    // Camera preview — large, with a guide frame, tap to
-                    // focus, pinch to zoom, and a flashlight toggle.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(3f / 4f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .border(1.dp, AISBlue.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                    ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PreviewView(ctx).also { pv ->
-                                    // COMPATIBLE (TextureView) avoids the black
-                                    // preview SurfaceView shows inside scrolling
-                                    // containers on some Galaxy devices.
-                                    pv.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                                    pv.scaleType = PreviewView.ScaleType.FILL_CENTER
-                                    previewView = pv
-                                    val scaleDetector = ScaleGestureDetector(
-                                        ctx,
-                                        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                                            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                                                val boundCamera = camera ?: return true
-                                                val newRatio = (zoomRatio * detector.scaleFactor)
-                                                    .coerceIn(minZoom, maxZoom)
-                                                zoomRatio = newRatio
-                                                boundCamera.cameraControl.setZoomRatio(newRatio)
-                                                return true
-                                            }
-                                        }
-                                    )
-                                    val tapDetector = GestureDetector(
-                                        ctx,
-                                        object : GestureDetector.SimpleOnGestureListener() {
-                                            override fun onSingleTapUp(e: MotionEvent): Boolean {
-                                                val boundCamera = camera ?: return false
-                                                val point = pv.meteringPointFactory.createPoint(e.x, e.y)
-                                                val action = FocusMeteringAction.Builder(
-                                                    point,
-                                                    FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-                                                ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-                                                boundCamera.cameraControl.startFocusAndMetering(action)
-                                                focusPoint = Offset(e.x, e.y)
-                                                return true
-                                            }
-                                        }
-                                    )
-                                    pv.setOnTouchListener { _, event ->
-                                        scaleDetector.onTouchEvent(event)
-                                        tapDetector.onTouchEvent(event)
-                                        true
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        // Guide frame: keep the VIN plate inside this box.
-                        // Violet-to-cyan gradient with corner accents.
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .fillMaxWidth(0.86f)
-                                .aspectRatio(2.4f)
-                                .border(
-                                    2.dp,
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
-                                    ),
-                                    RoundedCornerShape(12.dp)
-                                )
-                        ) {
-                            listOf(
-                                Alignment.TopStart, Alignment.TopEnd,
-                                Alignment.BottomStart, Alignment.BottomEnd
-                            ).forEach { corner ->
-                                Box(
-                                    modifier = Modifier
-                                        .align(corner)
-                                        .size(18.dp)
-                                        .border(
-                                            3.dp,
-                                            if (corner == Alignment.TopStart ||
-                                                corner == Alignment.BottomStart
-                                            ) Color(0xFF7C6CFF) else Color(0xFF4DD8FF),
-                                            RoundedCornerShape(4.dp)
-                                        )
-                                )
-                            }
-                        }
-                        focusPoint?.let { point ->
-                            Box(
-                                modifier = Modifier
-                                    .offset { androidx.compose.ui.unit.IntOffset(point.x.toInt() - 30, point.y.toInt() - 30) }
-                                    .size(60.dp)
-                                    .border(2.dp, Color.White, CircleShape)
-                            )
-                        }
-                        if (hasFlashUnit) {
-                            IconButton(
-                                onClick = {
-                                    torchOn = !torchOn
-                                    camera?.cameraControl?.enableTorch(torchOn)
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(8.dp)
-                                    .background(
-                                        if (torchOn) Color(0xFF7C6CFF)
-                                        else Color.Black.copy(alpha = 0.45f),
-                                        CircleShape
-                                    )
-                            ) {
-                                Icon(
-                                    if (torchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
-                                    contentDescription = if (torchOn) "Turn flashlight off" else "Turn flashlight on",
-                                    tint = Color.White
-                                )
-                            }
-                            Text(
-                                if (torchOn) "Light on" else "Light",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 58.dp, end = 14.dp)
-                                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                        // Live status overlaid on the preview itself: the
-                        // result/candidate cards sit below this tall
-                        // preview in a scrolling column, so without this
-                        // a successful capture happens off-screen and
-                        // looks like nothing happened. The "Camera sees"
-                        // line shows the raw OCR text so a failing scan
-                        // is never silent.
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .padding(vertical = 8.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                when {
-                                    state.saved ->
-                                        "VIN captured and saved: ${state.scannedVin}"
-                                    state.scannedVin.isNotBlank() ->
-                                        "VIN captured: ${state.scannedVin}"
-                                    state.candidateVin.isNotBlank() ->
-                                        "Possible VIN below — scroll down to check it"
-                                    state.liveHint.isNotBlank() -> state.liveHint
-                                    else -> "Fit the VIN plate inside the frame — tap to focus, pinch to zoom"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                if (state.lastSeenText.isBlank())
-                                    "Camera sees: nothing readable yet"
-                                else
-                                    "Camera sees: ${state.lastSeenText}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.75f),
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (state.cameraError) {
-                        Text(
-                            "The camera couldn't start on this phone. You can still type the VIN in below.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StatusWarning
-                        )
-                    }
-
                 }
 
                 // Fuzzy-OCR candidate: the camera almost read a VIN.
