@@ -318,12 +318,24 @@ private fun HomeHeader(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = AISBlue,
-                modifier = Modifier.size(16.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
             Spacer(Modifier.width(6.dp))
             Text(
                 "ORION",
@@ -342,15 +354,26 @@ private fun HomeHeader(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(CosmicColors.surfaceVariant)
-                .border(1.dp, CosmicColors.divider, CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFF7C6CFF).copy(alpha = 0.35f),
+                            Color(0xFF4DD8FF).copy(alpha = 0.35f)
+                        )
+                    )
+                )
+                .border(
+                    1.5.dp,
+                    Brush.linearGradient(listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))),
+                    CircleShape
+                )
                 .clickable(onClick = onAvatarClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Default.Person,
                 contentDescription = "Settings",
-                tint = CosmicColors.textSecondary,
+                tint = CosmicColors.textPrimary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -385,11 +408,11 @@ private fun AskOrionBar(onClick: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = AISBlue,
-                        modifier = Modifier.size(22.dp)
+                    GradientIconTile(
+                        icon = Icons.Default.AutoAwesome,
+                        tileSize = 42.dp,
+                        iconSize = 24.dp,
+                        corner = 21.dp
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -477,9 +500,16 @@ private fun HealthStatusRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(12.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = scoreColor.copy(alpha = 0.7f),
+                            spotColor = scoreColor.copy(alpha = 0.7f)
+                        )
                         .clip(CircleShape)
                         .background(scoreColor)
+                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -671,6 +701,58 @@ val CarKeyFobIcon: ImageVector
         return _carKeyFobIcon!!
     }
 
+
+// ── Gradient icon tile — concept-art style ──────────────────────────────────
+// Rich violet-to-cyan fill, soft colored glow, white glyph, subtle top
+// inner highlight. Liv: icons should stand out and be easy to see, less
+// boring. Used by every home action/mini card so they read as one set.
+
+@Composable
+private fun GradientIconTile(
+    icon: ImageVector,
+    tileSize: androidx.compose.ui.unit.Dp = 60.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 30.dp,
+    corner: androidx.compose.ui.unit.Dp = 18.dp
+) {
+    Box(
+        modifier = Modifier
+            .size(tileSize)
+            .shadow(
+                elevation = 12.dp,
+                shape = RoundedCornerShape(corner),
+                ambientColor = Color(0xFF7C6CFF).copy(alpha = 0.55f),
+                spotColor = Color(0xFF4DD8FF).copy(alpha = 0.55f)
+            )
+            .clip(RoundedCornerShape(corner))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF))
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(corner)),
+        contentAlignment = Alignment.Center
+    ) {
+        // Inner highlight — light catching the top of the tile.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.55f)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)
+                    )
+                )
+        )
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
 // ── Primary card — Scan My Car, gradient treatment ──────────────────────────
 
 @Composable
@@ -703,21 +785,12 @@ private fun PrimaryScanCard(
                 .padding(16.dp)
         ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AISBlue.copy(alpha = 0.18f))
-                    .border(1.dp, AISBlue.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.QrCodeScanner,
-                    contentDescription = null,
-                    tint = AISBlue,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
+            GradientIconTile(
+                icon = Icons.Default.QrCodeScanner,
+                tileSize = 64.dp,
+                iconSize = 34.dp,
+                corner = 20.dp
+            )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -764,15 +837,7 @@ private fun HomeActionCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.linearGradient(listOf(AISBlue.copy(alpha = 0.22f), Color(0xFF4DD8FF).copy(alpha = 0.14f)))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, null, tint = AISBlue, modifier = Modifier.size(28.dp))
-                }
+                GradientIconTile(icon = icon, tileSize = 60.dp, iconSize = 32.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -840,7 +905,7 @@ private fun MiniActionCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column {
-                Icon(icon, null, tint = AISBlue, modifier = Modifier.size(24.dp))
+                GradientIconTile(icon = icon, tileSize = 48.dp, iconSize = 26.dp, corner = 15.dp)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     title,
