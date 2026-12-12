@@ -40,7 +40,7 @@ data class DashboardUiState(
     /** Keys the user saved in the vault — real count, for the key HUD. */
     val savedKeyCount: Int = 0,
     /** Name of the last adapter that connected, if any (auto-connect). */
-    val lastAdapterName: String = 
+    val lastAdapterName: String = ""
 ) {
     /** Health score from the real scan + readings; null until a scan runs. */
     val healthScore: HealthScore

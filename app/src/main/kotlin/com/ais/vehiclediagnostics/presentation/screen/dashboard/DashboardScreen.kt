@@ -726,11 +726,14 @@ private fun CoverCard(
     onTap: () -> Unit
 ) {
     val absOffset = abs(offset)
-    // ±1 peeks at 0.62×heroWidth; beyond that the card keeps travelling
-    // so ±2 rests fully off-screen (Liv: not hidden behind neighbours).
+    // ±1 neighbour is partly CUT OFF at the screen edge (Liv's GIF):
+    // centre at 0.72×heroWidth puts its outer edge past the bezel, so
+    // only a peeking strip shows beside the hero. Beyond ±1 the card
+    // keeps travelling so ±2 rests fully off-screen and only slides
+    // into view during a swipe, coming fully into view at centre.
     val translateX = sign(offset) * (
-        minOf(absOffset, 1f) * heroWidthPx * 0.62f +
-            maxOf(absOffset - 1f, 0f) * heroWidthPx * 0.95f
+        minOf(absOffset, 1f) * heroWidthPx * 0.72f +
+            maxOf(absOffset - 1f, 0f) * heroWidthPx * 1.05f
         )
     val scale = interpolate(absOffset, 1f, 0.82f, 0.68f)
     val alpha = interpolate(absOffset, 1f, 0.72f, 0.55f)
