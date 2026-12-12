@@ -145,9 +145,9 @@ private fun SavedKeyCard(
 ) {
     var showLocksmithInfo by remember { mutableStateOf(false) }
     val bitmap = remember(key.photoFileName) {
-        viewModel.photoFile(key.photoFileName)?.let { file ->
+        viewModel.photoBytes(key.photoFileName)?.let { bytes ->
             val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-            BitmapFactory.decodeFile(file.absolutePath, options)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         }
     }
 

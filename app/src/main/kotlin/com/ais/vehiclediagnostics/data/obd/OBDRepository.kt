@@ -69,6 +69,8 @@ class OBDRepository @Inject constructor(
             .map { DTC.fromRawCode(it).copy(type = DTCType.PERMANENT) }
         // Unparsed MIL stays null — never default to "light off".
         val milData = OBDResponseParser.parseMILAndDTCCount(milResponse)
+        val freezeFrame = runCatching { readFreezeFrame() }
+            .getOrElse { FreezeFrame(FreezeFrameStatus.NOT_READ) }
 
         return ScanResult(
             storedDTCs = storedDTCs,
@@ -78,8 +80,42 @@ class OBDRepository @Inject constructor(
             storedDtcsRead = stored is DtcReadResult.Read,
             pendingDtcsRead = pending is DtcReadResult.Read,
             permanentDtcsRead = permanent is DtcReadResult.Read,
+            freezeFrame = freezeFrame,
             modulesScanned = listOf("ECM", "TCM")
         )
+    }
+
+    /**
+     * Mode 02 freeze frame. Asks for the triggering DTC first; only
+     * reads snapshot PIDs when the car says one is stored. PIDs the
+     * car doesn't report are left out — never shown as zero.
+     */
+    suspend fun readFreezeFrame(): FreezeFrame {
+        requireConnected()
+        val dtcResponse = obdManager.sendCommand(OBDCommand.FreezeFrameDTC, 5000)
+        val dtc = OBDResponseParser.parseFreezeFrameDtc(dtcResponse)
+            ?: return FreezeFrame(FreezeFrameStatus.NOT_READ)
+        if (dtc == "P0000") return FreezeFrame(FreezeFrameStatus.NOT_STORED)
+        val wanted = listOf(
+            "0C" to ("Engine RPM" to "rpm"), "0D" to ("Speed" to "km/h"),
+            "05" to ("Coolant" to "°C"), "04" to ("Engine load" to "%"),
+            "11" to ("Throttle" to "%"), "0F" to ("Intake air" to "°C"),
+            "10" to ("MAF" to "g/s"), "0B" to ("Manifold pressure" to "kPa"),
+            "06" to ("Short fuel trim B1" to "%"),
+            "07" to ("Long fuel trim B1" to "%"),
+            "2F" to ("Fuel level" to "%"), "42" to ("Module voltage" to "V")
+        )
+        val values = mutableListOf<FreezeFrameValue>()
+        for ((pid, labelUnit) in wanted) {
+            val resp = runCatching {
+                obdManager.sendCommand(OBDCommand.FreezeFramePid(pid), 2000)
+            }.getOrNull() ?: continue
+            val value = OBDResponseParser.parseFreezeFrameValue(resp, pid) ?: continue
+            val text = if (pid == "0C" || pid == "0D") "%.0f".format(value)
+                else "%.1f".format(value)
+            values += FreezeFrameValue(labelUnit.first, "$text ${labelUnit.second}")
+        }
+        return FreezeFrame(FreezeFrameStatus.READ, dtc = dtc, values = values)
     }
 
     suspend fun clearDTCs(): Boolean {

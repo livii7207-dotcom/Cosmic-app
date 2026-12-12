@@ -61,6 +61,7 @@ import com.ais.vehiclediagnostics.domain.model.DTC
 import com.ais.vehiclediagnostics.domain.model.DTCSeverity
 import com.ais.vehiclediagnostics.domain.model.DTCSystem
 import com.ais.vehiclediagnostics.domain.model.DtcGuide
+import com.ais.vehiclediagnostics.domain.model.FreezeFrameStatus
 import com.ais.vehiclediagnostics.domain.model.ScanResult
 import com.ais.vehiclediagnostics.domain.model.Urgency
 import com.ais.vehiclediagnostics.presentation.components.CosmicRing
@@ -220,6 +221,39 @@ fun DiagnosticsScreen(
             if (result != null) {
                 Spacer(Modifier.height(CosmicTokens.CardGap))
                 StatusRows(result)
+
+                // Freeze frame: snapshot from when the fault set.
+                result.freezeFrame?.let { ff ->
+                    Spacer(Modifier.height(CosmicTokens.CardGap))
+                    when (ff.status) {
+                        FreezeFrameStatus.READ -> GlassCard {
+                            Text("Freeze frame", color = CosmicTokens.TextPrimary,
+                                fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("When ${ff.dtc ?: "the fault"} set",
+                                color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+                            ff.values.forEach { v ->
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(v.label, color = CosmicTokens.TextSecondary, fontSize = 13.sp)
+                                    Text(v.value, color = CosmicTokens.TextPrimary,
+                                        fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                }
+                            }
+                            if (ff.values.isEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("Car stored the code but reported no snapshot values.",
+                                    color = CosmicTokens.TextSecondary, fontSize = 13.sp)
+                            }
+                        }
+                        FreezeFrameStatus.NOT_STORED -> ModuleStatusRow(
+                            title = "Freeze frame", detail = "None stored by the car",
+                            color = CosmicTokens.TextTertiary)
+                        FreezeFrameStatus.NOT_READ -> ModuleStatusRow(
+                            title = "Freeze frame", detail = "Not read — car didn't answer",
+                            color = CosmicTokens.Amber)
+                    }
+                }
 
                 // Modules (multi-ECU discovery) — collapsed by default.
                 Spacer(Modifier.height(CosmicTokens.CardGap))

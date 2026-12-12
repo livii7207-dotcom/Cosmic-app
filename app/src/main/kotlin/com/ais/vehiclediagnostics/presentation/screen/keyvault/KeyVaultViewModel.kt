@@ -93,10 +93,14 @@ class KeyVaultViewModel @Inject constructor(
         return file to uri
     }
 
-    /** The camera photo was actually taken — keep it for the key being added. */
+    /** The camera photo was actually taken — encrypt it at rest, then keep it. */
     fun confirmPhoto() {
         val name = pendingPhotoFileName ?: return
         pendingPhotoFileName = null
+        runCatching {
+            com.ais.vehiclediagnostics.data.local.VaultCrypto
+                .encryptFileInPlace(File(File(context.filesDir, "keyvault"), name))
+        }
         _uiState.update { it.copy(photoFileName = name) }
     }
 
@@ -109,14 +113,22 @@ class KeyVaultViewModel @Inject constructor(
             context.contentResolver.openInputStream(uri)?.use { input ->
                 file.outputStream().use { output -> input.copyTo(output) }
             }
+            com.ais.vehiclediagnostics.data.local.VaultCrypto
+                .encryptFileInPlace(file)
             _uiState.update { it.copy(photoFileName = file.name) }
         } catch (_: Exception) {
             // Photo could not be read — the key can still be saved without one.
         }
     }
 
-    fun photoFile(fileName: String?): File? =
-        fileName?.let { File(File(context.filesDir, "keyvault"), it) }?.takeIf { it.exists() }
+    /** Decrypted photo bytes for display; the file on disk stays encrypted. */
+    fun photoBytes(fileName: String?): ByteArray? =
+        fileName?.let { File(File(context.filesDir, "keyvault"), it) }
+            ?.takeIf { it.exists() }
+            ?.let {
+                com.ais.vehiclediagnostics.data.local.VaultCrypto
+                    .readFileDecrypted(it)
+            }
 
     fun saveKey() {
         val state = _uiState.value

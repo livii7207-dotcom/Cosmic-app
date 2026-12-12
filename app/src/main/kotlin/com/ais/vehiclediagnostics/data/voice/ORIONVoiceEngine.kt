@@ -93,14 +93,6 @@ class ORIONVoiceEngine @Inject constructor(
     }
 
     /**
-     * Speak a CAN-bus warning
-     */
-    fun speakCanBusWarning() {
-        val message = "CAN-bus traffic too high. Waiting for a quiet window before proceeding."
-        speakIfReady(message)
-    }
-
-    /**
      * Speak a key programming instruction
      */
     fun speakKeyProgrammingInstruction() {

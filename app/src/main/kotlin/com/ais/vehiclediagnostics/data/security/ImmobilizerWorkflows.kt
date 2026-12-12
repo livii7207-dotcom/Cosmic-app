@@ -611,6 +611,29 @@ class ImmobilizerWorkflows @Inject constructor(
      * workflow and its outcome is logged. A credit is spent by the
      * caller only when this returns success.
      */
+    /**
+     * Mid-programming voltage abort check. Returns a failure message
+     * when voltage is low or unreadable, null when safe to continue.
+     * Checked between workflow steps and during the security wait —
+     * never concurrently with an enrollment command, so the adapter
+     * never sees interleaved requests.
+     */
+    private suspend fun voltageAbortReason(): String? {
+        val voltage = runCatching {
+            securityProtocol.preFlightCheck().getOrNull()?.batteryVoltage
+        }.getOrNull()
+        return when {
+            voltage == null || voltage <= 0.0 ->
+                "Aborted: battery voltage could not be read mid-programming. " +
+                    "No credit was used."
+            voltage < 12.1 ->
+                "Aborted: battery voltage dropped to ${"%.1f".format(voltage)}V " +
+                    "(needs 12.1V or more). Charge the battery and try again. " +
+                    "No credit was used."
+            else -> null
+        }
+    }
+
     suspend fun runKeyProgrammingWorkflow(
         context: WorkflowContext,
         onSecurityWait: (remainingSeconds: Int) -> Unit = {},
@@ -651,18 +674,36 @@ class ImmobilizerWorkflows @Inject constructor(
         if (waitSeconds > 0) {
             onState(ProgrammingState.SecurityWait)
             var remaining = waitSeconds
+            var lowVoltageStrikes = 0
             while (remaining > 0) {
                 onSecurityWait(remaining)
                 delay(1_000)
                 remaining--
+                if (remaining % 15 == 0 && remaining > 0) {
+                    val abort = voltageAbortReason()
+                    if (abort != null) {
+                        // One transient unread is not proof of a dying
+                        // battery; two in a row is.
+                        if (++lowVoltageStrikes >= 2) {
+                            onSecurityWait(0)
+                            return fail(abort)
+                        }
+                    } else {
+                        lowVoltageStrikes = 0
+                    }
+                }
             }
             onSecurityWait(0)
         }
+        voltageAbortReason()?.let { return fail(it) }
         onState(ProgrammingState.PreparingEnrollment)
         val prepared = prepareKeyEnrollment(ctx)
         if (prepared.isFailure) {
             return fail(prepared.exceptionOrNull()?.message ?: "Key enrollment could not be prepared.")
         }
+        // Last safe abort point: once enrollment starts, the flow
+        // always runs finalize to exit learning mode cleanly.
+        voltageAbortReason()?.let { return fail(it) }
         onState(ProgrammingState.EnrollingKey)
         val enrolled = enrollNewKey(ctx)
         if (enrolled.isFailure) {

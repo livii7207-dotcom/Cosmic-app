@@ -16,6 +16,8 @@ import javax.inject.Singleton
  * trip history, saved keys and the gas price. Everything lives in
  * SharedPreferences on this phone — no server, no account, nothing
  * leaves the device. Gson (already a dependency) handles the lists.
+ * Saved keys are the exception to plaintext: they are encrypted at
+ * rest via [VaultCrypto] (Android Keystore).
  */
 data class VehicleProfile(
     val id: String,
@@ -277,17 +279,42 @@ class LocalStore @Inject constructor(
     }
 
     // ── Saved keys (key vault) ──
+    // Encrypted at rest (AES-GCM, Android Keystore — VaultCrypto):
+    // cut codes must not sit in plaintext preferences. A legacy
+    // plaintext value is migrated to encrypted form on first read.
 
-    fun getSavedKeys(): List<SavedKey> =
-        readList(KEY_KEYS, object : TypeToken<List<SavedKey>>() {}.type)
+    fun getSavedKeys(): List<SavedKey> {
+        val raw = prefs.getString(KEY_KEYS, null) ?: return emptyList()
+        val json = if (VaultCrypto.isEncryptedText(raw)) {
+            // Undecryptable (Keystore key gone) reads as empty rather
+            // than crashing; the ciphertext is left untouched.
+            VaultCrypto.decryptText(raw) ?: return emptyList()
+        } else {
+            raw // legacy plaintext, migrated below
+        }
+        val keys = try {
+            gson.fromJson<List<SavedKey>>(
+                json, object : TypeToken<List<SavedKey>>() {}.type
+            ) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (!VaultCrypto.isEncryptedText(raw)) writeSavedKeys(keys)
+        return keys
+    }
+
+    private fun writeSavedKeys(keys: List<SavedKey>) {
+        prefs.edit()
+            .putString(KEY_KEYS, VaultCrypto.encryptText(gson.toJson(keys)))
+            .apply()
+    }
 
     fun saveKey(key: SavedKey) {
-        val updated = getSavedKeys().filter { it.id != key.id } + key
-        writeList(KEY_KEYS, updated)
+        writeSavedKeys(getSavedKeys().filter { it.id != key.id } + key)
     }
 
     fun deleteKey(id: String) {
-        writeList(KEY_KEYS, getSavedKeys().filter { it.id != id })
+        writeSavedKeys(getSavedKeys().filter { it.id != id })
     }
 
     // ── Saved scan / VIN reports (garage drawer) ──

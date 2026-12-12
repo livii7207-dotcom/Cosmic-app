@@ -431,7 +431,8 @@ class SecurityProtocol @Inject constructor(
 
     /**
      * Pre-Flight Safety Check
-     * Verifies battery voltage, CAN-bus status, and connection stability before operations.
+     * Verifies battery voltage before operations. (Bus load is not
+     * measurable through an ELM327, so it is never estimated.)
      */
     suspend fun preFlightCheck(): Result<PreFlightStatus> {
         return try {
@@ -440,18 +441,15 @@ class SecurityProtocol @Inject constructor(
             val voltageResponse = obdConnection.sendCommand(voltageCommand)
             val voltage = parseVoltageFromResponse(voltageResponse)
 
-            // Check CAN-bus load
-            val canLoadCommand = "01 92"
-            val canLoadResponse = obdConnection.sendCommand(canLoadCommand)
-            val canLoad = parseCanLoadFromResponse(canLoadResponse)
-
+            // No CAN-bus load figure: an ELM327 cannot measure bus
+            // load, and PID 01 92 is not a bus-load PID. Safety is
+            // decided on real voltage only — never an invented %.
             val status = PreFlightStatus(
                 batteryVoltage = voltage,
-                canBusLoad = canLoad,
-                isReady = voltage >= 12.1 && canLoad < 80.0,
+                isReady = voltage >= 12.1,
                 warnings = mutableListOf<String>().apply {
-                    if (voltage < 12.1) add("Battery voltage too low for safe operation")
-                    if (canLoad > 80.0) add("CAN-bus traffic too high; waiting for quiet window")
+                    if (voltage <= 0.0) add("Battery voltage could not be read")
+                    else if (voltage < 12.1) add("Battery voltage too low for safe operation")
                 }.toList()
             )
 
@@ -482,23 +480,15 @@ class SecurityProtocol @Inject constructor(
     }
 
     private fun parseVoltageFromResponse(response: String): Double {
-        // OBD voltage is encoded as (A * 256 + B) / 1000
-        val bytes = parseSeedFromResponse(response)
-        return if (bytes.size >= 2) {
-            ((bytes[0].toInt() and 0xFF) * 256 + (bytes[1].toInt() and 0xFF)) / 1000.0
-        } else {
-            0.0
-        }
-    }
-
-    private fun parseCanLoadFromResponse(response: String): Double {
-        // CAN load is a percentage (0-100)
-        val bytes = parseSeedFromResponse(response)
-        return if (bytes.isNotEmpty()) {
-            (bytes[0].toInt() and 0xFF) * 100.0 / 255.0
-        } else {
-            0.0
-        }
+        // Reply is 41 42 A B; voltage = (A * 256 + B) / 1000.
+        // The 41 42 header must be skipped — decoding it as data
+        // produced a nonsense voltage that always passed the gate.
+        val clean = response.replace(" ", "").uppercase()
+        val idx = clean.indexOf("4142")
+        if (idx < 0 || idx + 8 > clean.length) return 0.0
+        val a = clean.substring(idx + 4, idx + 6).toIntOrNull(16) ?: return 0.0
+        val b = clean.substring(idx + 6, idx + 8).toIntOrNull(16) ?: return 0.0
+        return ((a * 256) + b) / 1000.0
     }
 }
 
@@ -512,7 +502,6 @@ data class SeedKeyResult(
 
 data class PreFlightStatus(
     val batteryVoltage: Double,
-    val canBusLoad: Double,
     val isReady: Boolean,
     val warnings: List<String>
 )

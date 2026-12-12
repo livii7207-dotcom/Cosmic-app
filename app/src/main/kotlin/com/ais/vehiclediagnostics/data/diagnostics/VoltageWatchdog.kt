@@ -2,8 +2,6 @@ package com.ais.vehiclediagnostics.data.diagnostics
 
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.domain.model.PID
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,12 +9,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * VoltageWatchdog: Monitors battery voltage and CAN-bus load to ensure safe operation
- * before executing security-critical operations like key programming.
+ * VoltageWatchdog: battery-voltage safety gate for key programming.
  *
- * Safety thresholds:
- * - Battery voltage must be >= 12.1V (programming at lower voltage can corrupt ECU)
- * - CAN-bus load must be < 80% (ensures messages aren't lost during critical handshakes)
+ * Programming at low voltage can corrupt an ECU, so operations
+ * require >= 12.1V, checked before starting and again mid-workflow
+ * (see ImmobilizerWorkflows). Voltage is the real PID 01 42 reading;
+ * when it can't be read the gate fails closed.
+ *
+ * There is deliberately no CAN-bus load figure: an ELM327 cannot
+ * measure bus load, so the app never invents one or decides safety
+ * on it.
  */
 @Singleton
 class VoltageWatchdog @Inject constructor(
@@ -28,100 +30,44 @@ class VoltageWatchdog @Inject constructor(
 
     companion object {
         const val MIN_SAFE_VOLTAGE = 12.1
-        const val MAX_SAFE_CAN_LOAD = 80.0
-        const val QUIET_WINDOW_TIMEOUT_MS = 500
     }
 
-    /**
-     * Perform a pre-flight check before executing a critical operation
-     * Returns true if safe to proceed, false otherwise.
-     */
+    /** Real module voltage in volts, or null when the car didn't report it. */
+    suspend fun currentVoltage(): Double? = try {
+        obdRepository.readLiveValues(listOf(PID.CONTROL_MODULE_VOLTAGE))[
+            PID.CONTROL_MODULE_VOLTAGE
+        ]?.value?.takeIf { it > 0.0 }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** True only when voltage was actually read and is safe. */
     suspend fun isOperationSafe(): Boolean {
-        return try {
-            val voltage = getCurrentVoltage()
-            val canLoad = getCurrentCanLoad()
-
-            val isSafe = voltage >= MIN_SAFE_VOLTAGE && canLoad <= MAX_SAFE_CAN_LOAD
-
-            _watchdogStatus.emit(WatchdogStatus(
-                batteryVoltage = voltage,
-                canBusLoad = canLoad,
+        val voltage = currentVoltage()
+        val isSafe = voltage != null && voltage >= MIN_SAFE_VOLTAGE
+        _watchdogStatus.emit(
+            WatchdogStatus(
+                batteryVoltage = voltage ?: 0.0,
                 isSafe = isSafe,
-                warnings = buildWarnings(voltage, canLoad)
-            ))
-
-            isSafe
-        } catch (e: Exception) {
-            _watchdogStatus.emit(WatchdogStatus(
-                isSafe = false,
-                error = "Failed to check system status: ${e.message}"
-            ))
-            false
-        }
-    }
-
-    /**
-     * Wait for a "quiet window" on the CAN-bus
-     * Ensures that the bus isn't flooded with traffic before sending critical commands.
-     */
-    suspend fun waitForQuietWindow(): Boolean {
-        val startTime = System.currentTimeMillis()
-        while (System.currentTimeMillis() - startTime < QUIET_WINDOW_TIMEOUT_MS) {
-            val canLoad = getCurrentCanLoad()
-            if (canLoad < 50.0) {
-                return true // Quiet window found
-            }
-            kotlinx.coroutines.delay(50)
-        }
-        return false // Timeout waiting for quiet window
-    }
-
-    /**
-     * Get current battery voltage from OBD
-     */
-    private suspend fun getCurrentVoltage(): Double {
-        return try {
-            // Voltage is typically read via PID 0x42 (Control Module Voltage)
-            val response = obdRepository.getSecurityStatus()
-            response.ignitionState // We can also use this as a proxy if needed, but the status has battery info? No, it doesn't.
-            // Let's use the actual PID read logic from the repo
-            val liveData = obdRepository.getLiveDataStream(listOf(PID.CONTROL_MODULE_VOLTAGE))
-            // This is a flow, so we take the first emission
-            val dataMap = liveData.first()
-            dataMap[PID.CONTROL_MODULE_VOLTAGE]?.value ?: 0.0
-        } catch (e: Exception) {
-            0.0
-        }
-    }
-
-    /**
-     * Get current CAN-bus load percentage
-     */
-    private suspend fun getCurrentCanLoad(): Double {
-        return try {
-            // CAN load is typically read via PID 0x92
-            // For now, return a simulated value; integrate with real OBD data
-            50.0 // Placeholder
-        } catch (e: Exception) {
-            0.0
-        }
-    }
-
-    private fun buildWarnings(voltage: Double, canLoad: Double): List<String> {
-        val warnings = mutableListOf<String>()
-        if (voltage < MIN_SAFE_VOLTAGE) {
-            warnings.add("Battery voltage too low ($voltage V). Connect a charger before proceeding.")
-        }
-        if (canLoad > MAX_SAFE_CAN_LOAD) {
-            warnings.add("CAN-bus traffic too high ($canLoad%). Waiting for a quiet window...")
-        }
-        return warnings
+                warnings = when {
+                    voltage == null -> listOf(
+                        "Battery voltage could not be read. " +
+                            "Check the adapter connection, then try again."
+                    )
+                    voltage < MIN_SAFE_VOLTAGE -> listOf(
+                        "Battery voltage too low (${"%.1f".format(voltage)}V). " +
+                            "Connect a charger before proceeding."
+                    )
+                    else -> emptyList()
+                }
+            )
+        )
+        return isSafe
     }
 }
 
 data class WatchdogStatus(
     val batteryVoltage: Double = 0.0,
-    val canBusLoad: Double = 0.0,
     val isSafe: Boolean = false,
     val warnings: List<String> = emptyList(),
     val error: String? = null

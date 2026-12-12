@@ -46,6 +46,10 @@ sealed class OBDCommand(val command: String) {
     object FuelRate : OBDCommand("01 5E")
     object ReadinessMoniorsStatus : OBDCommand("01 41")
 
+    // --- OBD-II Mode 02 (Freeze Frame, frame 0) ---
+    object FreezeFrameDTC : OBDCommand("02 02 00")
+    class FreezeFramePid(pidCode: String) : OBDCommand("02 $pidCode 00")
+
     // --- OBD-II Mode 03 (Stored DTCs) ---
     object RequestStoredDTCs : OBDCommand("03")
 
@@ -565,6 +569,41 @@ object OBDResponseParser {
     fun parseKeyPinByte(response: OBDResponse): Int? =
         parseUDSFirstByte(response, "62D001")
             ?: parseUDSFirstByte(response, "62F197")
+
+    /**
+     * Mode 02 PID 02: the DTC that triggered the freeze frame.
+     * Reply is 42 02 00 + 2 code bytes. Null = car didn't answer;
+     * "P0000" = answered, no freeze frame stored.
+     */
+    fun parseFreezeFrameDtc(response: OBDResponse): String? {
+        val bytes = extractDataBytes(response, "420200") ?: return null
+        if (bytes.size < 2) return null
+        if (bytes[0] == "00" && bytes[1] == "00") return "P0000"
+        return decodeDTCBytes(bytes[0] + bytes[1])
+    }
+
+    /**
+     * Mode 02 value for a PID: reply 42 <pid> 00 + data, same SAE
+     * formulas as Mode 01. Null when the car doesn't report it.
+     */
+    fun parseFreezeFrameValue(response: OBDResponse, pidCode: String): Double? {
+        val bytes = extractDataBytes(response, "42${pidCode}00") ?: return null
+        if (bytes.isEmpty()) return null
+        val a = bytes[0].toIntOrNull(16) ?: return null
+        val b = if (bytes.size > 1) bytes[1].toIntOrNull(16) ?: return null else 0
+        return when (pidCode) {
+            "04", "11", "2F" -> a * 100.0 / 255.0
+            "05", "0F" -> a - 40.0
+            "06", "07", "08", "09" -> a * 100.0 / 128.0 - 100.0
+            "0B", "33" -> a.toDouble()
+            "0C" -> ((a * 256) + b) / 4.0
+            "0D" -> a.toDouble()
+            "0E" -> a / 2.0 - 64.0
+            "10" -> ((a * 256) + b) / 100.0
+            "42" -> ((a * 256) + b) / 1000.0
+            else -> null
+        }
+    }
 
     private fun extractDataBytes(response: OBDResponse, prefix: String): List<String>? {
         if (response.isError || response.isNoData) return null
