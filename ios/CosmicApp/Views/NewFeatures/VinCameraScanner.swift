@@ -5,8 +5,11 @@ import Vision
 
 // Camera VIN scanner: barcode first, OCR fallback.
 //
-// Point at the door-jamb VIN barcode (Code 39) — or a QR / Data
-// Matrix code carrying the VIN — and a check-digit-valid read
+// Windshield first: most people go to the VIN plate at the base of
+// the windshield (driver's side), so that is what the guidance
+// asks for; the door-jamb barcode (Code 39) — or a QR / Data
+// Matrix code carrying the VIN — is the alternative. A
+// check-digit-valid read
 // captures instantly with haptic + visual success feedback, like a
 // barcode scanner: point, capture, done — VinScanView then saves it
 // into the buyer's report with zero taps. When no barcode is
@@ -31,7 +34,7 @@ final class VinCameraController: NSObject, ObservableObject {
     @Published private(set) var candidate: VinValidator.Candidate? = nil
     /// Raw text the camera most recently read, shown live.
     @Published private(set) var lastSeenText: String = ""
-    @Published private(set) var liveHint: String = "Point at the VIN barcode"
+    @Published private(set) var liveHint: String = "Point at the VIN plate at the base of the windshield — or the door-jamb barcode"
     @Published private(set) var torchOn: Bool = false
     @Published private(set) var hasTorch: Bool = false
 
@@ -160,7 +163,7 @@ final class VinCameraController: NSObject, ObservableObject {
         foundVin = nil
         candidate = nil
         lastSeenText = ""
-        liveHint = "Point at the VIN barcode"
+        liveHint = "Point at the VIN plate at the base of the windshield — or the door-jamb barcode"
         start()
     }
 
@@ -177,7 +180,7 @@ final class VinCameraController: NSObject, ObservableObject {
             stateLock.unlock()
         }
         candidate = nil
-        liveHint = "Point at the VIN barcode"
+        liveHint = "Point at the VIN plate at the base of the windshield — or the door-jamb barcode"
     }
 
     func toggleTorch() {
@@ -305,7 +308,7 @@ final class VinCameraController: NSObject, ObservableObject {
             } else if sawText {
                 self.liveHint = "I can see text but can't read it yet — hold steady, move closer, and keep the VIN inside the frame."
             } else {
-                self.liveHint = "Point at the VIN barcode"
+                self.liveHint = "Point at the VIN plate at the base of the windshield — or the door-jamb barcode"
             }
         }
     }
@@ -500,15 +503,20 @@ struct VinCameraView: View {
                         Button {
                             controller.toggleTorch()
                         } label: {
-                            Image(systemName: controller.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(.white)
-                                .padding(10)
-                                .background(Color.black.opacity(0.55))
-                                .clipShape(Circle())
+                            HStack(spacing: 5) {
+                                Image(systemName: controller.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text("Flash")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.black.opacity(0.55))
+                            .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(controller.torchOn ? "Turn flash off" : "Turn flash on")
+                        .accessibilityLabel(controller.torchOn ? "Turn flashlight off" : "Turn flashlight on")
                     }
                 }
                 Spacer()

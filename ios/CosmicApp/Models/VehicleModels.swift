@@ -54,6 +54,10 @@ struct VehicleInfo: Equatable {
     var year: Int = 0
     var engineDisplacement: String = ""
     var fuelType: String = ""
+    /// From NHTSA vPIC VIN decode; blank until decoded. Feeds the
+    /// matching car hero silhouette.
+    var bodyClass: String = ""
+    var trim: String = ""
     var protocol_: OBDProtocol = .auto
     var ecuAddress: String = ""
 

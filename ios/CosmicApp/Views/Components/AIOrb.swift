@@ -5,6 +5,7 @@ struct AIOrb: View {
     var size: CGFloat = 80
     var onTap: (() -> Void)? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulseScale: CGFloat = 1.0
     @State private var rotationAngle: Double = 0
     @State private var glowOpacity: Double = 0.4
@@ -85,6 +86,13 @@ struct AIOrb: View {
     }
 
     private func startAnimations() {
+        // Reduce Motion: hold still at the resting size.
+        guard !reduceMotion else {
+            pulseScale = 1.0
+            glowOpacity = 0.4
+            rotationAngle = 0
+            return
+        }
         withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
             switch state {
             case .idle:

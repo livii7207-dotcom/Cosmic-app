@@ -2,24 +2,31 @@ import SwiftUI
 
 // ── Home feed ───────────────────────────────────────────────────────────────
 //
-// Matches the Android home (DashboardScreen.kt) and the reference home
-// Liv sent: COSMIC header with connection pill, ORION pill and avatar;
-// an Ask ORION bar; one slim health status row (small dot + plain words,
-// score only as small "Health 92/100" text — no ring, no giant number);
+// Matches Android #70 home (DashboardScreen.kt): COSMIC header with
+// connection pill, ORION pill and avatar; an Ask ORION bar; the
+// matching car hero ONLY once the app knows the car (year + make from
+// VIN/connection, silhouette for its body style — never a generic
+// placeholder car, Liv Dec 12, 2026); one slim health status row
+// (small dot + plain words, score only as small "Health 92/100" text
+// — no ring, no giant number, unknown stays grey, never fake green);
 // then the three big cards in order — Scan My Car (primary), Program a
-// Spare Key, Check a Car Before Buying — then the smaller tools. No My
-// Cars card (Liv: not needed), no bottom nav, no car map, no car
-// graphic at all. Every line on this screen comes from a real
-// scan/reading; a value the car didn't report shows as "not read",
-// never as a made-up number. The "Quick scan · 45s" chip is label copy
-// from the reference — the scan takes as long as it takes, nothing in
-// code promises 45 seconds.
+// Spare Key, Check a Car Before Buying — then the smaller tools. Each
+// card has its own gradient colours (AppTheme palettes) on a glassy
+// gradient-border card with a big colourful icon tile. No My Cars
+// card, no bottom nav, no car map. Every line on this screen comes
+// from a real scan/reading; a value the car didn't report shows as
+// "not read", never as a made-up number. The "Quick scan · 45s" chip
+// is label copy from the reference — the scan takes as long as it
+// takes, nothing in code promises 45 seconds.
 //
-// Scrolling is a single ScrollView — no nested scrollables — so it stays
-// smooth like a long Apple settings page.
+// Scrolling is a single ScrollView with a LazyVStack — no nested
+// scrollables — so it stays smooth like a long Apple settings page.
+// Entrance stagger and press-scale respect Reduce Motion via
+// @Environment(\.accessibilityReduceMotion).
 
 struct DashboardView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var vm = DashboardViewModel()
     @State private var entered = false
     @State private var showWhy = false
@@ -28,74 +35,106 @@ struct DashboardView: View {
     /// Opens the connection screen (set by ContentView).
     var onConnectionTap: () -> Void = {}
 
+    private var pressStyle: PressScaleButtonStyle {
+        PressScaleButtonStyle(motionEnabled: !reduceMotion)
+    }
+
+    /// The car the app currently knows about, if any. Year/make/model
+    /// come from the live OBD session (VIN decode / connected adapter
+    /// / demo). TODO: iOS VehicleInfo has no bodyClass yet (Android
+    /// fills it from vPIC VIN decode) — pass it to CarHeroView here
+    /// once VIN decode lands; until then the classifier falls back to
+    /// make/model keywords, exactly like Android without a body class.
+    private var vehicleInfo: VehicleInfo { obdManager.session.vehicleInfo }
+
+    private var knowsCar: Bool {
+        vehicleInfo.year > 0
+            && !vehicleInfo.make.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 16) {
                 homeHeader
-                    .staggeredEntrance(entered: entered, index: 0)
+                    .staggeredEntrance(entered: entered, index: 0, motionEnabled: !reduceMotion)
 
                 askOrionBar
-                    .staggeredEntrance(entered: entered, index: 1)
+                    .staggeredEntrance(entered: entered, index: 1, motionEnabled: !reduceMotion)
+
+                // Matching car hero — only once the app knows the car.
+                // Unknown car: nothing, no placeholder.
+                if knowsCar {
+                    CarHeroView(
+                        year: vehicleInfo.year,
+                        make: vehicleInfo.make,
+                        model: vehicleInfo.model,
+                        bodyClass: vehicleInfo.bodyClass,
+                        vin: vehicleInfo.vin
+                    )
+                    .staggeredEntrance(entered: entered, index: 2, motionEnabled: !reduceMotion)
+                }
 
                 if let error = vm.scanError {
                     errorBanner(message: error)
                 }
 
                 healthStatusRow
-                    .staggeredEntrance(entered: entered, index: 2)
+                    .staggeredEntrance(entered: entered, index: 3, motionEnabled: !reduceMotion)
 
                 primaryScanCard
-                    .staggeredEntrance(entered: entered, index: 3)
+                    .staggeredEntrance(entered: entered, index: 4, motionEnabled: !reduceMotion)
 
                 NavigationLink(value: HomeDestination.security) {
                     homeActionCard(
-                        icon: AnyView(CarKeyFobIcon(color: AppTheme.accent).frame(width: 28, height: 28)),
+                        icon: AnyView(CarKeyFobIcon(color: .white).frame(width: 32, height: 32)),
+                        palette: AppTheme.keyCard,
                         title: "Program a Spare Key",
                         subtitle: "Add or program physical key or push-to-start fob",
                         chips: ["$19.99 · No subscription"]
                     )
                 }
-                .buttonStyle(PressScaleButtonStyle())
-                .staggeredEntrance(entered: entered, index: 4)
+                .buttonStyle(pressStyle)
+                .staggeredEntrance(entered: entered, index: 5, motionEnabled: !reduceMotion)
 
                 NavigationLink(value: HomeDestination.prePurchase) {
                     homeActionCard(
                         icon: AnyView(Image(systemName: "checkmark.shield.fill")
-                            .font(.system(size: 28))
-                            .foregroundColor(AppTheme.accent)),
+                            .font(.system(size: 32))
+                            .foregroundColor(.white)),
+                        palette: AppTheme.checkCard,
                         title: "Check a Car Before Buying",
                         subtitle: "Pre-purchase inspection, VIN history & red flags",
                         chips: ["Used-car check"]
                     )
                 }
-                .buttonStyle(PressScaleButtonStyle())
-                .staggeredEntrance(entered: entered, index: 5)
+                .buttonStyle(pressStyle)
+                .staggeredEntrance(entered: entered, index: 6, motionEnabled: !reduceMotion)
 
                 HStack {
                     Text("More")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.cosmicHeadline)
                         .foregroundColor(AppTheme.textPrimary)
                     Spacer()
                 }
-                .staggeredEntrance(entered: entered, index: 6)
+                .staggeredEntrance(entered: entered, index: 7, motionEnabled: !reduceMotion)
 
                 HStack(spacing: 16) {
-                    miniActionCard(icon: "map.fill", title: "Trips", destination: .trips)
-                    miniActionCard(icon: nil, title: "My saved keys", destination: .keyVault, fob: true)
+                    miniActionCard(icon: "map.fill", title: "Trips", destination: .trips, palette: AppTheme.tripsCard)
+                    miniActionCard(icon: nil, title: "My saved keys", destination: .keyVault, palette: AppTheme.savedKeysCard, fob: true)
                 }
-                .staggeredEntrance(entered: entered, index: 7)
+                .staggeredEntrance(entered: entered, index: 8, motionEnabled: !reduceMotion)
 
                 HStack(spacing: 16) {
-                    miniActionCard(icon: "qrcode.viewfinder", title: "Scan VIN", destination: .vinScan)
-                    miniActionCard(icon: "speedometer", title: "Live Data", destination: .liveData)
+                    miniActionCard(icon: "qrcode.viewfinder", title: "Scan VIN", destination: .vinScan, palette: AppTheme.scanVinCard)
+                    miniActionCard(icon: "speedometer", title: "Live Data", destination: .liveData, palette: AppTheme.liveDataCard)
                 }
-                .staggeredEntrance(entered: entered, index: 8)
+                .staggeredEntrance(entered: entered, index: 9, motionEnabled: !reduceMotion)
 
                 HStack(spacing: 16) {
-                    miniActionCard(icon: "leaf.fill", title: "Emissions", destination: .emissions)
-                    miniActionCard(icon: "gearshape.fill", title: "Settings", destination: .settings)
+                    miniActionCard(icon: "leaf.fill", title: "Emissions", destination: .emissions, palette: AppTheme.emissionsCard)
+                    miniActionCard(icon: "gearshape.fill", title: "Settings", destination: .settings, palette: AppTheme.settingsCard)
                 }
-                .staggeredEntrance(entered: entered, index: 9)
+                .staggeredEntrance(entered: entered, index: 10, motionEnabled: !reduceMotion)
 
                 // Breathing room at the end so the last card never sits
                 // against the bottom edge.
@@ -105,6 +144,7 @@ struct DashboardView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
         }
+        .scrollIndicators(.hidden)
         .background(AppTheme.background)
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
@@ -123,11 +163,11 @@ struct DashboardView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("COSMIC")
-                    .font(.system(size: 28, weight: .heavy))
+                    .font(.cosmicLargeTitle)
                     .tracking(2)
                     .foregroundColor(AppTheme.textPrimary)
                 Text("Automotive Intelligence")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.cosmicCaption)
                     .tracking(1)
                     .foregroundColor(AppTheme.textSecondary)
 
@@ -138,17 +178,17 @@ struct DashboardView: View {
                             .fill(vm.isConnected ? AppTheme.statusGood : AppTheme.textDim)
                             .frame(width: 8, height: 8)
                         Text(connectionText)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.cosmicCaption)
                             .foregroundColor(AppTheme.textSecondary)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(AppTheme.surfaceVariant)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 20)
-                            .stroke(AppTheme.divider, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(AppTheme.divider, lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -158,11 +198,12 @@ struct DashboardView: View {
             // ORION pill — opens AI chat.
             NavigationLink(value: HomeDestination.assistant) {
                 HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 16))
-                        .foregroundColor(AppTheme.accent)
+                    GradientIconTile(palette: AppTheme.orionCard, size: 24, cornerRadius: 12) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 14, weight: .bold))
+                    }
                     Text("ORION")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.cosmic(12, weight: .bold))
                         .tracking(1)
                         .foregroundColor(AppTheme.textPrimary)
                 }
@@ -170,10 +211,10 @@ struct DashboardView: View {
                 .padding(.vertical, 8)
                 .background(AppTheme.surfaceVariant)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 20)
-                        .stroke(AppTheme.divider, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(AppTheme.divider, lineWidth: 1)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(.plain)
 
@@ -182,11 +223,29 @@ struct DashboardView: View {
             NavigationLink(value: HomeDestination.settings) {
                 ZStack {
                     Circle()
-                        .fill(AppTheme.surfaceVariant)
-                        .overlay(Circle().stroke(AppTheme.divider, lineWidth: 1))
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    AppTheme.accent.opacity(0.35),
+                                    AppTheme.orionCyan.opacity(0.35)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            Circle().strokeBorder(
+                                LinearGradient(
+                                    colors: [AppTheme.accent, AppTheme.orionCyan],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.5
+                            )
+                        )
                     Image(systemName: "person.fill")
                         .font(.system(size: 22))
-                        .foregroundColor(AppTheme.textSecondary)
+                        .foregroundColor(AppTheme.textPrimary)
                 }
                 .frame(width: 40, height: 40)
             }
@@ -196,9 +255,12 @@ struct DashboardView: View {
     }
 
     private var connectionText: String {
+        // Only name the car once year + make are actually known —
+        // displayName falls back to "Unknown Vehicle", which must
+        // never be presented as the car's name.
         if vm.isConnected {
-            return vm.vehicleName.isEmpty ? "Connected" : "Connected · \(vm.vehicleName)"
-        } else if vm.hasVIN {
+            return knowsCar ? "Connected · \(vm.vehicleName)" : "Connected"
+        } else if vm.hasVIN && knowsCar {
             return "Not connected · \(vm.vehicleName)"
         } else {
             return "Not connected"
@@ -210,15 +272,16 @@ struct DashboardView: View {
     private var askOrionBar: some View {
         NavigationLink(value: HomeDestination.assistant) {
             HStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 22))
-                    .foregroundColor(AppTheme.accent)
+                GradientIconTile(palette: AppTheme.orionCard, size: 42, cornerRadius: 21) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 24, weight: .semibold))
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask ORION anything...")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.cosmic(17, weight: .semibold))
                         .foregroundColor(AppTheme.textPrimary)
                     Text("Tap or say \"Hey Orion\"")
-                        .font(.system(size: 13))
+                        .font(.cosmic(13, weight: .medium))
                         .foregroundColor(AppTheme.textSecondary)
                 }
                 Spacer()
@@ -228,21 +291,9 @@ struct DashboardView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            .background(AppTheme.card)
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(
-                        LinearGradient(
-                            colors: [AppTheme.accent, AppTheme.orionCyan],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        lineWidth: 1.5
-                    )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .cosmicGlassCard(AppTheme.orionCard, cornerRadius: 20, glow: true)
         }
-        .buttonStyle(PressScaleButtonStyle())
+        .buttonStyle(pressStyle)
     }
 
     // MARK: - Honest error state (was silently swallowed before)
@@ -253,95 +304,140 @@ struct DashboardView: View {
                 .foregroundColor(AppTheme.statusCritical)
                 .font(.system(size: 22))
             Text(message)
-                .font(.system(size: 13))
+                .font(.cosmic(13, weight: .medium))
                 .foregroundColor(AppTheme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Retry") {
                 Task { await vm.runFullScan() }
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.cosmic(13, weight: .bold))
             .foregroundColor(AppTheme.accent)
         }
         .padding(16)
-        .background(AppTheme.card)
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(AppTheme.statusCritical.opacity(0.4), lineWidth: 1)
+        .cosmicGlassCard(
+            colors: [
+                AppTheme.statusCritical.opacity(0.5),
+                AppTheme.statusCritical.opacity(0.25)
+            ],
+            cornerRadius: 24
         )
-        .clipShape(RoundedRectangle(cornerRadius: 24))
     }
 
     // MARK: - Health status row — small dot + plain words, no ring
+    //
+    // Quiet on purpose. Before any scan the health is unknown: grey
+    // dot, "not checked yet", no score — the computed score defaults
+    // to 100 on an empty scan, and showing that as green would be a
+    // fake all-clear. The score and its thin bar appear only once a
+    // real scan has landed.
+
+    private var healthColor: Color {
+        if !vm.hasScanned { return AppTheme.statusUnknown }
+        if vm.healthScore.readFailed { return AppTheme.statusWarning }
+        let score = vm.healthScore.score
+        if score >= 75 { return AppTheme.statusGood }
+        if score >= 50 { return AppTheme.statusWarning }
+        return AppTheme.statusCritical
+    }
+
+    private var healthVerdict: String {
+        if vm.isScanning && !vm.hasScanned { return "Checking vehicle…" }
+        if !vm.hasScanned { return "Health not checked yet" }
+        return vm.healthScore.verdict
+    }
 
     private var healthStatusRow: some View {
         let score = vm.healthScore.score
-        let scoreColor = scoreColor(for: score)
+        let scoreColor = healthColor
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(scoreColor)
                     .frame(width: 10, height: 10)
-                Text(vm.isScanning && !vm.hasScanned ? "Checking vehicle…" : vm.healthScore.verdict)
-                    .font(.system(size: 17, weight: .bold))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.4), lineWidth: 1))
+                    .shadow(
+                        color: vm.hasScanned && !AppTheme.isLight
+                            ? scoreColor.opacity(0.7)
+                            : Color.clear,
+                        radius: 6
+                    )
+                Text(healthVerdict)
+                    .font(.cosmicHeadline)
                     .foregroundColor(AppTheme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if vm.hasScanned {
                     HStack(spacing: 2) {
                         Text("Health ")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.cosmicCaption)
                             .foregroundColor(scoreColor)
                         CountUpText(value: Double(score))
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.cosmicCaption)
                             .foregroundColor(scoreColor)
-                            .animation(cosmicMotionEnabled ? .easeOut(duration: 0.65) : nil, value: score)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.65), value: score)
                         Text("/100")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.cosmicCaption)
                             .foregroundColor(scoreColor)
                     }
                 }
             }
 
             Text(factsLine)
-                .font(.system(size: 13))
+                .font(.cosmic(13, weight: .medium))
                 .foregroundColor(AppTheme.textSecondary)
                 .padding(.leading, 18)
 
-            if vm.healthScore.readFailed && !vm.healthScore.missing.isEmpty {
+            if vm.hasScanned {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(AppTheme.surfaceVariant)
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(AppTheme.orionCard.horizontalGradient)
+                            .frame(width: geo.size.width * CGFloat(min(max(score, 0), 100)) / 100)
+                    }
+                }
+                .frame(height: 6)
+                .padding(.leading, 18)
+                .padding(.top, 4)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.65), value: score)
+            }
+
+            if vm.hasScanned && vm.healthScore.readFailed && !vm.healthScore.missing.isEmpty {
                 Text("Couldn't read: \(vm.healthScore.missing.joined(separator: ", ")). Try the scan again.")
-                    .font(.system(size: 13))
+                    .font(.cosmic(13, weight: .medium))
                     .foregroundColor(AppTheme.textSecondary)
                     .padding(.leading, 18)
             }
 
-            if !vm.healthScore.deductions.isEmpty {
+            if vm.hasScanned && !vm.healthScore.deductions.isEmpty {
                 Button(showWhy ? "Hide why" : "See why") {
                     showWhy.toggle()
                 }
-                .font(.system(size: 13, weight: .semibold))
+                .font(.cosmic(13, weight: .bold))
                 .foregroundColor(AppTheme.accent)
                 .padding(.leading, 18)
             }
 
-            if showWhy {
+            if showWhy && vm.hasScanned {
                 Divider()
                     .background(AppTheme.divider)
                     .padding(.vertical, 8)
                 Text("What cost points (from the last scan):")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.cosmicCaption)
                     .foregroundColor(AppTheme.textSecondary)
                 if vm.healthScore.deductions.isEmpty {
                     Text("Nothing cost points — everything the car reported looked good.")
-                        .font(.system(size: 13))
+                        .font(.cosmic(13, weight: .medium))
                         .foregroundColor(AppTheme.textSecondary)
                 } else {
                     ForEach(vm.healthScore.deductions, id: \.label) { row in
                         HStack {
                             Text(row.label)
-                                .font(.system(size: 13))
+                                .font(.cosmic(13, weight: .medium))
                                 .foregroundColor(AppTheme.textPrimary)
                             Spacer()
                             Text("−\(row.pointsLost)")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.cosmic(13, weight: .bold))
                                 .foregroundColor(AppTheme.statusWarning)
                         }
                         .padding(.vertical, 3)
@@ -351,12 +447,6 @@ struct DashboardView: View {
         }
         .padding(16)
         .cosmicCard()
-    }
-
-    private func scoreColor(for score: Int) -> Color {
-        if score >= 75 { return AppTheme.statusGood }
-        if score >= 50 { return AppTheme.statusWarning }
-        return AppTheme.statusCritical
     }
 
     // One facts line, each part honest about "not read". Never a 0 that
@@ -408,27 +498,19 @@ struct DashboardView: View {
             }
         } label: {
             HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(AppTheme.accent.opacity(0.18))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16)
-                                .stroke(AppTheme.accent.opacity(0.4), lineWidth: 1)
-                        )
+                GradientIconTile(palette: AppTheme.scanCard, size: 64, cornerRadius: 20) {
                     Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 28))
-                        .foregroundColor(AppTheme.accent)
+                        .font(.system(size: 34, weight: .semibold))
                 }
-                .frame(width: 56, height: 56)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Scan My Car")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.cosmicTitle)
                         .foregroundColor(AppTheme.textPrimary)
                     Text(vm.isConnected
                          ? "Run a full live diagnostic scan & code check"
                          : "Connect your adapter, then run a full scan")
-                        .font(.system(size: 13))
+                        .font(.cosmic(13, weight: .medium))
                         .foregroundColor(AppTheme.textSecondary)
                     homeChip("Quick scan · 45s")
                         .padding(.top, 8)
@@ -436,50 +518,35 @@ struct DashboardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 22))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundColor(AppTheme.textDim)
             }
             .padding(16)
-            .background(
-                LinearGradient(
-                    colors: [AppTheme.accent.opacity(0.16), AppTheme.orionCyan.opacity(0.16)],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(
-                        LinearGradient(
-                            colors: [AppTheme.accent, AppTheme.orionCyan],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        lineWidth: 1.5
-                    )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .cosmicGlassCard(AppTheme.scanCard, cornerRadius: 20, glow: true)
         }
-        .buttonStyle(PressScaleButtonStyle())
+        .buttonStyle(pressStyle)
     }
 
     // MARK: - Big home action card — one job, one tap, full width
 
-    private func homeActionCard(icon: AnyView, title: String, subtitle: String, chips: [String] = []) -> some View {
+    private func homeActionCard(
+        icon: AnyView,
+        palette: AppTheme.CardGradient,
+        title: String,
+        subtitle: String,
+        chips: [String] = []
+    ) -> some View {
         HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(AppTheme.accent.opacity(0.12))
+            GradientIconTile(palette: palette, size: 60, cornerRadius: 18) {
                 icon
             }
-            .frame(width: 56, height: 56)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.cosmicHeadline)
                     .foregroundColor(AppTheme.textPrimary)
                 Text(subtitle)
-                    .font(.system(size: 13))
+                    .font(.cosmic(13, weight: .medium))
                     .foregroundColor(AppTheme.textSecondary)
                 if !chips.isEmpty {
                     HStack(spacing: 6) {
@@ -491,50 +558,57 @@ struct DashboardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Image(systemName: "chevron.right")
-                .font(.system(size: 22))
+                .font(.system(size: 22, weight: .semibold))
                 .foregroundColor(AppTheme.textDim)
         }
         .padding(16)
-        .cosmicCard()
+        .cosmicGlassCard(palette, cornerRadius: 24, glow: true)
     }
 
     // MARK: - Small chip — rounded outline, quiet text
 
     private func homeChip(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.cosmic(11, weight: .bold))
             .foregroundColor(AppTheme.textSecondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(AppTheme.surfaceVariant)
             .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(AppTheme.divider, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(AppTheme.divider, lineWidth: 1)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     // MARK: - Small home action card — half width, icon + label
 
-    private func miniActionCard(icon: String?, title: String, destination: HomeDestination, fob: Bool = false) -> some View {
+    private func miniActionCard(
+        icon: String?,
+        title: String,
+        destination: HomeDestination,
+        palette: AppTheme.CardGradient,
+        fob: Bool = false
+    ) -> some View {
         NavigationLink(value: destination) {
             VStack(alignment: .leading, spacing: 10) {
-                if fob {
-                    CarKeyFobIcon(color: AppTheme.accent)
-                        .frame(width: 24, height: 24)
-                } else if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 24))
-                        .foregroundColor(AppTheme.accent)
+                GradientIconTile(palette: palette, size: 48, cornerRadius: 15) {
+                    if fob {
+                        CarKeyFobIcon(color: .white)
+                            .frame(width: 26, height: 26)
+                    } else if let icon {
+                        Image(systemName: icon)
+                            .font(.system(size: 26, weight: .semibold))
+                    }
                 }
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.cosmic(15, weight: .bold))
                     .foregroundColor(AppTheme.textPrimary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .cosmicCard()
+            .cosmicGlassCard(palette, cornerRadius: 24, glow: true)
         }
-        .buttonStyle(PressScaleButtonStyle())
+        .buttonStyle(pressStyle)
     }
 }

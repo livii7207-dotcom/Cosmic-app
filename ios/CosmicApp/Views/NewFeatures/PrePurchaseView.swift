@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Buying a used car? One VIN, one button, one simple report to share.
 
@@ -18,6 +19,9 @@ struct PrePurchaseView: View {
     /// Set only when the user explicitly confirms a VIN the car did not
     /// verify. Reset whenever the typed VIN changes.
     @State private var vinConfirmed = false
+    /// True after the NICB button copied the VIN, so the card can
+    /// say what to do on the site that just opened.
+    @State private var nicbVinCopied = false
 
     /// The VIN the connected car reported (empty when the car never shared one).
     private var carVIN: String { obdManager.session.vehicleInfo.vin }
@@ -65,7 +69,10 @@ struct PrePurchaseView: View {
                             .padding()
                             .background(AppTheme.surfaceVariant)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .onChange(of: vin) { _ in vinConfirmed = false }
+                            .onChange(of: vin) { _ in
+                                vinConfirmed = false
+                                nicbVinCopied = false
+                            }
 
                         // Correction path for a zero-tap captured VIN:
                         // it is visible and editable right here, and
@@ -93,6 +100,8 @@ struct PrePurchaseView: View {
                                 .font(.system(size: 13))
                                 .foregroundColor(AppTheme.statusCritical)
                         }
+
+                        nicbCard
 
                         if checked && !vinVerified && !vinConfirmed {
                             vinWarningCard
@@ -122,6 +131,64 @@ struct PrePurchaseView: View {
             }
         .onAppear {
             if vin.isEmpty { vin = obdManager.session.vehicleInfo.vin }
+        }
+    }
+
+    // Stolen / salvage check. There is no free stolen-vehicle API,
+    // so Cosmic does NOT verify this itself — it hands the VIN to
+    // NICB VINCheck, the free public lookup run by the insurance
+    // industry. The site has a captcha and can't be prefilled
+    // reliably, so tapping copies the VIN and opens the site.
+    // Manual tap only — this never opens on its own.
+    private var nicbCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass.circle.fill")
+                    .foregroundColor(AppTheme.accent)
+                Text("Check if it's stolen / title problems")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(AppTheme.textPrimary)
+            }
+            Text("Free check through NICB VINCheck (the insurance industry lookup). It covers vehicles reported stolen and not recovered, and salvage / total-loss reports from insurers.")
+                .font(.system(size: 14))
+                .foregroundColor(AppTheme.textSecondary)
+            Text("What it doesn't cover: not every theft gets reported, and it won't show title brands (salvage/flood titles) or odometer problems — that's a paid NMVTIS title-history report. Cosmic itself can't verify stolen status.")
+                .font(.system(size: 14))
+                .foregroundColor(AppTheme.textSecondary)
+
+            CosmicButton(
+                title: "Open NICB VINCheck (free)",
+                icon: "safari",
+                style: .secondary
+            ) { openNicbVinCheck() }
+            .frame(maxWidth: .infinity)
+            .disabled(typedVIN.isEmpty && carVIN.isEmpty)
+
+            if typedVIN.isEmpty && carVIN.isEmpty {
+                Text("Type or scan a VIN first — the button copies it so you can paste it into VINCheck.")
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.textDim)
+            } else if nicbVinCopied {
+                Text("VIN copied — paste it into VINCheck.")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.statusGood)
+            }
+
+            Text("Red flags in person: VIN plate looks tampered with, scratches or new rivets around it, VIN on the dash doesn't match the door sticker or the title, seller won't show ID or the title isn't in their name.")
+                .font(.system(size: 12))
+                .foregroundColor(AppTheme.textDim)
+        }
+        .padding()
+        .cosmicCard(elevated: true)
+    }
+
+    private func openNicbVinCheck() {
+        let vinToCheck = typedVIN.isEmpty ? carVIN.uppercased() : typedVIN
+        guard !vinToCheck.isEmpty else { return }
+        UIPasteboard.general.string = vinToCheck
+        nicbVinCopied = true
+        if let url = URL(string: "https://www.nicb.org/vincheck") {
+            UIApplication.shared.open(url)
         }
     }
 

@@ -2,25 +2,32 @@ import SwiftUI
 
 /// SplashLogoView: brief launch logo, game-style.
 ///
-/// A violet-to-cyan orbit ring sweeps around with a dot at its head,
-/// COSMIC fades in, then AUTOMOTIVE INTELLIGENCE letters in below.
-/// Holds about 0.65s, fades out, and a tap skips it. Shown once per
-/// launch as an overlay in ContentView. Mirrors Android SplashLogo.
+/// The existing Cosmic icon art (LaunchIcon) sits inside a
+/// violet-to-cyan orbit ring that sweeps around it, COSMIC fades
+/// in, then AUTOMOTIVE INTELLIGENCE letters in below. Total about
+/// 2.6 seconds, fades out, and a tap skips it. Shown once per
+/// launch as an overlay in ContentView. Mirrors Android SplashLogo
+/// timing: ring 0.9s, wordmark at 0.1s, tagline at 0.75s, fade at
+/// 2.25s, done at 2.6s. Reduced motion shows the finished frame
+/// immediately and still tap-to-skips.
 struct SplashLogoView: View {
     var onDone: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var ringProgress: CGFloat = 0
+    @State private var iconOpacity: Double = 0
     @State private var wordOpacity: Double = 0
     @State private var tagOpacity: Double = 0
     @State private var fadeOut: Double = 1
     @State private var finished = false
 
-    private let violet = Color(red: 0x7C / 255, green: 0x6C / 255, blue: 0xFF / 255)
-    private let cyan = Color(red: 0x4D / 255, green: 0xD8 / 255, blue: 0xFF / 255)
+    private let violet = Color(hex: "7C6CFF")
+    private let cyan = Color(hex: "4DD8FF")
 
     var body: some View {
         ZStack {
-            Color(red: 0x05 / 255, green: 0x05 / 255, blue: 0x08 / 255)
+            Color(hex: "050508")
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -28,7 +35,7 @@ struct SplashLogoView: View {
                     // Faint full ring
                     Circle()
                         .stroke(violet.opacity(0.18), lineWidth: 5)
-                    // Sweeping orbit arc
+                    // Sweeping orbit arc (300° sweep, like Android)
                     Circle()
                         .trim(from: 0, to: 0.833 * ringProgress)
                         .stroke(
@@ -45,10 +52,30 @@ struct SplashLogoView: View {
                     Circle()
                         .fill(cyan)
                         .frame(width: 12, height: 12)
-                        .offset(y: -60)
+                        .offset(y: -84)
                         .rotationEffect(.degrees(300 * Double(ringProgress)))
+
+                    // Existing icon art, framed by the orbit ring.
+                    Image("LaunchIcon")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 128, height: 128)
+                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [violet, cyan],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 1.5
+                                )
+                        )
+                        .shadow(color: violet.opacity(0.45), radius: 18, x: 0, y: 8)
+                        .opacity(iconOpacity)
                 }
-                .frame(width: 120, height: 120)
+                .frame(width: 168, height: 168)
 
                 Spacer().frame(height: 24)
 
@@ -71,20 +98,36 @@ struct SplashLogoView: View {
         .contentShape(Rectangle())
         .onTapGesture { finish() }
         .onAppear { run() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Cosmic, Automotive Intelligence")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Tap to skip")
     }
 
     private func run() {
-        withAnimation(.easeInOut(duration: 0.7)) { ringProgress = 1 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            withAnimation(.easeInOut(duration: 0.45)) { wordOpacity = 1 }
+        if reduceMotion {
+            ringProgress = 1
+            iconOpacity = 1
+            wordOpacity = 1
+            tagOpacity = 1
+        } else {
+            withAnimation(.easeInOut(duration: 0.9)) { ringProgress = 1 }
+            withAnimation(.easeInOut(duration: 0.6)) { iconOpacity = 1 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                withAnimation(.easeInOut(duration: 0.6)) { wordOpacity = 1 }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+                withAnimation(.easeInOut(duration: 0.6)) { tagOpacity = 1 }
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            withAnimation(.easeInOut(duration: 0.45)) { tagOpacity = 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.25) {
+            if reduceMotion {
+                fadeOut = 0
+            } else {
+                withAnimation(.easeOut(duration: 0.35)) { fadeOut = 0 }
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) {
-            withAnimation(.easeOut(duration: 0.3)) { fadeOut = 0 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { finish() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { finish() }
     }
 
     private func finish() {

@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct ConnectionView: View {
     var showAsSheet: Bool = false
@@ -15,8 +16,12 @@ struct ConnectionView: View {
                 ScrollView {
                     VStack(spacing: 24) {
                         header
+                        if let message = vm.model.errorMessage ?? obdManager.lastConnectionError {
+                            infoBox(icon: "exclamationmark.triangle.fill", text: message)
+                        }
                         connectionTabs
                         connectionContent
+                        disconnectSection
                     }
                     .padding(.vertical)
                 }
@@ -32,7 +37,10 @@ struct ConnectionView: View {
                 }
             }
         }
-        .onAppear { vm.model.obdManager = obdManager }
+        .onAppear {
+            vm.model.obdManager = obdManager
+            Task { await vm.model.autoConnectIfNeeded() }
+        }
     }
 
     // MARK: - Header
@@ -157,10 +165,47 @@ struct ConnectionView: View {
 
     private var bleContent: some View {
         VStack(spacing: 16) {
+            // One unified list of every BLE adapter the scan finds.
+            // Honest iOS limit: classic Bluetooth adapters need MFi
+            // certification, so a classic-only adapter will never
+            // appear here on iPhone — that is an Apple restriction,
+            // not a scan failure. WiFi adapters still work (WiFi tab).
+            infoBox(
+                icon: "antenna.radiowaves.left.and.right",
+                text: "Bluetooth LE adapters only (OBDLink MX+, Viecar, OBDII BLE). Classic-Bluetooth-only adapters won't appear on iPhone — Apple requires MFi certification for those. WiFi adapters still work: use the WiFi tab."
+            )
+
+            if vm.model.hasLastAdapter, !obdManager.connectionState.isConnected {
+                HStack(spacing: 12) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundColor(AppTheme.neonBlue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Last adapter: \(vm.model.lastAdapterName ?? "BLE adapter")")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(AppTheme.textPrimary)
+                        Text(vm.model.autoConnectEnabled
+                             ? "Auto-connect is on (Settings). Cosmic reconnects to it when it's in range."
+                             : "Auto-connect is off (Settings). Tap Reconnect to use it again.")
+                            .font(.system(size: 12))
+                            .foregroundColor(AppTheme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Reconnect") {
+                        Task { await vm.model.reconnectLastAdapter() }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(AppTheme.neonBlue)
+                    .disabled(isConnecting)
+                }
+                .padding()
+                .cosmicCard()
+                .padding(.horizontal)
+            }
+
             if vm.model.discoveredDevices.isEmpty {
                 infoBox(
-                    icon: "antenna.radiowaves.left.and.right",
-                    text: "Scan for Bluetooth LE OBD adapters (OBDLink MX+, Viecar, OBDII BLE). Make sure Bluetooth is enabled and the adapter is powered on."
+                    icon: "magnifyingglass",
+                    text: "No adapters found yet. Make sure Bluetooth is on, the adapter is plugged into the car, and the ignition is on — then scan."
                 )
             } else {
                 VStack(spacing: 8) {
@@ -172,9 +217,23 @@ struct ConnectionView: View {
                                 Image(systemName: "antenna.radiowaves.left.and.right")
                                     .foregroundColor(AppTheme.neonBlue)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(device.name)
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundColor(AppTheme.textPrimary)
+                                    HStack(spacing: 6) {
+                                        Text(device.name)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(AppTheme.textPrimary)
+                                        Text("BLE")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(AppTheme.neonBlue)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(AppTheme.neonBlue.opacity(0.12))
+                                            .clipShape(Capsule())
+                                        if vm.model.isLastAdapter(device) {
+                                            Text("Last used")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundColor(AppTheme.textDim)
+                                        }
+                                    }
                                     Text(device.identifier.uuidString.prefix(8) + "...")
                                         .font(.caption)
                                         .foregroundColor(AppTheme.textDim)
@@ -187,6 +246,7 @@ struct ConnectionView: View {
                             .padding()
                             .cosmicCard()
                         }
+                        .disabled(isConnecting)
                     }
                 }
                 .padding(.horizontal)
@@ -290,9 +350,18 @@ struct ConnectionView: View {
     }
 }
 
-// Wrapper to avoid StateObject injection issues with EnvironmentObject
+// Wrapper to avoid StateObject injection issues with EnvironmentObject.
+// Forwards the model's change notifications: without this, scan
+// results and tab changes inside the model never re-render the view.
 @MainActor
 private class ConnectionViewModelWrapper: ObservableObject {
     var model: ConnectionViewModel
-    init() { model = ConnectionViewModel(obdManager: ActiveOBDManager()) }
+    private var cancellable: AnyCancellable?
+
+    init() {
+        model = ConnectionViewModel(obdManager: ActiveOBDManager())
+        cancellable = model.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
 }

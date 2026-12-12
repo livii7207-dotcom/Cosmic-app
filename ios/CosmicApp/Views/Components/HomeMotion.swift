@@ -9,9 +9,13 @@ import SwiftUI
 // visual element: it only moves what already exists.
 //
 // Reduced motion: everything snaps to its end state instead of
-// animating, matching Android's motionEnabled().
+// animating, matching Android's motionEnabled(). The source of
+// truth is SwiftUI's @Environment(\.accessibilityReduceMotion);
+// callers that already read it pass `motionEnabled` in, and the
+// modifiers also read the environment themselves as a backstop.
 
-/// True unless the user turned on Reduce Motion.
+/// True unless the user turned on Reduce Motion. Prefer the
+/// @Environment value in views; this stays for non-view callers.
 var cosmicMotionEnabled: Bool { !UIAccessibility.isReduceMotionEnabled }
 
 /// Small haptic tick for primary actions (scan, program key).
@@ -27,9 +31,12 @@ func cosmicHapticTick() {
 struct StaggeredEntranceModifier: ViewModifier {
     var entered: Bool
     var index: Int
+    var motionEnabled: Bool = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if !cosmicMotionEnabled {
+        if reduceMotion || !motionEnabled {
             content
         } else {
             content
@@ -44,27 +51,47 @@ struct StaggeredEntranceModifier: ViewModifier {
 }
 
 extension View {
-    func staggeredEntrance(entered: Bool, index: Int) -> some View {
-        modifier(StaggeredEntranceModifier(entered: entered, index: index))
+    func staggeredEntrance(entered: Bool, index: Int, motionEnabled: Bool = true) -> some View {
+        modifier(StaggeredEntranceModifier(
+            entered: entered,
+            index: index,
+            motionEnabled: motionEnabled
+        ))
     }
 }
 
 /// Press-scale for buttons: shrinks to 0.97 while pressed, springs
 /// back on release. Use with `.buttonStyle(PressScaleButtonStyle())`.
+/// With reduced motion the label does not scale at all.
 struct PressScaleButtonStyle: ButtonStyle {
+    var motionEnabled: Bool = true
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(
-                .spring(response: 0.32, dampingFraction: 0.55),
-                value: configuration.isPressed
-            )
+        PressScaleLabel(configuration: configuration, motionEnabled: motionEnabled)
+    }
+
+    private struct PressScaleLabel: View {
+        let configuration: ButtonStyleConfiguration
+        var motionEnabled: Bool
+
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let animate = motionEnabled && !reduceMotion
+            return configuration.label
+                .scaleEffect(animate && configuration.isPressed ? 0.97 : 1.0)
+                .animation(
+                    animate ? .spring(response: 0.32, dampingFraction: 0.55) : nil,
+                    value: configuration.isPressed
+                )
+        }
     }
 }
 
 /// A number that counts up (or down) over ~650ms whenever `value`
-/// changes — the health score's small "Health 92/100" text. With
-/// reduced motion it snaps straight to the target.
+/// changes — the health score's small "Health 92/100" text. The
+/// caller gates the animation on reduced motion; without an
+/// animation this snaps straight to the target.
 struct CountUpText: View, Animatable {
     var value: Double
     var suffix: String = ""

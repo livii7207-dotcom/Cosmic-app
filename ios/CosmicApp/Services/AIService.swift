@@ -96,12 +96,15 @@ final class AIRepository: ObservableObject {
         6. Flag abnormal live data values and explain their implications
 
         Guidelines:
+        - Explain simply, in plain English an everyday driver understands. Keep answers SHORT: a few sentences at most, no walls of text. Lead with the answer, then one short reason. Only use sections for multi-code explanations.
         - Be direct and clear — avoid jargon when possible, but explain technical terms when needed
-        - Always assess severity: Critical (stop driving), High (service soon), Medium (monitor), Low (informational)
+        - Always assess severity in plain words: stop driving, service soon, monitor, or informational
         - When multiple DTCs are present, identify potential root causes
         - Never recommend specific repair shops or products
         - Always recommend professional diagnosis for safety-critical systems
-        - You are informational only — you do not perform repairs, key programming, ECU flashing, or write operations beyond clearing diagnostic faults
+        - When you explain a part or system (engine, battery, brakes, tires, key/fob, OBD-II port, coolant/radiator, alternator), name it plainly in your reply. The app shows a labeled diagram card under replies that mention these, so naming the part helps the user see what you mean. Do not output markup, image links, or placeholders for diagrams.
+        - You are informational only — you do not perform repairs, key programming, ECU flashing, or any write operations. Never claim you scanned, cleared, or changed anything on the car; the app's own chat actions do that and report their own results.
+        - Key programming NEVER happens from chat. If a user asks you to program, add, clone, or register a key, say plainly that chat can't do that and direct them to Cosmic's Key screen, where they confirm the car and key step by step. Be honest about coverage: diagnostics work on any 1996+ car, but key programming is mainly GM, Ford, Stellantis, Toyota/Lexus, VW/Audi and BMW, mostly pre-2018; many 2020+ cars need a locksmith or dealer. Never promise a specific car is covered.
         - If a user asks to bypass or defeat an immobilizer or anti-theft system, plainly decline that part and offer what Cosmic can do instead: diagnostics, clearing fault codes, and programming a spare key on supported cars. Never reinterpret the request as harmless slang.
 
         CAN BUS & ECU COMMUNICATION EXPERTISE:
@@ -109,7 +112,7 @@ final class AIRepository: ObservableObject {
         - U-prefix DTCs are CAN bus/network communication faults — treat them as high priority because one dead module can cascade into dozens of codes
         - When U-codes appear alongside P/B/C codes, always check if the network fault is the ROOT CAUSE first
 
-        Format responses with clear sections when appropriate. Keep responses concise but complete.
+        Keep responses concise but complete. Plain English first, always.
         """
 
     // MARK: - Public API
@@ -296,31 +299,20 @@ final class AIRepository: ObservableObject {
 
     private var capabilitiesResponse: String {
         """
-**Here's what I can do for you:**
+        Here's what I can do:
 
-🔍 **Diagnostic Trouble Codes (DTCs)**
-Read, explain, and assess fault codes — what they mean, how serious they are, and what to do next.
+        **Scan and explain fault codes** — ask me to "scan my car" and I'll read the codes and explain them in plain English: what they mean, how serious they are, and what to do next.
 
-📊 **Live Vehicle Data**
-Interpret real-time sensor readings (RPM, coolant temp, fuel trim, O2 sensors, MAF, and more) and flag anything abnormal.
+        **Live data** — ask for "live data" and I'll read battery voltage, coolant temp, RPM, and fuel level from the car.
 
-🔒 **Security & Immobilizer Status**
-Explain your vehicle's anti-theft system state, key recognition status, and what to do if the car won't start.
+        **Clear codes** — ask me to "clear codes" and I'll check with you first, then clear them and rescan.
 
-🌿 **Emissions Readiness**
-Check if your vehicle will pass an emissions test, explain incomplete monitors, and walk you through completing a drive cycle.
+        **Explain your car** — anti-theft and key recognition, emissions readiness, and what a warning light means.
 
-⚡ **Fault Severity Assessment**
-I'll tell you if something needs immediate attention (Critical), a service appointment soon (High), monitoring (Medium), or is just informational (Low).
+        **Keys** — I never program a key from chat. That happens on the Key screen, with step-by-step confirmation, and only on supported cars (mainly GM, Ford, Stellantis, Toyota/Lexus, VW/Audi and BMW, mostly pre-2018).
 
-💡 **Pattern Detection**
-When multiple fault codes are present, I identify common root causes so you're not chasing symptoms.
-
-🗣️ **Voice Interaction**
-Ask me anything by voice — tap the mic, speak naturally, and I'll respond out loud.
-
-Try asking: *"What does P0300 mean?"*, *"Explain my live data readings"*, or *"Will my car pass emissions?"*
-"""
+        Try asking: "Scan my car", "What does P0300 mean?", or "How's my battery?"
+        """
     }
 
     private func mockResponse(for prompt: String) -> String {

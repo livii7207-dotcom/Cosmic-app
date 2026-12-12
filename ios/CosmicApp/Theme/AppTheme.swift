@@ -29,14 +29,18 @@ final class ThemeManager: ObservableObject {
 
 // MARK: - Cosmic theme palettes
 //
-// Clean minimal, Apple-like. One quiet accent (electric violet #7C6CFF);
-// colour is used only for status — green healthy / amber check / red
-// fault — never as decoration. Mirrors the Android redesign palette
-// (presentation/theme/Color.kt) so both apps look the same.
+// Clean minimal, Apple-like, mirroring Android #70
+// (DashboardScreen.kt): neon violet/cyan glow, glassy cards with
+// gradient borders, and a big colourful icon tile per card — each
+// card has its OWN gradient colours so the icons stand out instead
+// of blending into the background (Liv, Dec 12, 2026). Status colour
+// still means status only — green healthy / amber check / red fault /
+// grey unknown, never a fake green.
 //
-// Dark:  near-black background, cards one step lighter, 1px low-contrast
-//        borders, no shadows, no glow, no gradients on cards.
-// Light: soft off-white background (#F5F5F7), white cards, hairline borders.
+// Dark:  near-black background, translucent glass cards, 1.5pt
+//        gradient borders, soft coloured glow.
+// Light: soft off-white background (#F5F5F7), white glass cards,
+//        same gradient borders, no glow.
 
 enum AppTheme {
     // MARK: - Appearance
@@ -49,6 +53,55 @@ enum AppTheme {
     static let accent = Color(hex: "7C6CFF")
     /// Cyan — ORION sheen and the key icon stroke only, not UI chrome.
     static let orionCyan = Color(hex: "4DD8FF")
+
+    // MARK: - Per-card gradients (Android #70, DashboardScreen.kt)
+    //
+    // Every home card owns a three-stop gradient, used for its icon
+    // tile fill and its glass-card border/glow. Hex values copied
+    // from the Android GradientIconTile call sites so both apps match.
+
+    /// One card's three gradient stops, first = deepest, last = brightest.
+    struct CardGradient {
+        let colors: [Color]
+
+        init(_ hexes: [String]) {
+            colors = hexes.map { Color(hex: $0) }
+        }
+
+        var first: Color { colors.first ?? AppTheme.accent }
+        var last: Color { colors.last ?? AppTheme.orionCyan }
+
+        /// Diagonal gradient — icon tiles and card borders.
+        var gradient: LinearGradient {
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+
+        /// Left-to-right gradient — progress bars and wide borders.
+        var horizontalGradient: LinearGradient {
+            LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+        }
+    }
+
+    /// Brand violet → blue → cyan: Ask ORION, car hero, generic cards.
+    static let orionCard = CardGradient(["7C6CFF", "3E9BFF", "4DD8FF"])
+    /// Scan My Car — cyan/blue.
+    static let scanCard = CardGradient(["2E7CFF", "00C2FF", "4DD8FF"])
+    /// Program a Spare Key — violet/pink.
+    static let keyCard = CardGradient(["7C6CFF", "C44DFF", "FF4DA6"])
+    /// Check a Car Before Buying — green/teal.
+    static let checkCard = CardGradient(["00A86B", "00B8A9", "2EE6A8"])
+    /// Trips — orange.
+    static let tripsCard = CardGradient(["FF7A18", "FF9E2C", "FFC24D"])
+    /// My saved keys — gold.
+    static let savedKeysCard = CardGradient(["D98E00", "F2B705", "FFD34D"])
+    /// Scan VIN — indigo.
+    static let scanVinCard = CardGradient(["3E9BFF", "5B6CFF", "7C6CFF"])
+    /// Live Data — lime.
+    static let liveDataCard = CardGradient(["16A34A", "65A30D", "A3E635"])
+    /// Emissions — mint.
+    static let emissionsCard = CardGradient(["0D9488", "14B8A6", "5EEAD4"])
+    /// Settings — slate/violet.
+    static let settingsCard = CardGradient(["64748B", "7C6CFF", "A78BFA"])
 
     // MARK: - Theme-aware palette
 
@@ -139,18 +192,95 @@ extension Color {
     }
 }
 
-// MARK: - View modifiers
+// MARK: - Bolder type (Liv: bolder font everywhere, Dec 12, 2026)
+//
+// One helper so screens stop sprinkling .system(size:weight:) with
+// drifting weights. Titles are heavy/bold, body text is semibold —
+// nothing on the home feed is regular weight any more.
 
+extension Font {
+    /// Bolder system font at an exact size. Default weight semibold.
+    static func cosmic(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
+        .system(size: size, weight: weight)
+    }
+
+    static var cosmicLargeTitle: Font { .system(size: 28, weight: .heavy) }
+    static var cosmicTitle: Font { .system(size: 20, weight: .bold) }
+    static var cosmicHeadline: Font { .system(size: 17, weight: .bold) }
+    static var cosmicBody: Font { .system(size: 15, weight: .semibold) }
+    static var cosmicCaption: Font { .system(size: 12, weight: .semibold) }
+}
+
+// MARK: - Glassy gradient-border card (Android AISCard, #70)
+//
+// Translucent surface with a faint wash of the card's own colours,
+// a 1.5pt gradient border (violet → cyan by default, or the card's
+// palette), and a soft coloured glow in dark mode only. Light mode
+// keeps the border and drops the glow so cards stay clean on white.
+// The border is strokeBorder (drawn inside the bounds) so clipping
+// to the corner radius never shaves it thinner.
+
+struct CosmicGlassCardModifier: ViewModifier {
+    var colors: [Color] = [AppTheme.accent, AppTheme.orionCyan]
+    var cornerRadius: CGFloat = 24
+    var elevated: Bool = false
+    var glow: Bool = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let surface = (elevated ? AppTheme.cardElevated : AppTheme.card)
+            .opacity(AppTheme.isLight ? 0.96 : 0.94)
+        let washAlpha: Double = AppTheme.isLight ? 0.05 : 0.10
+        let border = LinearGradient(
+            colors: colors,
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        return content
+            .background(
+                ZStack {
+                    shape.fill(surface)
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                (colors.first ?? AppTheme.accent).opacity(washAlpha),
+                                Color.clear,
+                                (colors.last ?? AppTheme.orionCyan).opacity(washAlpha)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                }
+            )
+            .overlay(shape.strokeBorder(border, lineWidth: 1.5))
+            .clipShape(shape)
+            .shadow(
+                color: glow && !AppTheme.isLight
+                    ? (colors.first ?? AppTheme.accent).opacity(0.30)
+                    : Color.clear,
+                radius: glow && !AppTheme.isLight ? 14 : 0,
+                x: 0,
+                y: 6
+            )
+    }
+}
+
+/// The everyday card: glassy, quiet violet → cyan border, no glow.
+/// Same look as Android's AISCard so every screen matches the home feed.
 struct CosmicCardModifier: ViewModifier {
     var elevated: Bool = false
     func body(content: Content) -> some View {
-        content
-            .background(elevated ? AppTheme.cardElevated : AppTheme.card)
-            .cornerRadius(24)
-            .overlay(
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(AppTheme.divider, lineWidth: 1)
-            )
+        content.modifier(CosmicGlassCardModifier(
+            colors: [
+                AppTheme.accent.opacity(0.35),
+                AppTheme.divider,
+                AppTheme.orionCyan.opacity(0.25)
+            ],
+            cornerRadius: 24,
+            elevated: elevated,
+            glow: false
+        ))
     }
 }
 
@@ -167,6 +297,36 @@ struct GlowModifier: ViewModifier {
 extension View {
     func cosmicCard(elevated: Bool = false) -> some View {
         modifier(CosmicCardModifier(elevated: elevated))
+    }
+
+    /// Glassy card in a home card's own colours (border + dark-mode glow).
+    func cosmicGlassCard(
+        _ palette: AppTheme.CardGradient,
+        cornerRadius: CGFloat = 24,
+        elevated: Bool = false,
+        glow: Bool = true
+    ) -> some View {
+        modifier(CosmicGlassCardModifier(
+            colors: palette.colors,
+            cornerRadius: cornerRadius,
+            elevated: elevated,
+            glow: glow
+        ))
+    }
+
+    /// Glassy card with explicit border colours (violet → cyan default).
+    func cosmicGlassCard(
+        colors: [Color] = [AppTheme.accent, AppTheme.orionCyan],
+        cornerRadius: CGFloat = 24,
+        elevated: Bool = false,
+        glow: Bool = false
+    ) -> some View {
+        modifier(CosmicGlassCardModifier(
+            colors: colors,
+            cornerRadius: cornerRadius,
+            elevated: elevated,
+            glow: glow
+        ))
     }
 
     func glowEffect(color: Color, radius: CGFloat = 8) -> some View {

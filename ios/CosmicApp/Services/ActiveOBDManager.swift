@@ -12,8 +12,16 @@ final class ActiveOBDManager: ObservableObject {
     @Published var session: VehicleSession = VehicleSession()
     @Published var isDemoMode: Bool = false
     @Published var batteryVoltage: Double = 0.0
+    /// Last connection problem in plain English, shown on the
+    /// connection screen. Separate from connectionState so a lost
+    /// connection can return to .disconnected (the reconnect
+    /// screen) without losing the explanation.
+    @Published var lastConnectionError: String?
 
     private var activeManager: OBDManagerProtocol?
+    /// Set when the user taps Disconnect: auto-connect must not
+    /// immediately undo their choice this session.
+    private var userDisconnectedThisSession = false
     private var liveDataTimer: Timer?
     private let logger = Logger(subsystem: "CosmicApp", category: "ActiveOBD")
 
@@ -53,6 +61,7 @@ final class ActiveOBDManager: ObservableObject {
 
     func connectWiFi(host: String = "192.168.0.10", port: UInt16 = 35000) async {
         connectionState = .connecting
+        lastConnectionError = nil
         let manager = WiFiOBDManager(host: host, port: port)
         do {
             try await manager.connect()
@@ -61,28 +70,101 @@ final class ActiveOBDManager: ObservableObject {
             connectionState = .connected
             connectionType = .wifi
             isDemoMode = false
+            userDisconnectedThisSession = false
+            NotificationManager.shared.connectionRestored(adapterName: manager.adapterName)
             await detectVehicle()
         } catch {
             connectionState = .error(error.localizedDescription)
+            lastConnectionError = error.localizedDescription
             activeManager = nil
         }
     }
 
     func connectBLE(peripheral: CBPeripheralWrapper) async {
+        await connectBLE(identifier: peripheral.identifier, name: peripheral.name, fallback: peripheral.peripheral, isAutoConnect: false)
+    }
+
+    /// One BLE connect path for manual picks and auto-connect.
+    /// Only a connection that actually reaches .connected is saved
+    /// as the last adapter. A failed auto-connect returns quietly
+    /// to .disconnected (the normal connection screen) instead of
+    /// an error state; a failed manual pick still reports .error.
+    private func connectBLE(identifier: UUID, name: String?, fallback: CBPeripheral? = nil, isAutoConnect: Bool) async {
         connectionState = .connecting
+        lastConnectionError = nil
         let manager = BLEOBDManager()
+        manager.onUnexpectedDisconnect = { [weak self] _ in
+            Task { @MainActor in self?.handleConnectionLost() }
+        }
         do {
-            try await manager.connect(to: peripheral.peripheral)
+            if let fallback {
+                try await manager.connect(to: fallback)
+            } else {
+                try await manager.connect(toIdentifier: identifier)
+            }
             try await manager.initialize()
             activeManager = manager
             connectionState = .connected
             connectionType = .bluetooth
             isDemoMode = false
+            userDisconnectedThisSession = false
+            let adapterName = (name == nil || name == "Unknown Device")
+                ? manager.adapterName
+                : name!
+            CosmicPreferences.saveLastBLEAdapter(uuid: identifier, name: adapterName)
+            NotificationManager.shared.connectionRestored(adapterName: adapterName)
             await detectVehicle()
         } catch {
-            connectionState = .error(error.localizedDescription)
             activeManager = nil
+            if isAutoConnect {
+                connectionState = .disconnected
+                lastConnectionError = "Couldn't reconnect to \(name ?? "your last adapter"). It may be off or out of range — scan to connect manually."
+            } else {
+                connectionState = .error(error.localizedDescription)
+                lastConnectionError = error.localizedDescription
+            }
         }
+    }
+
+    /// Reconnect to the last BLE adapter that worked, when the
+    /// Settings toggle (default ON) allows it. Called on launch
+    /// and when the connection screen appears / a scan finds the
+    /// saved adapter. Demo mode and a manual Disconnect this
+    /// session are never overridden. WiFi adapters are not
+    /// auto-connected: joining their network is the user's step.
+    func attemptAutoConnect() async {
+        guard CosmicPreferences.autoConnectEnabled,
+              !isDemoMode,
+              !userDisconnectedThisSession,
+              connectionState == .disconnected,
+              let uuid = CosmicPreferences.lastBLEAdapterUUID else { return }
+        await connectBLE(identifier: uuid, name: CosmicPreferences.lastBLEAdapterName, isAutoConnect: true)
+    }
+
+    /// Explicit "Reconnect" tap for the saved adapter: bypasses
+    /// the auto-connect toggle and the manual-disconnect guard,
+    /// because the tap itself is the user's choice. Still never
+    /// overrides demo mode or an existing connection.
+    func attemptAutoConnectForced() async {
+        guard !isDemoMode,
+              connectionState == .disconnected,
+              let uuid = CosmicPreferences.lastBLEAdapterUUID else { return }
+        await connectBLE(identifier: uuid, name: CosmicPreferences.lastBLEAdapterName, isAutoConnect: false)
+    }
+
+    /// The adapter dropped without the user asking (unplugged, car
+    /// off, out of range). Return to the reconnect screen, say
+    /// what happened, and post the local notification. WiFi drops
+    /// have no callback in WiFiOBDManager yet, so this is BLE-only.
+    private func handleConnectionLost() {
+        guard connectionState == .connected, !isDemoMode else { return }
+        activeManager = nil
+        connectionState = .disconnected
+        session = VehicleSession()
+        batteryVoltage = 0.0
+        stopLiveDataPolling()
+        lastConnectionError = "Connection to your car was lost. Check the adapter is plugged in and the ignition is on, then reconnect."
+        NotificationManager.shared.connectionLost()
     }
 
     func startDemo() {
@@ -113,6 +195,8 @@ final class ActiveOBDManager: ObservableObject {
     }
 
     func disconnect() {
+        userDisconnectedThisSession = true
+        lastConnectionError = nil
         activeManager?.disconnect()
         activeManager = nil
         connectionState = .disconnected
@@ -127,12 +211,17 @@ final class ActiveOBDManager: ObservableObject {
     private func detectVehicle() async {
         guard !isDemoMode else { return }
 
-        // Read VIN
+        // Read VIN, then fill year/make/model/body class from the
+        // free NHTSA vPIC decode (cached; never blocks the scan and
+        // never overwrites anything the car itself reported).
         if let vinResponse = try? await sendCommand(ATCommand.vin),
            let vin = OBDParser.parseVIN(vinResponse) {
             var info = session.vehicleInfo
             info.vin = vin
             session.vehicleInfo = info
+            if let decoded = await VinDecoderService.decode(vin: vin) {
+                session.vehicleInfo = session.vehicleInfo.mergedWithDecoded(decoded)
+            }
         }
 
         // Read battery voltage
@@ -247,7 +336,7 @@ final class ActiveOBDManager: ObservableObject {
             milUnknown = true
         }
 
-        return ScanResult(
+        let result = ScanResult(
             storedDTCs: stored,
             pendingDTCs: pending,
             permanentDTCs: permanent,
@@ -255,6 +344,10 @@ final class ActiveOBDManager: ObservableObject {
             dtcReadFailed: dtcReadFailed,
             milUnknown: milUnknown
         )
+        // Local notification (toggle + permission gated inside).
+        // Demo scans return earlier and never notify.
+        NotificationManager.shared.scanComplete(codeCount: result.totalDTCs)
+        return result
     }
 
     func clearDTCs() async throws {

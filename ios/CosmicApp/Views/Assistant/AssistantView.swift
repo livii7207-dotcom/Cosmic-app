@@ -14,6 +14,8 @@ struct AssistantView: View {
     @State private var showMechanic = false
     @State private var showConnection = false
     @State private var showSecurity = false
+    @State private var showDiagnostics = false
+    @State private var showLiveData = false
 
     /// No real conversation yet: either nothing at all, or just the
     /// greeting. While the first reply is being typed, and once
@@ -25,6 +27,9 @@ struct AssistantView: View {
                 AppTheme.background.ignoresSafeArea()
 
                 VStack(spacing: 0) {
+                    // ORION header.
+                    orionHeader
+
                     // Connection bar — tap to open the connection screen.
                     connectionBar
 
@@ -36,9 +41,11 @@ struct AssistantView: View {
                             onSuggestion: { suggestion in
                                 switch suggestion {
                                 case "PROGRAM KEY":
+                                    // Chat never programs a key — the
+                                    // Key screen owns that flow.
                                     showSecurity = true
-                                case "DASH CLEAR":
-                                    vm.sendSuggestion(.dashClear)
+                                case "LIVE DATA":
+                                    vm.sendSuggestion(.liveData)
                                 default:
                                     vm.sendSuggestion(.healthScan)
                                 }
@@ -49,8 +56,12 @@ struct AssistantView: View {
                             ScrollView {
                                 LazyVStack(spacing: 12) {
                                     ForEach(vm.messages) { msg in
-                                        ChatBubble(message: msg)
-                                            .id(msg.id)
+                                        ChatBubble(
+                                            message: msg,
+                                            streamText: msg.id == vm.streamingMessageID,
+                                            onStreamProgress: { scrollToBottom(proxy) }
+                                        )
+                                        .id(msg.id)
                                     }
                                     if vm.isLoading {
                                         TypingIndicator()
@@ -67,6 +78,34 @@ struct AssistantView: View {
                                 if loading { scrollToBottom(proxy) }
                             }
                         }
+                    }
+
+                    // Screen ORION offered to open (Key / Diagnostics /
+                    // Live Data). One tap, user-driven — ORION never
+                    // navigates on its own.
+                    if let destination = vm.suggestedDestination {
+                        Button {
+                            vm.suggestedDestination = nil
+                            switch destination {
+                            case .key:         showSecurity = true
+                            case .diagnostics: showDiagnostics = true
+                            case .liveData:    showLiveData = true
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(destination.buttonTitle)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(AppTheme.textOnAccent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(AppTheme.accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
                     }
 
                     // Talk to a mechanic / find shops — one quiet row
@@ -134,6 +173,49 @@ struct AssistantView: View {
         .navigationDestination(isPresented: $showSecurity) {
             SecurityView()
         }
+        .navigationDestination(isPresented: $showDiagnostics) {
+            DiagnosticsView()
+        }
+        .navigationDestination(isPresented: $showLiveData) {
+            LiveDataView()
+        }
+        // Clearing codes is never done on the first ask.
+        .confirmationDialog(
+            "Clear fault codes?",
+            isPresented: $vm.showClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear codes", role: .destructive) {
+                Task { await vm.confirmClearCodes() }
+            }
+            Button("Cancel", role: .cancel) {
+                vm.cancelClearCodes()
+            }
+        } message: {
+            Text("This erases stored fault codes and freeze-frame data, and resets emissions readiness. Permanent codes stay until the car passes its own checks.")
+        }
+    }
+
+    // MARK: - ORION header
+
+    private var orionHeader: some View {
+        HStack(spacing: 10) {
+            AIOrb(state: vm.orbState, size: 30)
+                .frame(width: 42, height: 42)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("ORION")
+                    .font(.system(size: 17, weight: .bold))
+                    .tracking(1.5)
+                    .foregroundColor(AppTheme.textPrimary)
+                Text("Cosmic · Automotive Intelligence")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.orionCyan)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(AppTheme.surface)
     }
 
     // MARK: - Connection bar
@@ -267,11 +349,21 @@ private struct AssistantEmptyState: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
+            Text("COSMIC")
+                .font(.system(size: 26, weight: .heavy))
+                .tracking(6)
+                .foregroundColor(AppTheme.textPrimary)
+            Text("AUTOMOTIVE INTELLIGENCE")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(3)
+                .foregroundColor(AppTheme.orionCyan)
+                .padding(.top, 4)
             Text(AssistantViewModel.greeting)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(AppTheme.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
+                .padding(.top, 24)
 
             HStack(spacing: 8) {
                 ForEach(AssistantViewModel.suggestionChips, id: \.self) { chip in

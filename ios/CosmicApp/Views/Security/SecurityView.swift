@@ -27,6 +27,7 @@ struct SecurityView: View {
                             securityDTCsCard
                             actionsCard
                             keyCoverageCard
+                            vehicleCoverageCard
                             if isHonda { hondaKeyCard }
                             keyCodeCard
                             keyVaultCard
@@ -68,7 +69,7 @@ struct SecurityView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This will clear all security/immobilizer fault codes (B and U prefix DTCs). The vehicle will require a key relearn procedure after clearing. This is a standard diagnostic operation.")
+                Text("This will clear all security/immobilizer fault codes (B and U prefix DTCs). The vehicle may require a key relearn procedure after clearing. This is a standard diagnostic operation.")
             }
             .alert("Clear All Modules?", isPresented: $showClearConfirm) {
                 Button("Clear All", role: .destructive) {
@@ -165,6 +166,18 @@ struct SecurityView: View {
                 Spacer()
             }
 
+            if obdManager.isDemoMode {
+                Text("Demo data — this is a simulated car, not yours.")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.statusWarning)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("\"Unknown\" means the car didn't share it over OBD-II — not that it's OK.")
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.textDim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             HStack {
                 securityStatusItem("Immobilizer", value: vm.securityStatus.immobilizerState.rawValue, color: immobilizerColor)
                 Divider().frame(height: 28).background(AppTheme.divider)
@@ -194,7 +207,7 @@ struct SecurityView: View {
             Divider().background(AppTheme.divider)
             statusRow("Security Indicator", value: vm.securityStatus.securityIndicator.rawValue,
                       icon: "light.beacon.max.fill",
-                      color: vm.securityStatus.securityIndicator == .off ? AppTheme.statusGood : AppTheme.statusWarning)
+                      color: vm.securityStatus.securityIndicator == .off && obdManager.isDemoMode ? AppTheme.statusGood : (vm.securityStatus.securityIndicator == .unknown ? AppTheme.statusUnknown : AppTheme.statusWarning))
         }
         .padding()
         .cosmicCard()
@@ -286,10 +299,98 @@ struct SecurityView: View {
             Text("Mazda support is coming. Honda needs a credentialed locksmith (Cosmic identifies your key type below), and Mercedes keys use specialist infrared hardware. For 2020+ cars and other brands, check by VIN — you may need a locksmith or dealer.")
                 .font(.system(size: 13))
                 .foregroundColor(AppTheme.textSecondary)
+            Text("\(KeyCoveragePolicy.pricePerKeyText). If your make isn't supported, Cosmic refuses before any charge — no payment, no credit used. Billing isn't connected in the app yet, so nothing can be charged right now.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
         }
         .padding()
         .cosmicCard()
         .padding(.horizontal)
+    }
+
+    // MARK: - This car's key coverage (gate verdict)
+    //
+    // The KeyCoveragePolicy verdict for the connected/scanned car.
+    // NotSupported is a refusal before any charge; Partial warns;
+    // Supported is stated without a green "ready" promise — mostly
+    // pre-2018 and never guaranteed. No enrollment/payment flow
+    // exists on iOS yet; this card is the honest gate it will use.
+
+    private var vehicleCoverage: KeyCoverage {
+        let info = obdManager.session.vehicleInfo
+        return KeyCoveragePolicy.coverage(make: info.make, vin: info.vin)
+    }
+
+    private var hasIdentifiedVehicle: Bool {
+        let info = obdManager.session.vehicleInfo
+        return !info.make.isEmpty || info.vin.count >= 3
+    }
+
+    private var vehicleCoverageCard: some View {
+        Group {
+            if hasIdentifiedVehicle {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: coverageIcon)
+                            .foregroundColor(coverageColor)
+                        Text(coverageTitle)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(AppTheme.textPrimary)
+                    }
+                    Text(coverageBody)
+                        .font(.system(size: 13))
+                        .foregroundColor(AppTheme.textSecondary)
+                    if !securityWaitText.isEmpty {
+                        Text(securityWaitText)
+                            .font(.system(size: 13))
+                            .foregroundColor(AppTheme.textDim)
+                    }
+                }
+                .padding()
+                .cosmicCard()
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private var securityWaitText: String {
+        KeyCoveragePolicy.securityWaitExplanation(
+            make: obdManager.session.vehicleInfo.make,
+            vin: obdManager.session.vehicleInfo.vin
+        )
+    }
+
+    private var coverageTitle: String {
+        switch vehicleCoverage {
+        case .supported: return "Key programming may work on this car"
+        case .partial: return "Key programming isn't ready for this car yet"
+        case .notSupported: return "Cosmic can't program a key for this car"
+        }
+    }
+
+    private var coverageBody: String {
+        switch vehicleCoverage {
+        case .supported(let note), .partial(let note), .notSupported(let note):
+            return note
+        }
+    }
+
+    private var coverageIcon: String {
+        switch vehicleCoverage {
+        case .supported: return "info.circle.fill"
+        case .partial: return "exclamationmark.triangle.fill"
+        case .notSupported: return "xmark.octagon.fill"
+        }
+    }
+
+    // Deliberately no green: "supported" is not a readiness
+    // guarantee, so it gets the neutral accent, not statusGood.
+    private var coverageColor: Color {
+        switch vehicleCoverage {
+        case .supported: return AppTheme.neonBlue
+        case .partial: return AppTheme.statusWarning
+        case .notSupported: return AppTheme.statusCritical
+        }
     }
 
 // MARK: - Your Honda key (identification + guidance)

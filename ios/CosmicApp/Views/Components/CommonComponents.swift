@@ -1,5 +1,48 @@
 import SwiftUI
 
+// MARK: - Gradient icon tile (Android GradientIconTile, #70)
+//
+// Rich gradient fill in the card's own colours, soft coloured glow,
+// white glyph, subtle top inner highlight. Liv: icons should stand
+// out and be easy to see, less boring, and each card gets its OWN
+// colors — one shared violet-to-cyan for everything blended into
+// the background. Default palette is the brand violet-to-cyan
+// (Ask ORION orb); every card passes its own.
+
+struct GradientIconTile<Content: View>: View {
+    var palette: AppTheme.CardGradient = AppTheme.orionCard
+    var size: CGFloat = 60
+    var cornerRadius: CGFloat = 18
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return ZStack(alignment: .top) {
+            shape.fill(palette.gradient)
+            // Inner highlight — light catching the top of the tile.
+            LinearGradient(
+                colors: [Color.white.opacity(0.28), Color.clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: size * 0.55)
+            content()
+                .foregroundColor(.white)
+                .frame(width: size, height: size)
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+        .shadow(
+            color: palette.first.opacity(AppTheme.isLight ? 0.22 : 0.45),
+            radius: AppTheme.isLight ? 8 : 12,
+            x: 0,
+            y: 6
+        )
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Status Badge
 
 struct StatusBadge: View {
@@ -305,10 +348,10 @@ struct GlassMorphismInput: View {
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(AppTheme.neonBlue.opacity(0.3), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(AppTheme.orionCard.horizontalGradient, lineWidth: 1.5)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal)
     }
 }
