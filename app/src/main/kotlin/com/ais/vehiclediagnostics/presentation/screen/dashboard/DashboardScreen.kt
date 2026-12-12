@@ -258,6 +258,13 @@ private fun HomeHeader(
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 2.sp
             )
+            Text(
+                "Automotive Intelligence",
+                fontSize = 12.sp,
+                color = CosmicColors.textSecondary,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp
+            )
             Spacer(Modifier.height(6.dp))
             // Real connection state — the old hero always said "Connected".
             Row(
