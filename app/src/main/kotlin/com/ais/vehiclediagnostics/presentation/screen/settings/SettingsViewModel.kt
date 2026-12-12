@@ -32,6 +32,8 @@ data class SettingsUiState(
     val notificationsEnabled: Boolean = true,
     /** Foreground service keeps the adapter connection alive in the background. */
     val backgroundConnectionEnabled: Boolean = true,
+    /** Auto-reconnect to the last adapter on Connection screen entry. */
+    val autoConnectEnabled: Boolean = true,
     /** Last recorded crash (CrashCapture), null if none. */
     val lastCrash: String? = null
 )
@@ -60,6 +62,7 @@ class SettingsViewModel @Inject constructor(
             isDarkTheme = localStore.isDarkTheme(),
             notificationsEnabled = localStore.notificationsEnabled(),
             backgroundConnectionEnabled = localStore.backgroundConnectionEnabled(),
+            autoConnectEnabled = localStore.autoConnectEnabled(),
             lastCrash = com.ais.vehiclediagnostics.data.crash.CrashCapture.lastCrash(context)
         )
     )
@@ -79,6 +82,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             localStore.backgroundConnectionFlow().collect { enabled ->
                 _uiState.update { it.copy(backgroundConnectionEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            localStore.autoConnectFlow().collect { enabled ->
+                _uiState.update { it.copy(autoConnectEnabled = enabled) }
             }
         }
         viewModelScope.launch {
@@ -125,6 +133,11 @@ class SettingsViewModel @Inject constructor(
     fun setNotificationsEnabled(enabled: Boolean) {
         localStore.setNotificationsEnabled(enabled)
         _uiState.update { it.copy(notificationsEnabled = enabled) }
+    }
+
+    fun setAutoConnectEnabled(enabled: Boolean) {
+        localStore.setAutoConnectEnabled(enabled)
+        _uiState.update { it.copy(autoConnectEnabled = enabled) }
     }
 
     fun setBackgroundConnectionEnabled(enabled: Boolean) {

@@ -131,6 +131,16 @@ fun ConnectionScreen(
 
             Spacer(modifier = Modifier.height(48.dp))
 
+            screenState.statusMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+
             AnimatedContent(
                 targetState = screenState.uiState,
                 transitionSpec = {

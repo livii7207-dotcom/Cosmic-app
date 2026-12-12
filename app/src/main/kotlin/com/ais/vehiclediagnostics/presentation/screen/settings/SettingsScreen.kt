@@ -211,6 +211,31 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.setBackgroundConnectionEnabled(it) }
                     )
                 }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Auto-connect to last adapter",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "When you open Cosmic, it reconnects to the " +
+                                "adapter that worked last time — Bluetooth, " +
+                                "WiFi or USB. If it can't, you pick manually.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = state.autoConnectEnabled,
+                        onCheckedChange = { viewModel.setAutoConnectEnabled(it) }
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "Locking your phone is fine — scans, key programming and " +

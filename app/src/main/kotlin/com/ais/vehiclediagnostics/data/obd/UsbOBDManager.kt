@@ -77,6 +77,12 @@ class UsbOBDManager @Inject constructor(
         }
     }
 
+    fun hasPermission(device: UsbDevice): Boolean = try {
+        usbManager.hasPermission(device)
+    } catch (_: Exception) {
+        false
+    }
+
     fun requestPermissionAndConnect(device: UsbDevice) {
         context.registerReceiver(
             permissionReceiver,

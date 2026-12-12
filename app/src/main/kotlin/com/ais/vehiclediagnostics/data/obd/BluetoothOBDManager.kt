@@ -44,6 +44,13 @@ class BluetoothOBDManager @Inject constructor(
 
     fun hasConnectPermission(): Boolean = BluetoothPermissions.hasConnect(context)
 
+    /** Device handle for a remembered MAC (auto-connect), or null. */
+    fun remoteDevice(address: String): BluetoothDevice? = try {
+        bluetoothAdapter?.getRemoteDevice(address)
+    } catch (_: Exception) {
+        null
+    }
+
     /**
      * Bonded devices, or empty when BLUETOOTH_CONNECT is missing.
      * bondedDevices throws SecurityException without it — that was

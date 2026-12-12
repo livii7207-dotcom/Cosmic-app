@@ -5,6 +5,7 @@ import android.content.Context
 import android.hardware.usb.UsbDevice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.local.LastAdapter
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.notifications.ConnectionForegroundService
 import com.ais.vehiclediagnostics.data.notifications.CosmicNotifications
@@ -25,7 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 sealed class ConnectionUiState {
@@ -50,6 +53,8 @@ data class ConnectionScreenState(
     val wifiHost: String = WifiOBDManager.DEFAULT_HOST,
     val wifiPort: String = WifiOBDManager.DEFAULT_PORT.toString(),
     val connectionState: ConnectionState = ConnectionState.Disconnected,
+    /** Plain one-line status, e.g. auto-connect outcome. */
+    val statusMessage: String? = null,
     val adapterCapability: AdapterCapability? = null,
     val uiState: ConnectionUiState = ConnectionUiState.Idle
 )
@@ -80,12 +85,151 @@ class ConnectionViewModel @Inject constructor(
     // Previous transport state, for Connected edge detection below.
     private var previousState: ConnectionState = ConnectionState.Disconnected
 
+    // Adapter the current connect attempt targets; saved as the
+    // last adapter only when it actually reaches Connected.
+    private var pendingAdapter: LastAdapter? = null
+
+    // Auto-connect runs once per Connection screen entry (this
+    // ViewModel), never in a loop.
+    private var autoConnectAttempted = false
+    private var autoConnecting = false
+
     init {
         observeBluetoothState()
         observeBleState()
         observeWifiState()
         observeUsbState()
         refreshUsbDevices()
+        autoConnectLastAdapter()
+    }
+
+    /**
+     * One auto-reconnect attempt to the last adapter that worked.
+     * Any failure (off, out of range, permission missing, timeout)
+     * falls back to the manual scan list with a plain message —
+     * never a crash, never a retry loop.
+     */
+    private fun autoConnectLastAdapter() {
+        if (autoConnectAttempted) return
+        autoConnectAttempted = true
+        if (!localStore.autoConnectEnabled()) return
+        val last = localStore.getLastAdapter() ?: return
+        if (_screenState.value.connectionState is ConnectionState.Connected) return
+        if (activeOBDManager.connectionState.value is ConnectionState.Connected) return
+        val label = last.name.ifBlank { "your adapter" }
+        when (last.type) {
+            "CLASSIC", "BLE" -> {
+                if (!bluetoothOBDManager.hasConnectPermission() ||
+                    !bluetoothOBDManager.isBluetoothEnabled()
+                ) return
+                val device = bluetoothOBDManager.remoteDevice(last.address) ?: return
+                autoConnecting = true
+                pendingAdapter = last
+                currentSource = if (last.type == "BLE")
+                    ActiveOBDManager.ConnectionType.BLE
+                else ActiveOBDManager.ConnectionType.BLUETOOTH
+                _screenState.update {
+                    it.copy(uiState = ConnectionUiState.Connecting("Reconnecting to $label…"))
+                }
+                viewModelScope.launch {
+                    var connected = false
+                    // One attempt plus one retry, each time-boxed:
+                    // a classic socket connect to an absent adapter
+                    // can otherwise hang for a long time.
+                    for (attempt in 1..2) {
+                        val result = withTimeoutOrNull(15_000) {
+                            try {
+                                if (last.type == "BLE") bleOBDManager.connect(device)
+                                else bluetoothOBDManager.connect(device)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        if (result?.isSuccess == true) { connected = true; break }
+                        // Close any half-open socket/GATT before retry.
+                        try {
+                            if (last.type == "BLE") bleOBDManager.disconnect()
+                            else bluetoothOBDManager.disconnect()
+                        } catch (_: Exception) {}
+                        if (attempt == 1) delay(1_500)
+                    }
+                    autoConnecting = false
+                    if (!connected &&
+                        _screenState.value.connectionState !is ConnectionState.Connected
+                    ) {
+                        currentSource = ActiveOBDManager.ConnectionType.NONE
+                        _screenState.update {
+                            it.copy(
+                                uiState = ConnectionUiState.Idle,
+                                statusMessage = "Couldn't reconnect to $label. " +
+                                    "Tap Scan for adapters to pick one."
+                            )
+                        }
+                    }
+                }
+            }
+            "WIFI" -> {
+                if (last.host.isBlank()) return
+                autoConnecting = true
+                pendingAdapter = last
+                currentSource = ActiveOBDManager.ConnectionType.WIFI
+                _screenState.update {
+                    it.copy(
+                        wifiHost = last.host,
+                        wifiPort = if (last.port > 0) last.port.toString() else it.wifiPort,
+                        uiState = ConnectionUiState.Connecting("Reconnecting to $label…")
+                    )
+                }
+                viewModelScope.launch {
+                    val result = withTimeoutOrNull(10_000) {
+                        try {
+                            wifiOBDManager.connect(
+                                last.host,
+                                if (last.port > 0) last.port else WifiOBDManager.DEFAULT_PORT
+                            )
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    autoConnecting = false
+                    if (result?.isSuccess != true &&
+                        _screenState.value.connectionState !is ConnectionState.Connected
+                    ) {
+                        try { wifiOBDManager.disconnect() } catch (_: Exception) {}
+                        currentSource = ActiveOBDManager.ConnectionType.NONE
+                        _screenState.update {
+                            it.copy(
+                                uiState = ConnectionUiState.Idle,
+                                statusMessage = "Couldn't reconnect to $label. " +
+                                    "Join the adapter's WiFi network, then connect below."
+                            )
+                        }
+                    }
+                }
+            }
+            "USB" -> {
+                val device = _screenState.value.usbDevices.firstOrNull {
+                    it.vendorId == last.usbVendorId && it.productId == last.usbProductId
+                } ?: return
+                // Only auto-connect when permission is already
+                // granted — never pop a USB permission dialog
+                // unprompted on entry.
+                if (!usbOBDManager.hasPermission(device)) return
+                autoConnecting = true
+                pendingAdapter = last
+                currentSource = ActiveOBDManager.ConnectionType.USB
+                _screenState.update {
+                    it.copy(uiState = ConnectionUiState.Connecting("Reconnecting to $label…"))
+                }
+                try {
+                    usbOBDManager.requestPermissionAndConnect(device)
+                } catch (_: Exception) {
+                    autoConnecting = false
+                    currentSource = ActiveOBDManager.ConnectionType.NONE
+                    _screenState.update { it.copy(uiState = ConnectionUiState.Idle) }
+                }
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -177,7 +321,12 @@ class ConnectionViewModel @Inject constructor(
                 activeOBDManager.updateCapability(state.capability)
                 ConnectionUiState.Connected(state.capability)
             }
-            is ConnectionState.Error        -> ConnectionUiState.Error(state.message)
+            is ConnectionState.Error        ->
+                // Auto-connect failure is not an error screen: fall
+                // back to the manual list (message set by the
+                // auto-connect job / below).
+                if (autoConnecting) ConnectionUiState.Idle
+                else ConnectionUiState.Error(state.message)
         }
 
         activeOBDManager.updateState(state)
@@ -193,6 +342,9 @@ class ConnectionViewModel @Inject constructor(
         val wasConnected = previousState is ConnectionState.Connected
         val isConnected = state is ConnectionState.Connected
         if (isConnected && !wasConnected) {
+            // Remember what worked, for auto-connect next time.
+            pendingAdapter?.let { localStore.saveLastAdapter(it) }
+            autoConnecting = false
             ConnectionForegroundService.start(context, localStore)
         } else if (wasConnected &&
             (state is ConnectionState.Disconnected || state is ConnectionState.Error) &&
@@ -213,7 +365,8 @@ class ConnectionViewModel @Inject constructor(
             it.copy(
                 connectionState = state,
                 adapterCapability = resolvedCapability,
-                uiState = derivedUiState
+                uiState = derivedUiState,
+                statusMessage = if (isConnected) null else it.statusMessage
             )
         }
     }
@@ -358,6 +511,11 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun connectToDevice(device: BluetoothDevice) {
+        pendingAdapter = LastAdapter(
+            type = "CLASSIC",
+            name = BluetoothPermissions.safeName(device) ?: "",
+            address = BluetoothPermissions.safeAddress(device)
+        )
         currentSource = ActiveOBDManager.ConnectionType.BLUETOOTH
         viewModelScope.launch {
             bluetoothOBDManager.connect(device)
@@ -426,6 +584,11 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun connectToBleDevice(device: BluetoothDevice) {
+        pendingAdapter = LastAdapter(
+            type = "BLE",
+            name = BluetoothPermissions.safeName(device) ?: "",
+            address = BluetoothPermissions.safeAddress(device)
+        )
         currentSource = ActiveOBDManager.ConnectionType.BLE
         viewModelScope.launch {
             bleOBDManager.connect(device)
@@ -448,6 +611,9 @@ class ConnectionViewModel @Inject constructor(
         val host = _screenState.value.wifiHost.trim()
         val port = _screenState.value.wifiPort.toIntOrNull()
             ?: WifiOBDManager.DEFAULT_PORT
+        pendingAdapter = LastAdapter(
+            type = "WIFI", name = "WiFi adapter $host", host = host, port = port
+        )
         currentSource = ActiveOBDManager.ConnectionType.WIFI
         viewModelScope.launch {
             wifiOBDManager.connect(host, port)
@@ -470,6 +636,12 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun connectToUsbDevice(device: UsbDevice) {
+        pendingAdapter = LastAdapter(
+            type = "USB",
+            name = device.productName ?: "USB OBD Adapter",
+            usbVendorId = device.vendorId,
+            usbProductId = device.productId
+        )
         currentSource = ActiveOBDManager.ConnectionType.USB
         usbOBDManager.requestPermissionAndConnect(device)
     }

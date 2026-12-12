@@ -70,6 +70,19 @@ data class SavedKey(
     val photoFileName: String? = null
 )
 
+/** Last adapter that connected successfully, for auto-connect. */
+data class LastAdapter(
+    /** CLASSIC, BLE, WIFI or USB. */
+    val type: String,
+    val name: String = "",
+    /** Bluetooth MAC for CLASSIC/BLE. */
+    val address: String = "",
+    val host: String = "",
+    val port: Int = 0,
+    val usbVendorId: Int = 0,
+    val usbProductId: Int = 0
+)
+
 @Singleton
 class LocalStore @Inject constructor(
     @ApplicationContext context: Context
@@ -90,6 +103,8 @@ class LocalStore @Inject constructor(
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         private const val KEY_BACKGROUND_CONNECTION_ENABLED = "background_connection_enabled"
         private const val KEY_VIN_DECODE_PREFIX = "vin_decode_"
+        private const val KEY_AUTO_CONNECT_ENABLED = "auto_connect_enabled"
+        private const val KEY_LAST_ADAPTER = "last_adapter"
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
         const val CURRENT_LEGAL_VERSION = 1
@@ -142,6 +157,33 @@ class LocalStore @Inject constructor(
     fun setBackgroundConnectionEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, enabled).apply()
         backgroundConnectionFlowState.value = enabled
+    }
+
+    // ── Auto-connect to last adapter (default ON) ──
+
+    private val autoConnectFlowState = MutableStateFlow(autoConnectEnabled())
+
+    fun autoConnectEnabled(): Boolean =
+        prefs.getBoolean(KEY_AUTO_CONNECT_ENABLED, true)
+
+    fun autoConnectFlow(): StateFlow<Boolean> = autoConnectFlowState.asStateFlow()
+
+    fun setAutoConnectEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CONNECT_ENABLED, enabled).apply()
+        autoConnectFlowState.value = enabled
+    }
+
+    fun getLastAdapter(): LastAdapter? {
+        val json = prefs.getString(KEY_LAST_ADAPTER, null) ?: return null
+        return try { gson.fromJson(json, LastAdapter::class.java) } catch (_: Exception) { null }
+    }
+
+    fun saveLastAdapter(adapter: LastAdapter) {
+        prefs.edit().putString(KEY_LAST_ADAPTER, gson.toJson(adapter)).apply()
+    }
+
+    fun clearLastAdapter() {
+        prefs.edit().remove(KEY_LAST_ADAPTER).apply()
     }
 
     // ── Legal acceptance (first-run screen, stored on this phone) ──
