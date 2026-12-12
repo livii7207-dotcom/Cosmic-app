@@ -150,7 +150,7 @@ object KeyCoverageChecker {
                 KeyCoverage.ListedUnvalidated(ValidatedKeyProfiles.unvalidatedMessage(oem))
             VehicleOem.MAZDA -> KeyCoverage.Partial(
                 "Mazda OBD key programming is listed but unvalidated — not in the app yet. " +
-                    "Try "Add a Key Yourself" if you have two working keys."
+                    "Try \"Add a Key Yourself\" if you have two working keys."
             )
             VehicleOem.HONDA -> KeyCoverage.NotSupported(
                 "Honda key programming needs a credentialed locksmith — Honda gates its " +
