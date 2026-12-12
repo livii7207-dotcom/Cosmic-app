@@ -1,0 +1,114 @@
+package com.ais.vehiclediagnostics.presentation.components
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+
+// ── Backdrop: Rolls-Royce starlight headliner ──────────────────────────────
+// Deep near-black, faint nebula wisps at very low opacity, tiny pinpoint
+// stars, orbital rings barely visible. Subtle is the whole point — the
+// cards and telemetry carry the screen, this just sets the tone.
+
+@Composable
+fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "nebula")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (motionOn) 1f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 48_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "nebula_drift"
+    )
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val dx = (drift - 0.5f) * 36f
+        val dy = (drift - 0.5f) * 18f
+
+        // Nebula wisps — elongated, feathered, barely-there violet/cyan.
+        // Each wisp is a squashed radial gradient so it reads as a cloud
+        // band rather than a round orb.
+        data class Wisp(
+            val cx: Float, val cy: Float, val rx: Float, val squash: Float,
+            val angle: Float, val color: Color, val alpha: Float
+        )
+        val wisps = listOf(
+            Wisp(0.22f, 0.18f, 0.85f, 0.42f, -24f, CosmicTokens.AccentViolet, 0.075f),
+            Wisp(0.85f, 0.34f, 0.70f, 0.38f, 18f, CosmicTokens.AccentCyan, 0.050f),
+            Wisp(0.55f, 0.58f, 0.95f, 0.34f, -12f, Color(0xFF5B4BC4), 0.060f),
+            Wisp(0.15f, 0.82f, 0.75f, 0.40f, 28f, CosmicTokens.AccentCyan, 0.038f),
+            Wisp(0.92f, 0.88f, 0.80f, 0.36f, -30f, CosmicTokens.AccentViolet, 0.055f)
+        )
+        wisps.forEach { w ->
+            val centre = Offset(size.width * w.cx + dx, size.height * w.cy + dy)
+            val radius = size.width * w.rx
+            rotate(degrees = w.angle, pivot = centre) {
+                scale(scaleX = 1f, scaleY = w.squash, pivot = centre) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(
+                                w.color.copy(alpha = w.alpha),
+                                w.color.copy(alpha = w.alpha * 0.45f),
+                                Color.Transparent
+                            ),
+                            center = centre,
+                            radius = radius
+                        ),
+                        radius = radius,
+                        center = centre
+                    )
+                }
+            }
+        }
+
+        // Pinpoint stars — deterministic, tiny, mostly faint; a handful
+        // slightly brighter with a whisper of glow, starlight-style.
+        var seed = 42L
+        fun next(): Float {
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            return ((seed ushr 33) % 10000L) / 10000f
+        }
+        repeat(230) {
+            val x = next() * size.width
+            val y = next() * size.height
+            val bright = next()
+            val r = 0.45f + next() * 0.85f
+            if (bright > 0.96f) {
+                drawCircle(Color.White.copy(alpha = 0.10f), r * 3.2f, Offset(x, y))
+                drawCircle(Color.White.copy(alpha = 0.75f), r, Offset(x, y))
+            } else {
+                drawCircle(
+                    Color.White.copy(alpha = 0.07f + bright * 0.30f),
+                    r, Offset(x, y)
+                )
+            }
+        }
+
+        // Orbital rings — barely visible.
+        val centre = Offset(size.width / 2f, size.height * 0.50f)
+        listOf(0.44f, 0.62f, 0.82f).forEach { f ->
+            drawOval(
+                color = Color.White.copy(alpha = 0.022f),
+                topLeft = Offset(centre.x - size.width * f, centre.y - size.width * f * 0.92f),
+                size = Size(size.width * f * 2, size.width * f * 1.84f),
+                style = Stroke(width = 1f)
+            )
+        }
+    }
+}

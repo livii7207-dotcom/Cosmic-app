@@ -105,6 +105,7 @@ import com.ais.vehiclediagnostics.domain.model.PID
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.components.staggeredEntrance
@@ -419,66 +420,6 @@ fun DashboardScreen(
                 onClearCodes = { viewModel.clearCodesAfterConfirmation() },
                 onDismissClearMessage = { viewModel.dismissClearMessage() },
                 onPair = { orionSheetOpen = false; navController.navigate("connection") }
-            )
-        }
-    }
-}
-
-// ── Backdrop: starfield + two drifting orbs ─────────────────────────────────
-
-@Composable
-private fun CosmicBackdrop(motionOn: Boolean) {
-    val transition = rememberInfiniteTransition(label = "orbs")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (motionOn) 1f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 36_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb_drift"
-    )
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        // Deterministic starfield — same stars every frame, no jitter.
-        var seed = 42L
-        fun next(): Float {
-            seed = seed * 6364136223846793005L + 1442695040888963407L
-            return ((seed ushr 33) % 10000L) / 10000f
-        }
-        repeat(140) {
-            val x = next() * size.width
-            val y = next() * size.height
-            val r = 0.6f + next() * 1.4f
-            drawCircle(Color.White.copy(alpha = 0.10f + next() * 0.30f), r, Offset(x, y))
-        }
-        // Violet + cyan orbs, slow drift (transform/opacity only).
-        val dx = (drift - 0.5f) * 48f
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(CosmicTokens.AccentViolet.copy(alpha = 0.20f), Color.Transparent),
-                center = Offset(size.width * 0.18f + dx, size.height * 0.22f),
-                radius = size.width * 0.75f
-            ),
-            radius = size.width * 0.75f,
-            center = Offset(size.width * 0.18f + dx, size.height * 0.22f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(CosmicTokens.AccentCyan.copy(alpha = 0.13f), Color.Transparent),
-                center = Offset(size.width * 0.88f - dx, size.height * 0.78f),
-                radius = size.width * 0.70f
-            ),
-            radius = size.width * 0.70f,
-            center = Offset(size.width * 0.88f - dx, size.height * 0.78f)
-        )
-        // Faint orbital rings behind the carousel, like her mockup.
-        val centre = Offset(size.width / 2f, size.height * 0.52f)
-        listOf(0.42f, 0.58f, 0.76f).forEach { f ->
-            drawCircle(
-                color = Color.White.copy(alpha = 0.045f),
-                radius = size.width * f,
-                center = centre,
-                style = Stroke(width = 1f)
             )
         }
     }

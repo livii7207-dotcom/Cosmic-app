@@ -73,27 +73,7 @@ fun ModuleScaffold(
             .fillMaxSize()
             .background(CosmicTokens.BackgroundGradient)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            var seed = 42L
-            fun next(): Float {
-                seed = seed * 6364136223846793005L + 1442695040888963407L
-                return ((seed ushr 33) % 10000L) / 10000f
-            }
-            repeat(110) {
-                drawCircle(
-                    Color.White.copy(alpha = 0.08f + next() * 0.26f),
-                    0.6f + next() * 1.3f,
-                    Offset(next() * size.width, next() * size.height)
-                )
-            }
-            val centre = Offset(size.width / 2f, size.height * 0.42f)
-            listOf(0.44f, 0.62f, 0.82f).forEach { f ->
-                drawCircle(
-                    Color.White.copy(alpha = 0.04f),
-                    size.width * f, centre, style = Stroke(width = 1f)
-                )
-            }
-        }
+        CosmicBackdrop(motionOn = motionEnabled())
         Column(
             modifier = Modifier
                 .fillMaxSize()
