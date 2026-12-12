@@ -7,12 +7,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.presentation.components.SplashLogo
 import com.ais.vehiclediagnostics.presentation.navigation.AppNavigation
 import com.ais.vehiclediagnostics.presentation.theme.AISTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -42,7 +47,13 @@ class MainActivity : ComponentActivity() {
             val darkTheme by localStore.themeFlow().collectAsStateWithLifecycle()
             AISTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    AppNavigation()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AppNavigation()
+                        var showSplash by remember { mutableStateOf(true) }
+                        if (showSplash) {
+                            SplashLogo(onDone = { showSplash = false })
+                        }
+                    }
                 }
             }
         }
