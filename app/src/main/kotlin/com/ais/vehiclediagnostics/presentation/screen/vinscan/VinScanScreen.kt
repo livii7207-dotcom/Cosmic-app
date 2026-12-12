@@ -1,6 +1,7 @@
 package com.ais.vehiclediagnostics.presentation.screen.vinscan
 
 import android.Manifest
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -10,6 +11,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.View
+import androidx.activity.ComponentActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -120,7 +122,19 @@ fun VinScanScreen(
         }
     }
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    // Bind to the ACTIVITY lifecycle, not LocalLifecycleOwner: inside
+    // NavHost that is the NavBackStackEntry, whose lifecycle can sit
+    // below STARTED during transitions and closes the camera.
+    val navLifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleOwner = remember(context) {
+        var ctx: android.content.Context? = context
+        var activity: ComponentActivity? = null
+        while (ctx is ContextWrapper) {
+            if (ctx is ComponentActivity) { activity = ctx; break }
+            ctx = ctx.baseContext
+        }
+        activity ?: navLifecycleOwner
+    }
     val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA)
 
     // Text recognition runs on a background thread, never on main.
@@ -154,7 +168,18 @@ fun VinScanScreen(
         if (previewView.width > 0 && previewView.height > 0) previewLaidOut = true
         onDispose { previewView.removeOnLayoutChangeListener(listener) }
     }
-    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    // Provider held in a plain holder, NOT snapshot state. The old
+    // `var cameraProvider by remember { mutableStateOf(...) }` +
+    // DisposableEffect(cameraProvider) was the black-camera bug: the
+    // bind listener set cameraProvider = provider, recomposition
+    // re-keyed the DisposableEffect, and the OLD effect's onDispose
+    // read the NEW value and called unbindAll() — unbinding the
+    // camera milliseconds after bindToLifecycle opened it
+    // (chip: "CLOSED IDLE", torch dead).
+    val cameraProviderHolder = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+    // Generation guard: a stale providerFuture listener from a
+    // superseded effect run must not bind/unbind over the current one.
+    val bindGeneration = remember { intArrayOf(0) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
     var hasFlashUnit by remember { mutableStateOf(false) }
@@ -212,10 +237,12 @@ fun VinScanScreen(
         if (!cameraPermission.status.isGranted) return@LaunchedEffect
         val pv = previewView
         bindError = null
+        val generation = ++bindGeneration[0]
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
+            if (generation != bindGeneration[0]) return@addListener
             val provider = providerFuture.get()
-            cameraProvider = provider
+            cameraProviderHolder[0] = provider
             analyzer.reset()
             val rotation = pv.display?.rotation ?: Surface.ROTATION_0
             // Explicit preview size/rotation instead of CameraX defaults:
@@ -280,8 +307,14 @@ fun VinScanScreen(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    DisposableEffect(cameraProvider) {
-        onDispose { cameraProvider?.unbindAll() }
+    // Cleanup ONLY when leaving the screen. Keyed on Unit so it can
+    // never re-key and unbind a live camera (see holder comment).
+    DisposableEffect(Unit) {
+        onDispose {
+            bindGeneration[0]++
+            cameraProviderHolder[0]?.unbindAll()
+            cameraProviderHolder[0] = null
+        }
     }
 
     // Surface camera state on the preview instead of silent black:
@@ -470,7 +503,7 @@ fun VinScanScreen(
                     if (bindError != null || streamStateLabel != "STREAMING") {
                         Text(
                             bindError?.let { "Camera problem: $it" }
-                                ?: "Camera starting… ${cameraStateLabel ?: ""} ${streamStateLabel ?: ""}".trim(),
+                                ?: "Camera starting…",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
