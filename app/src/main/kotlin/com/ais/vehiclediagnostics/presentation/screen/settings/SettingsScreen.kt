@@ -343,6 +343,38 @@ fun SettingsScreen(
                 )
             }
 
+
+            // Last crash — recorded on-device so a crash can be
+            // diagnosed from a screenshot. Copyable text.
+            state.lastCrash?.let { crash ->
+                AISCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Last crash",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Cosmic recorded this when it last closed unexpectedly. " +
+                            "Screenshot or copy it and send it for diagnosis.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CosmicColors.textSecondary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            crash,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = { viewModel.clearLastCrash() }) {
+                        Text("Clear crash record", color = AISBlue)
+                    }
+                }
+            }
+
             Spacer(Modifier.height(80.dp))
         }
     }

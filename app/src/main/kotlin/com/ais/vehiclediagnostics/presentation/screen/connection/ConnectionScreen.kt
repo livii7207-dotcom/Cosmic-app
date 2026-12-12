@@ -16,8 +16,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -156,9 +154,9 @@ fun ConnectionScreen(
                             shouldShowRationale = bluetoothPermissionsState.shouldShowRationale,
                             onRequestPermission = { bluetoothPermissionsState.launchMultiplePermissionRequest() },
                             onSelectTransport = { viewModel.selectTransport(it) },
-                            onScanClick = { viewModel.getPairedDevices() },
+                            onScanClick = { viewModel.scanForAdapters() },
                             onDeviceClick = { device -> viewModel.connectToDevice(device) },
-                            onBleScanClick = { viewModel.startBleScan() },
+                            onBleScanClick = { viewModel.scanForAdapters() },
                             onBleDeviceClick = { device -> viewModel.connectToBleDevice(device) },
                             onWifiHostChange = { viewModel.updateWifiHost(it) },
                             onWifiPortChange = { viewModel.updateWifiPort(it) },
@@ -200,7 +198,7 @@ fun ConnectionScreen(
                                     bluetoothPermissionsState
                                         .launchMultiplePermissionRequest()
                                 } else {
-                                    viewModel.getPairedDevices()
+                                    viewModel.scanForAdapters()
                                 }
                             }
                         )
@@ -375,48 +373,12 @@ private fun DisconnectedContent(
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = pairedDevices.isNotEmpty(),
-                        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
-                        exit = fadeOut(tween(200))
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            Text(
-                                text = "PAIRED DEVICES",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    letterSpacing = 2.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = CosmicColors.textSecondary,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 10.dp)
-                            )
-
-                            AISCard(modifier = Modifier.fillMaxWidth()) {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    userScrollEnabled = false
-                                ) {
-                                    items(pairedDevices, key = { com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it) }) { device ->
-                                        BluetoothDeviceRow(
-                                            device = device,
-                                            onClick = { onDeviceClick(device) }
-                                        )
-                                        if (device != pairedDevices.last()) {
-                                            HorizontalDivider(
-                                                color = CosmicColors.divider,
-                                                thickness = 1.dp,
-                                                modifier = Modifier.padding(horizontal = 4.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    UnifiedDeviceList(
+                        pairedDevices = pairedDevices,
+                        bleDevices = bleDevices,
+                        onClassicClick = onDeviceClick,
+                        onBleClick = onBleDeviceClick
+                    )
                 }
 
                 ConnectionTransport.BLE -> {
@@ -439,7 +401,7 @@ private fun DisconnectedContent(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (bleScanning) "SCANNING…" else "SCAN FOR BLE ADAPTERS",
+                            text = if (bleScanning) "SCANNING…" else "SCAN FOR ADAPTERS",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.5.sp
@@ -456,48 +418,12 @@ private fun DisconnectedContent(
                         textAlign = TextAlign.Center
                     )
 
-                    AnimatedVisibility(
-                        visible = bleDevices.isNotEmpty(),
-                        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
-                        exit = fadeOut(tween(200))
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            Text(
-                                text = "BLE ADAPTERS NEARBY",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    letterSpacing = 2.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = CosmicColors.textSecondary,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 10.dp)
-                            )
-
-                            AISCard(modifier = Modifier.fillMaxWidth()) {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    userScrollEnabled = false
-                                ) {
-                                    items(bleDevices, key = { com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it) }) { device ->
-                                        BluetoothDeviceRow(
-                                            device = device,
-                                            onClick = { onBleDeviceClick(device) }
-                                        )
-                                        if (device != bleDevices.last()) {
-                                            HorizontalDivider(
-                                                color = CosmicColors.divider,
-                                                thickness = 1.dp,
-                                                modifier = Modifier.padding(horizontal = 4.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    UnifiedDeviceList(
+                        pairedDevices = pairedDevices,
+                        bleDevices = bleDevices,
+                        onClassicClick = onDeviceClick,
+                        onBleClick = onBleDeviceClick
+                    )
                 }
 
                 ConnectionTransport.WIFI -> {
@@ -927,11 +853,91 @@ private fun PermissionRequiredCard(
     }
 }
 
+
+/**
+ * Merged classic + BLE results from the unified scan, each row
+ * labeled by transport; tapping routes to the right connect path.
+ * Plain Column (not LazyColumn): parent screen scrolls, and a
+ * nested vertically-scrollable crashes on infinite height.
+ */
+@Composable
+private fun UnifiedDeviceList(
+    pairedDevices: List<BluetoothDevice>,
+    bleDevices: List<BluetoothDevice>,
+    onClassicClick: (BluetoothDevice) -> Unit,
+    onBleClick: (BluetoothDevice) -> Unit
+) {
+    val classic = pairedDevices.distinctBy {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it)
+    }
+    val classicAddresses = classic.map {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it)
+    }.toSet()
+    val ble = bleDevices.distinctBy {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it)
+    }.filter {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it) !in classicAddresses
+    }
+    AnimatedVisibility(
+        visible = classic.isNotEmpty() || ble.isNotEmpty(),
+        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
+        exit = fadeOut(tween(200))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "ADAPTERS FOUND",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 2.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = CosmicColors.textSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            )
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    classic.forEachIndexed { index, device ->
+                        BluetoothDeviceRow(
+                            device = device,
+                            onClick = { onClassicClick(device) },
+                            transportLabel = "Classic"
+                        )
+                        if (index < classic.lastIndex || ble.isNotEmpty()) {
+                            HorizontalDivider(
+                                color = CosmicColors.divider,
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
+                    ble.forEachIndexed { index, device ->
+                        BluetoothDeviceRow(
+                            device = device,
+                            onClick = { onBleClick(device) },
+                            transportLabel = "BLE"
+                        )
+                        if (index < ble.lastIndex) {
+                            HorizontalDivider(
+                                color = CosmicColors.divider,
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @SuppressLint("MissingPermission")
 @Composable
 private fun BluetoothDeviceRow(
     device: BluetoothDevice,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    transportLabel: String = ""
 ) {
     Row(
         modifier = Modifier
@@ -970,7 +976,12 @@ private fun BluetoothDeviceRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(device),
+                text = if (transportLabel.isBlank()) {
+                    com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(device)
+                } else {
+                    transportLabel + " · " +
+                        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(device)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = CosmicColors.textSecondary
             )

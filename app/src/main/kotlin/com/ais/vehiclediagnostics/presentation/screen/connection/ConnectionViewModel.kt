@@ -256,7 +256,18 @@ class ConnectionViewModel @Inject constructor(
             }
             return
         }
-        val devices = bluetoothOBDManager.getPairedDevices()
+        val devices = try {
+            bluetoothOBDManager.getPairedDevices()
+        } catch (e: Exception) {
+            _screenState.update { current ->
+                current.copy(
+                    uiState = ConnectionUiState.Error(
+                        "Bluetooth scan failed: ${e.message ?: e.javaClass.simpleName}"
+                    )
+                )
+            }
+            return
+        }
         _screenState.update { current ->
             current.copy(
                 pairedDevices = devices,
@@ -269,6 +280,80 @@ class ConnectionViewModel @Inject constructor(
                     ConnectionUiState.Idle
                 }
             )
+        }
+    }
+
+    /**
+     * Unified scan: one tap checks classic paired adapters AND
+     * scans BLE at the same time. Paired results show immediately;
+     * BLE results merge in as they advertise. If BLE permission is
+     * missing, classic still works and the screen shows what it has.
+     */
+    fun scanForAdapters() {
+        if (!bluetoothOBDManager.hasConnectPermission()) {
+            _screenState.update { current ->
+                current.copy(
+                    uiState = ConnectionUiState.Error(BluetoothPermissions.PERMISSION_MESSAGE)
+                )
+            }
+            return
+        }
+        if (!bluetoothOBDManager.isBluetoothEnabled()) {
+            _screenState.update { current ->
+                current.copy(
+                    uiState = ConnectionUiState.Error(
+                        "Bluetooth is off. Turn on Bluetooth in your phone settings, " +
+                            "then tap Scan again."
+                    )
+                )
+            }
+            return
+        }
+        _screenState.update { it.copy(uiState = ConnectionUiState.Scanning) }
+        val paired = try {
+            bluetoothOBDManager.getPairedDevices()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        _screenState.update { it.copy(pairedDevices = paired) }
+        if (!bleOBDManager.hasScanPermission()) {
+            _screenState.update { current ->
+                current.copy(
+                    uiState = if (paired.isEmpty()) {
+                        ConnectionUiState.Error(
+                            "No paired Bluetooth devices found. Pair your OBD-II " +
+                                "adapter in system Bluetooth settings, or allow " +
+                                "Nearby devices permission so Cosmic can also " +
+                                "scan for BLE adapters."
+                        )
+                    } else {
+                        ConnectionUiState.Idle
+                    }
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val ble = try {
+                bleOBDManager.startScan()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            _screenState.update { current ->
+                current.copy(
+                    bleDevices = ble,
+                    uiState = if (paired.isEmpty() && ble.isEmpty()) {
+                        ConnectionUiState.Error(
+                            "No adapters found. Make sure the adapter is plugged " +
+                                "in and powered, paired in system Bluetooth " +
+                                "settings (classic) or advertising (BLE), then " +
+                                "tap Scan again."
+                        )
+                    } else {
+                        ConnectionUiState.Idle
+                    }
+                )
+            }
         }
     }
 
@@ -310,7 +395,18 @@ class ConnectionViewModel @Inject constructor(
         }
         _screenState.update { it.copy(uiState = ConnectionUiState.Scanning) }
         viewModelScope.launch {
-            val devices = bleOBDManager.startScan()
+            val devices = try {
+                bleOBDManager.startScan()
+            } catch (e: Exception) {
+                _screenState.update { current ->
+                    current.copy(
+                        uiState = ConnectionUiState.Error(
+                            "BLE scan failed: ${e.message ?: e.javaClass.simpleName}"
+                        )
+                    )
+                }
+                return@launch
+            }
             _screenState.update { current ->
                 current.copy(
                     bleDevices = devices,
@@ -363,7 +459,13 @@ class ConnectionViewModel @Inject constructor(
     // -------------------------------------------------------------------------
 
     fun refreshUsbDevices() {
-        val devices = usbOBDManager.getAvailableOBDDevices()
+        // Called from init: a USB stack hiccup must not crash the
+        // Connection screen before it even renders.
+        val devices = try {
+            usbOBDManager.getAvailableOBDDevices()
+        } catch (_: Exception) {
+            emptyList()
+        }
         _screenState.update { it.copy(usbDevices = devices) }
     }
 

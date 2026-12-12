@@ -31,7 +31,9 @@ data class SettingsUiState(
     /** Result/alert notifications (default on; also needs the system permission). */
     val notificationsEnabled: Boolean = true,
     /** Foreground service keeps the adapter connection alive in the background. */
-    val backgroundConnectionEnabled: Boolean = true
+    val backgroundConnectionEnabled: Boolean = true,
+    /** Last recorded crash (CrashCapture), null if none. */
+    val lastCrash: String? = null
 )
 
 /**
@@ -57,7 +59,8 @@ class SettingsViewModel @Inject constructor(
             gasPriceText = localStore.getGasPriceText(),
             isDarkTheme = localStore.isDarkTheme(),
             notificationsEnabled = localStore.notificationsEnabled(),
-            backgroundConnectionEnabled = localStore.backgroundConnectionEnabled()
+            backgroundConnectionEnabled = localStore.backgroundConnectionEnabled(),
+            lastCrash = com.ais.vehiclediagnostics.data.crash.CrashCapture.lastCrash(context)
         )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -112,6 +115,11 @@ class SettingsViewModel @Inject constructor(
         val cleaned = text.filter { it.isDigit() || it == '.' }
         localStore.setGasPrice(cleaned)
         _uiState.update { it.copy(gasPriceText = cleaned) }
+    }
+
+    fun clearLastCrash() {
+        com.ais.vehiclediagnostics.data.crash.CrashCapture.clear(context)
+        _uiState.update { it.copy(lastCrash = null) }
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {

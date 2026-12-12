@@ -84,12 +84,22 @@ class BleOBDManager @Inject constructor(
                 ?: return@withContext emptyList<BluetoothDevice>()
             _discoveredDevices.value = emptyList()
             _isScanning.value = true
-            val found = LinkedHashMap<String, BluetoothDevice>()
+            // Scan callbacks arrive on a binder thread while this
+            // coroutine reads the map after the timeout — guard it.
+            val found = java.util.Collections.synchronizedMap(
+                LinkedHashMap<String, BluetoothDevice>()
+            )
             val callback = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, result: ScanResult) {
                     val device = result.device ?: return
-                    if (found.putIfAbsent(BluetoothPermissions.safeAddress(device), device) == null) {
-                        _discoveredDevices.value = found.values.toList()
+                    val isNew = synchronized(found) {
+                        found.putIfAbsent(
+                            BluetoothPermissions.safeAddress(device), device
+                        ) == null
+                    }
+                    if (isNew) {
+                        _discoveredDevices.value =
+                            synchronized(found) { found.values.toList() }
                     }
                 }
 
@@ -119,7 +129,7 @@ class BleOBDManager @Inject constructor(
                 }
                 _isScanning.value = false
             }
-            found.values.toList()
+            synchronized(found) { found.values.toList() }
         }
 
     @SuppressLint("MissingPermission")
