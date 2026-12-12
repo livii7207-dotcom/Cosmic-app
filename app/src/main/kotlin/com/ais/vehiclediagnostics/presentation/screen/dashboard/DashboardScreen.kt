@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -96,8 +97,8 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // ── Header: COSMIC, connection pill, ORION pill, avatar ─────────
-        item {
-            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 0, motionOn)) {
+        item(key = "header") {
+            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 0, motionOn)) {
                 HomeHeader(
                     isConnected = uiState.isConnected,
                     vehicleInfo = uiState.vehicleInfo,
@@ -109,8 +110,8 @@ fun DashboardScreen(
         }
 
         // ── Ask ORION bar — opens AI chat ───────────────────────────────
-        item {
-            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 1, motionOn)) {
+        item(key = "ask-orion") {
+            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 1, motionOn)) {
                 AskOrionBar(onClick = { navController.navigate("assistant") })
             }
         }
@@ -121,8 +122,8 @@ fun DashboardScreen(
         }
 
         // ── Health status row — small dot + plain words, no ring ──────────
-        item {
-            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 2, motionOn)) {
+        item(key = "health") {
+            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 2, motionOn)) {
                 HealthStatusRow(
                     healthScore = healthScore,
                     scan = scan,
@@ -135,8 +136,8 @@ fun DashboardScreen(
         }
 
         // ── Scan My Car — the primary action, gradient treatment ───────
-        item {
-            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 3, motionOn)) {
+        item(key = "scan") {
+            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 3, motionOn)) {
                 PrimaryScanCard(
                     isConnected = uiState.isConnected,
                     onClick = {
@@ -147,8 +148,8 @@ fun DashboardScreen(
         }
 
         // ── Program a Spare Key ────────────────────────────────────────
-        item {
-            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 4, motionOn)) {
+        item(key = "program-key") {
+            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 4, motionOn)) {
                 HomeActionCard(
                     icon = CarKeyFobIcon,
                     title = "Program a Spare Key",
@@ -160,8 +161,8 @@ fun DashboardScreen(
         }
 
         // ── Check a Car Before Buying ──────────────────────────────────
-        item {
-            Box(Modifier.fillMaxWidth().staggeredEntrance(entered, 5, motionOn)) {
+        item(key = "used-car") {
+            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 5, motionOn)) {
                 HomeActionCard(
                     icon = Icons.Default.FactCheck,
                     title = "Check a Car Before Buying",
@@ -173,7 +174,7 @@ fun DashboardScreen(
         }
 
         // ── More tools — smaller cards, two across ──────────────────────
-        item {
+        item(key = "more-label") {
             Text(
                 "More",
                 style = MaterialTheme.typography.titleMedium,
@@ -181,8 +182,11 @@ fun DashboardScreen(
                 fontWeight = FontWeight.Bold
             )
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        item(key = "more-row-1") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.animateItem().staggeredEntrance(entered, 6, motionOn)
+            ) {
                 MiniActionCard(
                     icon = Icons.Default.Map,
                     title = "Trips",
@@ -197,8 +201,11 @@ fun DashboardScreen(
                 )
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        item(key = "more-row-2") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.animateItem().staggeredEntrance(entered, 7, motionOn)
+            ) {
                 MiniActionCard(
                     icon = Icons.Default.QrCodeScanner,
                     title = "Scan VIN",
@@ -213,8 +220,11 @@ fun DashboardScreen(
                 )
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        item(key = "more-row-3") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.animateItem().staggeredEntrance(entered, 8, motionOn)
+            ) {
                 MiniActionCard(
                     icon = Icons.Default.Eco,
                     title = "Emissions",
@@ -232,7 +242,7 @@ fun DashboardScreen(
 
         // Breathing room at the end so the last card never sits
         // against the bottom edge.
-        item { Spacer(Modifier.height(16.dp)) }
+        item(key = "bottom-spacer") { Spacer(Modifier.height(16.dp)) }
     }
 }
 
@@ -363,7 +373,14 @@ private fun AskOrionBar(onClick: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(CosmicColors.card)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                CosmicColors.card.copy(alpha = 0.94f),
+                                AISBlue.copy(alpha = 0.14f)
+                            )
+                        )
+                    )
                     .border(1.5.dp, borderBrush, RoundedCornerShape(20.dp))
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
@@ -489,6 +506,29 @@ private fun HealthStatusRow(
                 color = CosmicColors.textSecondary,
                 modifier = Modifier.padding(start = 18.dp)
             )
+            if (score != null) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(CosmicColors.surfaceVariant)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((animatedScore / 100f).coerceIn(0f, 1f))
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
+                                )
+                            )
+                    )
+                }
+            }
             if (score == null && healthScore.missing.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -644,16 +684,22 @@ private fun PrimaryScanCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .shadow(
+                    elevation = 18.dp,
+                    shape = RoundedCornerShape(20.dp),
+                    ambientColor = Color(0xFF7C6CFF).copy(alpha = 0.45f),
+                    spotColor = Color(0xFF4DD8FF).copy(alpha = 0.45f)
+                )
                 .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            AISBlue.copy(alpha = 0.16f),
-                            Color(0xFF4DD8FF).copy(alpha = 0.16f)
+                            AISBlue.copy(alpha = 0.22f),
+                            Color(0xFF4DD8FF).copy(alpha = 0.18f)
                         )
                     )
                 )
-                .border(1.5.dp, gradient, RoundedCornerShape(20.dp))
+                .border(2.dp, gradient, RoundedCornerShape(20.dp))
                 .padding(16.dp)
         ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -722,7 +768,7 @@ private fun HomeActionCard(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(AISBlue.copy(alpha = 0.12f)),
+                        .background(Brush.linearGradient(listOf(AISBlue.copy(alpha = 0.22f), Color(0xFF4DD8FF).copy(alpha = 0.14f)))),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(icon, null, tint = AISBlue, modifier = Modifier.size(28.dp))

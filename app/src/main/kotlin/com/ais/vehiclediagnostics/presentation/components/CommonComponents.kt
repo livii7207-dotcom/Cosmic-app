@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -27,27 +28,31 @@ import com.ais.vehiclediagnostics.domain.model.DTCSeverity
 import com.ais.vehiclediagnostics.domain.model.VehicleHealthLevel
 import com.ais.vehiclediagnostics.presentation.theme.*
 
-// ── Quiet-chrome card ───────────────────────────────────────────────────────
-// Flat surface, 24dp corners, 1px low-contrast border. No shadows, no glow,
-// no gradients. (The old neonGlow helper was removed with the neon theme.)
+// ── Glassy card ─────────────────────────────────────────────────────────────
+// Slightly translucent surface, 24dp corners, subtle violet-to-cyan
+// gradient border. Inspiration-level neon, kept quiet.
 @Composable
 fun AISCard(
     modifier: Modifier = Modifier,
     elevated: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // Quiet chrome: flat surface one step lighter than the background,
-    // 24dp corners, one 1px low-contrast border. No shadows, no glow,
-    // no gradients — elevated just uses the slightly lighter surface.
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (elevated) CosmicColors.cardElevated else CosmicColors.card
+            containerColor = (if (elevated) CosmicColors.cardElevated else CosmicColors.card)
+                .copy(alpha = 0.94f)
         ),
         border = androidx.compose.foundation.BorderStroke(
             width = 1.dp,
-            color = CosmicColors.divider
+            brush = Brush.horizontalGradient(
+                listOf(
+                    Color(0xFF7C6CFF).copy(alpha = 0.35f),
+                    CosmicColors.divider,
+                    Color(0xFF4DD8FF).copy(alpha = 0.25f)
+                )
+            )
         ),
         content = { Column(modifier = Modifier.padding(16.dp), content = content) }
     )

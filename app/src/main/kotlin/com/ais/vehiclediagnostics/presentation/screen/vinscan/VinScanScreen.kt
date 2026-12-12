@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -333,6 +334,11 @@ fun VinScanScreen(
                         AndroidView(
                             factory = { ctx ->
                                 PreviewView(ctx).also { pv ->
+                                    // COMPATIBLE (TextureView) avoids the black
+                                    // preview SurfaceView shows inside scrolling
+                                    // containers on some Galaxy devices.
+                                    pv.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                    pv.scaleType = PreviewView.ScaleType.FILL_CENTER
                                     previewView = pv
                                     val scaleDetector = ScaleGestureDetector(
                                         ctx,
@@ -373,13 +379,38 @@ fun VinScanScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                         // Guide frame: keep the VIN plate inside this box.
+                        // Violet-to-cyan gradient with corner accents.
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .fillMaxWidth(0.86f)
                                 .aspectRatio(2.4f)
-                                .border(2.dp, AISBlue, RoundedCornerShape(12.dp))
-                        )
+                                .border(
+                                    2.dp,
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
+                                    ),
+                                    RoundedCornerShape(12.dp)
+                                )
+                        ) {
+                            listOf(
+                                Alignment.TopStart, Alignment.TopEnd,
+                                Alignment.BottomStart, Alignment.BottomEnd
+                            ).forEach { corner ->
+                                Box(
+                                    modifier = Modifier
+                                        .align(corner)
+                                        .size(18.dp)
+                                        .border(
+                                            3.dp,
+                                            if (corner == Alignment.TopStart ||
+                                                corner == Alignment.BottomStart
+                                            ) Color(0xFF7C6CFF) else Color(0xFF4DD8FF),
+                                            RoundedCornerShape(4.dp)
+                                        )
+                                )
+                            }
+                        }
                         focusPoint?.let { point ->
                             Box(
                                 modifier = Modifier

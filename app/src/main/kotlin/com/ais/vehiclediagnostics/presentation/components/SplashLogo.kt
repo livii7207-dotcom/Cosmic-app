@@ -35,8 +35,8 @@ import kotlinx.coroutines.launch
  * SplashLogo: brief launch logo, game-style.
  *
  * An orbit ring sweeps around, COSMIC fades in, then
- * AUTOMOTIVE INTELLIGENCE letters in underneath. Holds about a
- * second, fades out, and a tap skips it. Shown once per launch.
+ * AUTOMOTIVE INTELLIGENCE letters in underneath. Total about
+ * 2.6 seconds, fades out, and a tap skips it. Shown once per launch.
  */
 @Composable
 fun SplashLogo(onDone: () -> Unit) {
@@ -47,14 +47,14 @@ fun SplashLogo(onDone: () -> Unit) {
 
     LaunchedEffect(Unit) {
         launch {
-            ringProgress.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+            ringProgress.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
         }
-        delay(200)
-        wordAlpha.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
-        delay(150)
-        tagAlpha.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
-        delay(650)
-        fadeOut.animateTo(0f, tween(300))
+        delay(100)
+        wordAlpha.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+        delay(50)
+        tagAlpha.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+        delay(900)
+        fadeOut.animateTo(0f, tween(350))
         onDone()
     }
 
