@@ -1,6 +1,9 @@
 package com.ais.vehiclediagnostics.presentation.screen.vinscan
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
@@ -11,6 +14,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.Surface
 import android.view.View
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -24,34 +28,58 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -59,6 +87,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -68,9 +97,9 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.vin.VinValidator
-import com.ais.vehiclediagnostics.presentation.components.AISCard
-import com.ais.vehiclediagnostics.presentation.components.AISTopBar
-import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
+import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.isGranted
@@ -87,23 +116,25 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 
 /**
- * VinScanScreen: Point the phone camera at the VIN barcode or the printed
- * VIN on the windshield / door jamb. ML Kit reads it and the VIN is
- * validated (17 characters, VIN alphabet). A confident capture — check
- * digit valid — saves itself and opens Security with zero taps; only a
- * fuzzy read asks the user to confirm. A manual entry field is always
- * available as a fallback, and Security keeps a rescan entry point next
- * to the saved VIN if a character ever needs correcting.
+ * VIN Search (one of the cover-flow cards): point the camera at the VIN
+ * barcode or printed VIN on the windshield / door jamb. ML Kit reads it
+ * (barcode first, OCR fallback), the VIN is validated, and a confident
+ * capture still saves itself with zero taps — but the screen now stays
+ * on the result (shield + honest check rows: what was actually read and
+ * decoded) instead of jumping straight to Security. "Continue" goes to
+ * Security exactly as the old auto-navigation did; Back returns to
+ * wherever the user came from (e.g. Pre-Purchase) with the VIN saved.
  *
- * The scan fills in the VIN only. It does not — and cannot — discover live
- * fault codes, key codes or start codes for the car; those still need an
- * OBD read once an adapter is connected.
+ * Honest wording only: Cosmic reads and decodes the VIN. It does not
+ * verify title, odometer, value, or stolen status — the NICB row hands
+ * off to the free NICB VINCheck lookup for stolen/salvage.
  *
  * Camera help built in: tap to focus, pinch to zoom, flashlight toggle,
- * and a guide frame. While scanning, the screen shows live feedback —
- * what the camera can see so far — instead of silently rejecting reads
- * the OCR got almost right; a fuzzy best-guess VIN is offered for
- * confirmation rather than discarded.
+ * guide frame, live "camera sees" feedback, and a fuzzy-read candidate
+ * offered for confirmation instead of discarded. Manual entry is always
+ * available. The scanning state is sized to fit without scrolling, so
+ * the TextureView preview inside the scaffold's scroll column is never
+ * detached mid-scan on a normal phone.
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -113,9 +144,7 @@ fun VinScanScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    // QR-style capture feedback: the moment a VIN is captured, buzz once
-    // (same haptic used elsewhere in the app) alongside the on-preview
-    // "VIN captured" overlay, so success is obvious without scrolling.
+    // QR-style capture feedback: buzz once the moment a VIN is captured.
     LaunchedEffect(state.scannedVin) {
         if (state.scannedVin.isNotBlank()) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -127,7 +156,7 @@ fun VinScanScreen(
     // below STARTED during transitions and closes the camera.
     val navLifecycleOwner = LocalLifecycleOwner.current
     val lifecycleOwner = remember(context) {
-        var ctx: android.content.Context? = context
+        var ctx: Context? = context
         var activity: ComponentActivity? = null
         while (ctx is ContextWrapper) {
             if (ctx is ComponentActivity) { activity = ctx; break }
@@ -157,7 +186,6 @@ fun VinScanScreen(
     }
     var previewLaidOut by remember { mutableStateOf(false) }
     var bindError by remember { mutableStateOf<String?>(null) }
-    var cameraStateLabel by remember { mutableStateOf<String?>(null) }
     var streamStateLabel by remember { mutableStateOf<String?>(null) }
     DisposableEffect(previewView) {
         val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -197,24 +225,6 @@ fun VinScanScreen(
                 viewModel.onCandidateSeen(candidate, sawText, seenText)
             }
         )
-    }
-
-    // Zero tap: a confident capture (or a confirmed candidate) saves
-    // itself, shows a brief success moment on the preview, then goes to
-    // the Security screen where the saved VIN and one-time start options
-    // are shown. Guarded so repeated frames / recompositions can never
-    // navigate twice.
-    var navigatedToSecurity by remember { mutableStateOf(false) }
-    LaunchedEffect(state.saved) {
-        if (state.saved && !navigatedToSecurity) {
-            delay(650)
-            if (viewModel.uiState.value.saved && !navigatedToSecurity) {
-                navigatedToSecurity = true
-                navController.navigate("security") {
-                    popUpTo("vinscan") { inclusive = true }
-                }
-            }
-        }
     }
 
     // Focus ring fades shortly after a tap.
@@ -317,19 +327,14 @@ fun VinScanScreen(
         }
     }
 
-    // Surface camera state on the preview instead of silent black:
-    // if the HAL errors or the preview stream never starts, the user
-    // (and a screenshot) can see exactly which state it's stuck in.
+    // Surface camera state instead of silent black: if the HAL errors
+    // or the preview stream never starts, show which state it's in.
     DisposableEffect(camera, lifecycleOwner) {
         val bound = camera
         if (bound == null) {
             onDispose { }
         } else {
             val observer = Observer<CameraState> { cs ->
-                cameraStateLabel = buildString {
-                    append(cs.type.name)
-                    cs.error?.let { append(" · error ").append(it.code) }
-                }
                 if (cs.error != null) {
                     bindError = "Camera error ${cs.error?.code} (${cs.type.name})"
                 } else if (cs.type == CameraState.Type.OPEN) {
@@ -348,39 +353,96 @@ fun VinScanScreen(
         onDispose { previewView.previewStreamState.removeObserver(observer) }
     }
 
-    // Permanently denied = the user denied twice / chose "don't ask
-    // again": asking again is dead, so send them to app Settings.
+    // Permanently denied = denied twice / "don't ask again": asking
+    // again is dead, so send them to app Settings.
     val deniedStatus = cameraPermission.status as? PermissionStatus.Denied
     val permanentlyDenied = deniedStatus != null &&
         !deniedStatus.shouldShowRationale && permissionRequested
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CosmicColors.background)
+    ModuleScaffold(
+        title = "VIN Search",
+        subtitle = "Scan or type the VIN",
+        onBack = { navController.popBackStack() },
+        onAskOrion = { navController.navigate("assistant") },
+        orionHint = "Ask ORION about this VIN…"
     ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            AISTopBar(
-                title = "Scan VIN",
-                subtitle = "Camera reads the VIN — no typing",
-                onBackClick = { navController.popBackStack() }
+        when {
+            // ── Result: shield + honest check rows ──────────────────
+            state.scannedVin.isNotBlank() -> VinResult(
+                state = state,
+                onUseVin = { viewModel.confirmVin() },
+                onContinue = {
+                    navController.navigate("security") {
+                        popUpTo("vinscan") { inclusive = true }
+                    }
+                },
+                onScanAgain = { viewModel.scanAgain() },
+                onNicb = { openNicbVinCheck(context, state.scannedVin) }
             )
 
-            // Preview lives OUTSIDE the scrolling column: a TextureView
-            // preview inside verticalScroll can be measured/laid out at
-            // 0 height or detached on scroll, leaving a black box while
-            // analysis still runs. Fixed preview + status on top, only
-            // the cards/manual entry below scroll.
-            if (cameraPermission.status.isGranted) {
-                // Camera preview — large, with a guide frame, tap to
-                // focus, pinch to zoom, and a flashlight toggle.
+            // ── No camera permission yet ────────────────────────────
+            !cameraPermission.status.isGranted -> {
+                Spacer(Modifier.height(16.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(CosmicTokens.Corner))
+                        .background(CosmicTokens.SmokedGlass)
+                        .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(CosmicTokens.Corner))
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.PhotoCamera, null,
+                        tint = CosmicTokens.AccentCyan, modifier = Modifier.size(36.dp)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        if (permanentlyDenied) "Camera is off for Cosmic"
+                        else "Camera access needed",
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (permanentlyDenied)
+                            "Turn it back on in Settings — or type the VIN below."
+                        else
+                            "The camera reads the VIN on the windshield or door jamb.",
+                        color = CosmicTokens.TextSecondary,
+                        fontSize = 13.sp, textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    if (permanentlyDenied) {
+                        PrimaryButton("Open Settings", icon = Icons.Default.Settings) {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                            )
+                        }
+                    } else {
+                        PrimaryButton("Allow camera") {
+                            permissionRequested = true
+                            cameraPermission.launchPermissionRequest()
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                ManualVinEntry(state, viewModel)
+            }
+
+            // ── Scanning: preview is the primary action ─────────────
+            else -> {
+                Spacer(Modifier.height(12.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .aspectRatio(3f / 4f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, AISBlue.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(CosmicTokens.Corner))
+                        .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(CosmicTokens.Corner))
                 ) {
                     AndroidView(
                         // The remembered PreviewView itself: no creation
@@ -425,19 +487,12 @@ fun VinScanScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                     // Guide frame: keep the VIN plate inside this box.
-                    // Violet-to-cyan gradient with corner accents.
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .fillMaxWidth(0.86f)
                             .aspectRatio(2.4f)
-                            .border(
-                                2.dp,
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
-                                ),
-                                RoundedCornerShape(12.dp)
-                            )
+                            .border(2.dp, CosmicTokens.AccentGradient, RoundedCornerShape(12.dp))
                     ) {
                         listOf(
                             Alignment.TopStart, Alignment.TopEnd,
@@ -451,7 +506,7 @@ fun VinScanScreen(
                                         3.dp,
                                         if (corner == Alignment.TopStart ||
                                             corner == Alignment.BottomStart
-                                        ) Color(0xFF7C6CFF) else Color(0xFF4DD8FF),
+                                        ) CosmicTokens.AccentViolet else CosmicTokens.AccentCyan,
                                         RoundedCornerShape(4.dp)
                                     )
                             )
@@ -460,7 +515,7 @@ fun VinScanScreen(
                     focusPoint?.let { point ->
                         Box(
                             modifier = Modifier
-                                .offset { androidx.compose.ui.unit.IntOffset(point.x.toInt() - 30, point.y.toInt() - 30) }
+                                .offset { IntOffset(point.x.toInt() - 30, point.y.toInt() - 30) }
                                 .size(60.dp)
                                 .border(2.dp, Color.White, CircleShape)
                         )
@@ -475,14 +530,16 @@ fun VinScanScreen(
                                 .align(Alignment.TopEnd)
                                 .padding(8.dp)
                                 .background(
-                                    if (torchOn) Color(0xFF7C6CFF)
+                                    if (torchOn) CosmicTokens.AccentViolet
                                     else Color.Black.copy(alpha = 0.45f),
                                     CircleShape
                                 )
                         ) {
                             Icon(
-                                if (torchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
-                                contentDescription = if (torchOn) "Turn flashlight off" else "Turn flashlight on",
+                                if (torchOn) Icons.Default.FlashlightOn
+                                else Icons.Default.FlashlightOff,
+                                contentDescription = if (torchOn) "Turn flashlight off"
+                                else "Turn flashlight on",
                                 tint = Color.White
                             )
                         }
@@ -502,8 +559,7 @@ fun VinScanScreen(
                     // preview stream that hasn't started are shown here.
                     if (bindError != null || streamStateLabel != "STREAMING") {
                         Text(
-                            bindError?.let { "Camera problem: $it" }
-                                ?: "Camera starting…",
+                            bindError?.let { "Camera problem: $it" } ?: "Camera starting…",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -518,302 +574,442 @@ fun VinScanScreen(
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
-                    // Live status overlaid on the preview itself: the
-                    // result/candidate cards sit below this tall
-                    // preview in a scrolling column, so without this
-                    // a successful capture happens off-screen and
-                    // looks like nothing happened. The "Camera sees"
-                    // line shows the raw OCR text so a failing scan
-                    // is never silent.
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(vertical = 8.dp, horizontal = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            when {
-                                state.saved ->
-                                    "VIN captured and saved: ${state.scannedVin}"
-                                state.scannedVin.isNotBlank() ->
-                                    "VIN captured: ${state.scannedVin}"
-                                state.candidateVin.isNotBlank() ->
-                                    "Possible VIN below — scroll down to check it"
-                                state.liveHint.isNotBlank() -> state.liveHint
-                                else -> "Fit the VIN plate inside the frame — tap to focus, pinch to zoom"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            if (state.lastSeenText.isBlank())
-                                "Camera sees: nothing readable yet"
-                            else
-                                "Camera sees: ${state.lastSeenText}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.75f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    // Bottom overlay: fuzzy-read candidate to confirm,
+                    // or live scanning feedback. On the preview itself
+                    // so nothing important sits below the fold.
+                    if (state.candidateVin.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "Is this your VIN?",
+                                color = Color.White,
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                state.candidateVin,
+                                color = CosmicTokens.AccentCyan,
+                                fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = 2.sp, maxLines = 1
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (state.candidateCheckDigitOk)
+                                    "Check digit matches — still compare with the plate."
+                                else
+                                    "Check digit doesn't match — a character may be misread.",
+                                color = if (state.candidateCheckDigitOk) Color.White.copy(alpha = 0.8f)
+                                else CosmicTokens.Amber,
+                                fontSize = 12.sp, textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(CosmicTokens.AccentGradient)
+                                        .clickable { viewModel.confirmCandidate() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "Yes, use it",
+                                        color = Color(0xFF0B0E14),
+                                        fontSize = 14.sp, fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                        .clickable { viewModel.dismissCandidate() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "Keep scanning",
+                                        color = Color.White,
+                                        fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(vertical = 8.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                state.liveHint.ifBlank {
+                                    "Fit the VIN inside the frame — tap to focus, pinch to zoom"
+                                },
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (state.lastSeenText.isBlank())
+                                    "Camera sees: nothing readable yet"
+                                else
+                                    "Camera sees: ${state.lastSeenText}",
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
-
                 if (state.cameraError) {
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "The camera couldn't start on this phone. You can still type the VIN in below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusWarning,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        "Camera couldn't start — type the VIN below.",
+                        color = CosmicTokens.Amber, fontSize = 13.sp
                     )
                 }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                if (!cameraPermission.status.isGranted) {
-                    AISCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Default.PhotoCamera, null,
-                                tint = AISBlue, modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            if (permanentlyDenied) {
-                                Text(
-                                    "Camera is turned off for Cosmic",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "Camera access was denied and Android won't ask again. " +
-                                        "Turn it back on in app Settings, or type the VIN in below.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CosmicColors.textSecondary, textAlign = TextAlign.Center
-                                )
-                                Spacer(Modifier.height(16.dp))
-                                Button(
-                                    onClick = {
-                                        context.startActivity(
-                                            Intent(
-                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                Uri.fromParts("package", context.packageName, null)
-                                            )
-                                        )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AISBlue),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Default.Settings, null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Open Settings", color = Color(0xFF080C10), fontWeight = FontWeight.SemiBold)
-                                }
-                            } else {
-                                Text(
-                                    "Camera access needed",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "The camera reads the VIN barcode or the printed VIN " +
-                                        "on your windshield or door jamb. You can also type the VIN in below.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CosmicColors.textSecondary, textAlign = TextAlign.Center
-                                )
-                                Spacer(Modifier.height(16.dp))
-                                Button(
-                                    onClick = {
-                                        permissionRequested = true
-                                        cameraPermission.launchPermissionRequest()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AISBlue),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("Allow camera", color = Color(0xFF080C10), fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Fuzzy-OCR candidate: the camera almost read a VIN.
-                // Offer it for confirmation instead of discarding it.
-                if (state.candidateVin.isNotBlank() && state.scannedVin.isBlank()) {
-                    AISCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, StatusWarning.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                    ) {
-                        Text(
-                            "Is this your VIN?",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            state.candidateVin,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AISBlue, fontWeight = FontWeight.Bold, letterSpacing = 2.sp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            if (state.candidateCheckDigitOk)
-                                "The check digit matches, so this read is very likely correct — " +
-                                    "please still compare it with the plate."
-                            else
-                                "The check digit doesn't match, so a character may be misread " +
-                                    "(0/O, 1/I, 5/S and 8/B look alike) — compare it with the plate.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.candidateCheckDigitOk) CosmicColors.textSecondary else StatusWarning
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Button(
-                            onClick = { viewModel.confirmCandidate() },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AISBlue, contentColor = Color(0xFF080C10)
-                            )
-                        ) {
-                            Text("Yes, use this VIN", fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { viewModel.dismissCandidate() },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("No — keep scanning", color = CosmicColors.textSecondary)
-                        }
-                    }
-                }
-
-                // Scan result
-                if (state.scannedVin.isNotBlank()) {
-                    AISCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, StatusGood.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.CheckCircle, null, tint = StatusGood, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "VIN found",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            state.scannedVin,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AISBlue, fontWeight = FontWeight.Bold, letterSpacing = 2.sp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Make: ${state.detectedOem.displayName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CosmicColors.textSecondary
-                        )
-                        if (!state.checkDigitOk) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Check digit doesn't match — please double-check this VIN " +
-                                    "against the plate before using it.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = StatusWarning
-                            )
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        if (state.saved) {
-                            // Zero tap: already saved; Security is opening
-                            // and keeps the VIN plus a rescan/change entry
-                            // point visible for correction.
-                            Text(
-                                "Saved — opening Security…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StatusGood,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            Button(
-                                onClick = { viewModel.confirmVin() },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AISBlue, contentColor = Color(0xFF080C10)
-                                )
-                            ) {
-                                Text("Use this VIN", fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { viewModel.scanAgain() },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("Scan again", color = CosmicColors.textSecondary)
-                            }
-                        }
-                    }
-                }
-
-                if (state.error != null) {
-                    Text(
-                        state.error ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusCritical
-                    )
-                }
-
-                // Manual entry fallback
-                Text(
-                    "Or type it in",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = state.manualVin,
-                    onValueChange = { viewModel.updateManualVin(it) },
-                    label = { Text("17-character VIN") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = { viewModel.validateManualVin() },
-                    enabled = state.manualVin.length == 17,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF001020),
-                        contentColor = AISBlue,
-                        disabledContainerColor = CosmicColors.surfaceVariant,
-                        disabledContentColor = CosmicColors.textDim
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
-                ) {
-                    Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Use typed VIN", fontWeight = FontWeight.SemiBold)
-                }
-
-                Spacer(Modifier.height(80.dp))
+                Spacer(Modifier.height(14.dp))
+                ManualVinEntry(state, viewModel)
             }
         }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Result state: big shield, the VIN, and only what was actually checked. */
+@Composable
+private fun ColumnScope.VinResult(
+    state: VinScanUiState,
+    onUseVin: () -> Unit,
+    onContinue: () -> Unit,
+    onScanAgain: () -> Unit,
+    onNicb: () -> Unit
+) {
+    val decoded = state.decodedInfo.takeIf {
+        it.vin.equals(state.scannedVin, ignoreCase = true)
+    }
+    Spacer(Modifier.height(10.dp))
+    ShieldHero(
+        color = if (state.checkDigitOk) CosmicTokens.Green else CosmicTokens.Amber,
+        alert = !state.checkDigitOk,
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .size(150.dp)
+    )
+    Spacer(Modifier.height(10.dp))
+    Text(
+        if (state.checkDigitOk) "VIN read" else "Check this VIN",
+        color = CosmicTokens.TextPrimary,
+        fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.align(Alignment.CenterHorizontally)
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+        state.scannedVin,
+        color = CosmicTokens.AccentCyan,
+        fontSize = 17.sp, fontWeight = FontWeight.Bold,
+        letterSpacing = 2.sp, maxLines = 1,
+        modifier = Modifier.align(Alignment.CenterHorizontally)
+    )
+    Spacer(Modifier.height(18.dp))
+
+    // Decoded identity — only what the VIN database actually answered.
+    when {
+        decoded == null -> CheckRow(
+            RowState.INFO, "Decoding…", "Looking up year, make & model"
+        )
+        decoded.make.isNotBlank() -> {
+            val name = decoded.displayName.takeIf { it != "Unknown Vehicle" }
+                ?: listOf(decoded.make, decoded.model, decoded.trim)
+                    .filter { it.isNotBlank() }.joinToString(" ")
+            val extras = listOf(
+                decoded.bodyClass,
+                listOf(
+                    decoded.engineDisplacement,
+                    if (decoded.engineCylinders.isNotBlank())
+                        "${decoded.engineCylinders} cyl" else "",
+                    decoded.fuelType
+                ).filter { it.isNotBlank() }.joinToString(" "),
+                decoded.driveType
+            ).filter { it.isNotBlank() }.joinToString(" · ")
+            CheckRow(
+                RowState.OK, name,
+                extras.ifBlank { "Decoded from VIN · NHTSA" }
+            )
+        }
+        decoded.year > 0 -> CheckRow(
+            RowState.WARN, "Model year ${decoded.year}",
+            "Full decode unavailable — check connection"
+        )
+        else -> CheckRow(
+            RowState.WARN, "Couldn't decode",
+            "VIN kept as read — make: ${state.detectedOem.displayName}"
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    if (state.checkDigitOk) {
+        CheckRow(RowState.OK, "Check digit matches", "Read is consistent with the VIN")
+    } else {
+        CheckRow(
+            RowState.WARN, "Check digit doesn't match",
+            "Compare every character with the plate"
+        )
+    }
+    if (state.saved) {
+        Spacer(Modifier.height(10.dp))
+        CheckRow(RowState.OK, "Saved", "Keys & diagnostics will use this VIN")
+    }
+    Spacer(Modifier.height(10.dp))
+    // Stolen/salvage is NOT checked in Cosmic — hand off to NICB.
+    ModuleStatusRow(
+        title = "Stolen / salvage check",
+        detail = "Free at NICB VINCheck — VIN copied for you",
+        color = CosmicTokens.AccentCyan,
+        onClick = onNicb
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "Title, odometer & value aren't checked here.",
+        color = CosmicTokens.TextTertiary, fontSize = 12.sp,
+        modifier = Modifier.align(Alignment.CenterHorizontally)
+    )
+    Spacer(Modifier.height(18.dp))
+    if (state.saved) {
+        PrimaryButton("Continue", onClick = onContinue)
+    } else {
+        PrimaryButton("Use this VIN", onClick = onUseVin)
+    }
+    Spacer(Modifier.height(10.dp))
+    GhostButton("Scan again", onClick = onScanAgain)
+}
+
+@Composable
+private fun ManualVinEntry(state: VinScanUiState, viewModel: VinScanViewModel) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = state.manualVin,
+            onValueChange = { viewModel.updateManualVin(it) },
+            label = { Text("Type VIN (17 characters)") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = CosmicTokens.TextPrimary,
+                unfocusedTextColor = CosmicTokens.TextPrimary,
+                cursorColor = CosmicTokens.AccentCyan,
+                focusedBorderColor = CosmicTokens.AccentCyan,
+                unfocusedBorderColor = CosmicTokens.CardBorder,
+                focusedLabelColor = CosmicTokens.TextSecondary,
+                unfocusedLabelColor = CosmicTokens.TextTertiary,
+                focusedContainerColor = CosmicTokens.SmokedGlass,
+                unfocusedContainerColor = CosmicTokens.SmokedGlass
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(10.dp))
+        val enabled = state.manualVin.length == 17
+        Box(
+            modifier = Modifier
+                .width(76.dp)
+                .height(56.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (enabled) CosmicTokens.AccentGradient
+                    else Brush.horizontalGradient(
+                        listOf(
+                            CosmicTokens.SmokedGlass, CosmicTokens.SmokedGlass
+                        )
+                    )
+                )
+                .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+                .clickable(enabled = enabled) { viewModel.validateManualVin() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "Use",
+                color = if (enabled) Color(0xFF0B0E14) else CosmicTokens.TextTertiary,
+                fontSize = 15.sp, fontWeight = FontWeight.Bold
+            )
+        }
+    }
+    state.error?.let { error ->
+        Spacer(Modifier.height(8.dp))
+        Text(error, color = CosmicTokens.Red, fontSize = 13.sp)
+    }
+}
+
+// ── Small shared pieces (smoked glass, semantic colour) ─────────────────────
+
+private enum class RowState { OK, WARN, BAD, INFO }
+
+@Composable
+private fun CheckRow(state: RowState, title: String, detail: String? = null) {
+    val (icon, color) = when (state) {
+        RowState.OK -> Icons.Default.CheckCircle to CosmicTokens.Green
+        RowState.WARN -> Icons.Default.WarningAmber to CosmicTokens.Amber
+        RowState.BAD -> Icons.Default.Error to CosmicTokens.Red
+        RowState.INFO -> Icons.Default.Info to CosmicTokens.AccentCyan
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                color = CosmicTokens.TextPrimary,
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (detail != null) {
+                Text(
+                    detail,
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Large shield drawn on Canvas — green check, or amber alert. */
+@Composable
+private fun ShieldHero(color: Color, alert: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        // Soft semantic glow behind the shield (the one hero element).
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(color.copy(alpha = 0.28f), Color.Transparent)
+            ),
+            radius = w * 0.52f,
+            center = center
+        )
+        val shield = Path().apply {
+            moveTo(w * 0.50f, h * 0.05f)
+            cubicTo(w * 0.66f, h * 0.11f, w * 0.78f, h * 0.14f, w * 0.86f, h * 0.15f)
+            cubicTo(w * 0.86f, h * 0.48f, w * 0.80f, h * 0.74f, w * 0.50f, h * 0.95f)
+            cubicTo(w * 0.20f, h * 0.74f, w * 0.14f, h * 0.48f, w * 0.14f, h * 0.15f)
+            cubicTo(w * 0.22f, h * 0.14f, w * 0.34f, h * 0.11f, w * 0.50f, h * 0.05f)
+            close()
+        }
+        drawPath(
+            shield,
+            brush = Brush.verticalGradient(
+                listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0.08f))
+            )
+        )
+        drawPath(
+            shield, color = color,
+            style = Stroke(width = w * 0.022f, join = StrokeJoin.Round)
+        )
+        if (alert) {
+            drawLine(
+                color,
+                Offset(w * 0.50f, h * 0.34f), Offset(w * 0.50f, h * 0.58f),
+                strokeWidth = w * 0.055f, cap = StrokeCap.Round
+            )
+            drawCircle(color, w * 0.035f, Offset(w * 0.50f, h * 0.70f))
+        } else {
+            val check = Path().apply {
+                moveTo(w * 0.34f, h * 0.51f)
+                lineTo(w * 0.46f, h * 0.63f)
+                lineTo(w * 0.67f, h * 0.38f)
+            }
+            drawPath(
+                check, color = color,
+                style = Stroke(
+                    width = w * 0.055f,
+                    cap = StrokeCap.Round, join = StrokeJoin.Round
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrimaryButton(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(50))
+            .background(CosmicTokens.AccentGradient)
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = Color(0xFF0B0E14), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, color = Color(0xFF0B0E14), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun GhostButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .clip(RoundedCornerShape(50))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text, color = CosmicTokens.TextPrimary,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+/**
+ * NICB VINCheck handoff: there is no free stolen-vehicle API, so Cosmic
+ * does not verify this itself. Copy the VIN (the site has a captcha and
+ * can't be prefilled reliably) and open the free public lookup.
+ */
+private fun openNicbVinCheck(context: Context, vin: String) {
+    if (vin.isNotBlank()) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("VIN", vin))
+        Toast.makeText(context, "VIN copied — paste it into VINCheck", Toast.LENGTH_LONG).show()
+    }
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.nicb.org/vincheck")))
+    } catch (_: Exception) {
+        Toast.makeText(
+            context, "Couldn't open the browser — go to nicb.org/vincheck", Toast.LENGTH_LONG
+        ).show()
     }
 }
 

@@ -2,7 +2,7 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -21,9 +21,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +84,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -112,6 +114,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // ── Home — Liv's design (Dec 12, 2026), built as drawn ─────────────────────
@@ -160,8 +163,12 @@ fun DashboardScreen(
     var drawerOpen by remember { mutableStateOf(false) }
     var orionSheetOpen by remember { mutableStateOf(false) }
     // Continuous cover-flow position; starts centred on Scan My Car.
-    val activeIndex = remember { Animatable(HomeModule.SCAN.ordinal.toFloat()) }
-    val settledIndex = activeIndex.value.roundToInt()
+    // Plain float state updated directly by the drag gesture (no queued
+    // snapTo coroutines lagging behind the finger); settle animation is
+    // a cancellable job so a new grab always wins immediately.
+    var activePosition by remember { mutableFloatStateOf(HomeModule.SCAN.ordinal.toFloat()) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val settledIndex = activePosition.roundToInt()
         .coerceIn(0, HomeModule.entries.lastIndex)
     val centered = HomeModule.entries[settledIndex]
 
@@ -170,16 +177,20 @@ fun DashboardScreen(
         entered = true
     }
 
-    fun centreOn(index: Int) {
-        scope.launch {
-            if (motionOn) {
-                activeIndex.animateTo(
-                    index.toFloat(),
-                    spring(dampingRatio = 0.82f, stiffness = 320f)
-                )
-            } else {
-                activeIndex.snapTo(index.toFloat())
-            }
+    fun centreOn(index: Int, velocityCardsPerSec: Float = 0f) {
+        settleJob?.cancel()
+        val target = index.toFloat()
+        if (!motionOn) {
+            activePosition = target
+            return
+        }
+        settleJob = scope.launch {
+            animate(
+                initialValue = activePosition,
+                targetValue = target,
+                initialVelocity = velocityCardsPerSec,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f)
+            ) { value, _ -> activePosition = value }
         }
     }
 
@@ -256,19 +267,25 @@ fun DashboardScreen(
                     .staggeredEntrance(entered, 2, motionOn)
             ) {
                 CoverFlow(
-                    activeIndex = activeIndex.value,
+                    activeIndex = activePosition,
                     motionOn = motionOn,
+                    onDragStart = { settleJob?.cancel() },
                     onDrag = { deltaCards ->
-                        scope.launch {
-                            activeIndex.snapTo(
-                                (activeIndex.value + deltaCards)
-                                    .coerceIn(0f, HomeModule.entries.lastIndex.toFloat())
-                            )
-                        }
+                        activePosition = (activePosition + deltaCards)
+                            .coerceIn(0f, HomeModule.entries.lastIndex.toFloat())
                     },
-                    onDragEnd = { centreOn(settledIndex) },
+                    onDragEnd = { velocityCardsPerSec ->
+                        // Fling projection: a fast swipe carries to the
+                        // next card even if released before halfway.
+                        val projected = activePosition + velocityCardsPerSec * 0.22f
+                        centreOn(
+                            projected.roundToInt()
+                                .coerceIn(0, HomeModule.entries.lastIndex),
+                            velocityCardsPerSec
+                        )
+                    },
                     onCardTap = { module ->
-                        val offset = module.ordinal - activeIndex.value
+                        val offset = module.ordinal - activePosition
                         if (abs(offset) < 0.25f) launch(module)
                         else centreOn(module.ordinal)
                     }
@@ -276,14 +293,24 @@ fun DashboardScreen(
             }
 
             // ── Status rows — real state only ───────────────────────────
-            Column(
+            AnimatedContent(
+                targetState = centered to statusRows(centered, uiState),
+                transitionSpec = {
+                    // Sequential, not overlapping: old rows fully fade
+                    // out before new rows fade in — no doubled text.
+                    fadeIn(tween(180, delayMillis = 120)) togetherWith
+                        fadeOut(tween(120))
+                },
+                label = "status_rows",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(entered, 3, motionOn),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                statusRows(centered, uiState).forEach { row ->
-                    StatusRow(row = row, onClick = { row.route?.let(navController::navigate) })
+                    .height(96.dp)
+                    .staggeredEntrance(entered, 3, motionOn)
+            ) { (_, rows) ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rows.forEach { row ->
+                        StatusRow(row = row, onClick = { row.route?.let(navController::navigate) })
+                    }
                 }
             }
 
@@ -503,7 +530,7 @@ private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () 
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            text = if (isConnected) "Connected" else "Not Connected",
+            text = if (isConnected) "Connected" else "Not connected yet",
             color = color,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
@@ -568,23 +595,27 @@ private fun TelemetryHud(
         }
         // Readouts cross-fade + 6px slide when the centred card settles.
         AnimatedContent(
-            targetState = module,
+            // Readouts travel WITH the target state so the exiting
+            // layer keeps its own values instead of rendering the new
+            // ones underneath the entering layer (doubled text).
+            targetState = module to readouts,
             transitionSpec = {
-                (fadeIn(tween(240)) + slideInVertically(tween(240)) { 6 }) togetherWith
-                    (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -6 })
+                (fadeIn(tween(200, delayMillis = 110)) +
+                    slideInVertically(tween(200, delayMillis = 110)) { 6 }) togetherWith
+                    (fadeOut(tween(110)) + slideOutVertically(tween(110)) { -6 })
             },
             label = "hud_morph",
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 4.dp)
-        ) { _ ->
+        ) { (_, stateReadouts) ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.Bottom
             ) {
-                readouts.forEach { readout ->
+                stateReadouts.forEach { readout ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = readout.value,
@@ -725,8 +756,9 @@ private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadou
 private fun CoverFlow(
     activeIndex: Float,
     motionOn: Boolean,
+    onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
-    onDragEnd: () -> Unit,
+    onDragEnd: (Float) -> Unit,
     onCardTap: (HomeModule) -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -734,16 +766,62 @@ private fun CoverFlow(
         val heroWidth = maxWidth * 0.64f
         val heroWidthPx = with(density) { heroWidth.toPx() }
         val heroHeight = heroWidth * 4f / 3f
+        var heroPressed by remember { mutableStateOf(false) }
 
+        // ONE gesture surface for the whole carousel. Cards have no
+        // clickable of their own — child clickables were eating the
+        // drag, which is why swiping from Scan My Car failed. Tap is
+        // resolved here by x position; a true drag cancels the tap.
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .pointerInput(heroWidthPx, activeIndex) {
+                    detectTapGestures(
+                        onPress = {
+                            heroPressed = true
+                            tryAwaitRelease()
+                            heroPressed = false
+                        },
+                        onTap = { tap ->
+                            val centreX = size.width / 2f
+                            val dx = tap.x - centreX
+                            val module = when {
+                                abs(dx) <= heroWidthPx / 2f ->
+                                    HomeModule.entries[
+                                        activeIndex.roundToInt()
+                                            .coerceIn(0, HomeModule.entries.lastIndex)
+                                    ]
+                                dx < 0 -> HomeModule.entries.getOrNull(
+                                    activeIndex.roundToInt() - 1
+                                )
+                                else -> HomeModule.entries.getOrNull(
+                                    activeIndex.roundToInt() + 1
+                                )
+                            }
+                            module?.let(onCardTap)
+                        }
+                    )
+                }
                 .pointerInput(heroWidthPx) {
+                    val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
-                        onDragEnd = onDragEnd,
-                        onDragCancel = onDragEnd
+                        onDragStart = { offset ->
+                            tracker.resetTracking()
+                            tracker.addPosition(
+                                System.currentTimeMillis(), offset
+                            )
+                            onDragStart()
+                        },
+                        onDragEnd = {
+                            val velocityPx = tracker.calculateVelocity().x
+                            // Cards/sec, sign flipped: dragging left
+                            // (negative px) advances to the next card.
+                            onDragEnd(-velocityPx / (heroWidthPx * 0.85f))
+                        },
+                        onDragCancel = { onDragEnd(0f) }
                     ) { change, dragAmount ->
                         change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
                         onDrag(-dragAmount / (heroWidthPx * 0.85f))
                     }
                 },
@@ -751,8 +829,6 @@ private fun CoverFlow(
         ) {
             HomeModule.entries
                 .map { module -> module to (module.ordinal - activeIndex) }
-                // Render only what can be on screen; ±2 is off-screen
-                // at rest and enters only mid-swipe.
                 .filter { (_, offset) -> abs(offset) < 2.05f }
                 .sortedByDescending { (_, offset) -> abs(offset) }
                 .forEach { (module, offset) ->
@@ -760,12 +836,13 @@ private fun CoverFlow(
                         module = module,
                         offset = offset,
                         heroWidthPx = heroWidthPx,
+                        heroWidthDp = heroWidth,
+                        pressed = heroPressed && abs(offset) < 0.25f,
                         motionOn = motionOn,
                         modifier = Modifier
                             .width(heroWidth)
                             .height(heroHeight)
-                            .zIndex(100f - abs(offset) * 10f),
-                        onTap = { onCardTap(module) }
+                            .zIndex(100f - abs(offset) * 10f)
                     )
                 }
         }
@@ -782,9 +859,10 @@ private fun CoverCard(
     module: HomeModule,
     offset: Float,
     heroWidthPx: Float,
+    heroWidthDp: androidx.compose.ui.unit.Dp,
+    pressed: Boolean,
     motionOn: Boolean,
-    modifier: Modifier = Modifier,
-    onTap: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     val absOffset = abs(offset)
     // ±1 neighbour is partly CUT OFF at the screen edge (Liv's GIF):
@@ -801,8 +879,6 @@ private fun CoverCard(
     val rotationY = (-offset * 35f).coerceIn(-45f, 45f)
     val isHero = absOffset < 0.25f
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (pressed && isHero) 0.97f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
@@ -865,11 +941,6 @@ private fun CoverCard(
                 },
                 shape = RoundedCornerShape(CosmicTokens.Corner)
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onTap
-            )
     ) {
         // Hairline top highlight — machined glass, not flat neon.
         Box(
@@ -903,12 +974,17 @@ private fun CoverCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(horizontal = 12.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Top
         ) {
-            ModuleIcon(module = module, modifier = Modifier.size(104.dp))
-            Spacer(Modifier.height(18.dp))
+            // Icon fills the top of the card (~62% of card width) —
+            // Liv: small icons looked silly.
+            ModuleIcon(
+                module = module,
+                modifier = Modifier.size(heroWidthDp * 0.62f)
+            )
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = module.title,
                 color = CosmicTokens.TextPrimary,
@@ -952,35 +1028,35 @@ private fun DrawScope.drawEngineIcon() {
     // Soft glow under the stroke.
     val path = Path().apply {
         // Engine block silhouette (normalised points from the dash icon).
-        moveTo(w * 0.16f, h * 0.38f)
-        lineTo(w * 0.30f, h * 0.38f)
-        lineTo(w * 0.30f, h * 0.30f)
-        lineTo(w * 0.44f, h * 0.30f)
-        lineTo(w * 0.44f, h * 0.22f)
-        lineTo(w * 0.58f, h * 0.22f)
-        lineTo(w * 0.58f, h * 0.30f)
-        lineTo(w * 0.72f, h * 0.38f)
-        lineTo(w * 0.84f, h * 0.38f)
-        lineTo(w * 0.84f, h * 0.68f)
-        lineTo(w * 0.72f, h * 0.68f)
-        lineTo(w * 0.72f, h * 0.78f)
-        lineTo(w * 0.30f, h * 0.78f)
-        lineTo(w * 0.30f, h * 0.68f)
-        lineTo(w * 0.16f, h * 0.68f)
+        moveTo(w * 0.10f, h * 0.34f)
+        lineTo(w * 0.26f, h * 0.34f)
+        lineTo(w * 0.26f, h * 0.24f)
+        lineTo(w * 0.42f, h * 0.24f)
+        lineTo(w * 0.42f, h * 0.14f)
+        lineTo(w * 0.60f, h * 0.14f)
+        lineTo(w * 0.60f, h * 0.24f)
+        lineTo(w * 0.76f, h * 0.34f)
+        lineTo(w * 0.90f, h * 0.34f)
+        lineTo(w * 0.90f, h * 0.72f)
+        lineTo(w * 0.76f, h * 0.72f)
+        lineTo(w * 0.76f, h * 0.84f)
+        lineTo(w * 0.26f, h * 0.84f)
+        lineTo(w * 0.26f, h * 0.72f)
+        lineTo(w * 0.10f, h * 0.72f)
         close()
     }
     drawPath(path, amber.copy(alpha = 0.25f), style = Stroke(width = w * 0.10f, join = StrokeJoin.Round))
     drawPath(path, amber, style = Stroke(width = w * 0.045f, join = StrokeJoin.Round))
     // Intake stubs on the left, exhaust on the right.
-    drawLine(amber, Offset(w * 0.08f, h * 0.46f), Offset(w * 0.16f, h * 0.46f), w * 0.045f, StrokeCap.Round)
-    drawLine(amber, Offset(w * 0.08f, h * 0.60f), Offset(w * 0.16f, h * 0.60f), w * 0.045f, StrokeCap.Round)
-    drawLine(amber, Offset(w * 0.84f, h * 0.53f), Offset(w * 0.92f, h * 0.53f), w * 0.045f, StrokeCap.Round)
+    drawLine(amber, Offset(w * 0.02f, h * 0.44f), Offset(w * 0.10f, h * 0.44f), w * 0.045f, StrokeCap.Round)
+    drawLine(amber, Offset(w * 0.02f, h * 0.62f), Offset(w * 0.10f, h * 0.62f), w * 0.045f, StrokeCap.Round)
+    drawLine(amber, Offset(w * 0.90f, h * 0.53f), Offset(w * 0.98f, h * 0.53f), w * 0.045f, StrokeCap.Round)
 }
 
 /** Tachometer gauge with ticks, redline arc and needle. */
 private fun DrawScope.drawGaugeIcon() {
-    val centre = Offset(size.width / 2f, size.height * 0.56f)
-    val radius = size.width * 0.40f
+    val centre = Offset(size.width / 2f, size.height * 0.54f)
+    val radius = size.width * 0.46f
     val cyan = CosmicTokens.AccentCyan
     drawArc(
         color = cyan.copy(alpha = 0.9f),
@@ -1037,8 +1113,8 @@ private fun DrawScope.drawFobIcon() {
     rotate(degrees = -18f, pivot = center) {
         val w = size.width
         val h = size.height
-        val bodyW = w * 0.46f
-        val bodyH = h * 0.78f
+        val bodyW = w * 0.58f
+        val bodyH = h * 0.94f
         val left = (w - bodyW) / 2f
         val top = (h - bodyH) / 2f
         // Chrome edge + glossy black body.
@@ -1121,21 +1197,21 @@ private fun DrawScope.drawShieldIcon() {
     val h = size.height
     val green = CosmicTokens.Green
     val shield = Path().apply {
-        moveTo(w * 0.50f, h * 0.10f)
-        lineTo(w * 0.80f, h * 0.22f)
-        lineTo(w * 0.80f, h * 0.48f)
-        cubicTo(w * 0.80f, h * 0.70f, w * 0.66f, h * 0.84f, w * 0.50f, h * 0.92f)
-        cubicTo(w * 0.34f, h * 0.84f, w * 0.20f, h * 0.70f, w * 0.20f, h * 0.48f)
-        lineTo(w * 0.20f, h * 0.22f)
+        moveTo(w * 0.50f, h * 0.04f)
+        lineTo(w * 0.88f, h * 0.18f)
+        lineTo(w * 0.88f, h * 0.48f)
+        cubicTo(w * 0.88f, h * 0.74f, w * 0.70f, h * 0.90f, w * 0.50f, h * 0.98f)
+        cubicTo(w * 0.30f, h * 0.90f, w * 0.12f, h * 0.74f, w * 0.12f, h * 0.48f)
+        lineTo(w * 0.12f, h * 0.18f)
         close()
     }
     drawPath(shield, green.copy(alpha = 0.14f))
     drawPath(shield, green.copy(alpha = 0.28f), style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
     drawPath(shield, green, style = Stroke(width = w * 0.04f, join = StrokeJoin.Round))
     val check = Path().apply {
-        moveTo(w * 0.36f, h * 0.50f)
-        lineTo(w * 0.47f, h * 0.62f)
-        lineTo(w * 0.66f, h * 0.36f)
+        moveTo(w * 0.32f, h * 0.50f)
+        lineTo(w * 0.46f, h * 0.66f)
+        lineTo(w * 0.70f, h * 0.32f)
     }
     drawPath(check, green, style = Stroke(width = w * 0.055f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
@@ -1143,7 +1219,7 @@ private fun DrawScope.drawShieldIcon() {
 /** Machined gear — Settings. */
 private fun DrawScope.drawGearIcon() {
     val centre = center
-    val outer = size.width * 0.38f
+    val outer = size.width * 0.42f
     val tint = CosmicTokens.AccentTint
     for (i in 0 until 8) {
         rotate(degrees = i * 45f, pivot = centre) {
@@ -1175,7 +1251,7 @@ private fun statusRows(module: HomeModule, s: DashboardUiState): List<StatusRowD
     val firstDtc = scan?.allDTCs?.firstOrNull()
     val dtcRow = when {
         !s.isConnected -> StatusRowData(
-            "No adapter connected — tap to pair", CosmicTokens.Amber, "connection"
+            "Not connected yet — tap to pair", CosmicTokens.Amber, "connection"
         )
         scan == null -> StatusRowData(
             if (s.isLoading) "Scanning…" else "No scan yet — tap Scan My Car",

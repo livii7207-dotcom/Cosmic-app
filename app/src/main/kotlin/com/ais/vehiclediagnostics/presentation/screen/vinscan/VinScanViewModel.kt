@@ -1,15 +1,18 @@
 package com.ais.vehiclediagnostics.presentation.screen.vinscan
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
 import com.ais.vehiclediagnostics.data.vin.VinValidator
+import com.ais.vehiclediagnostics.domain.model.VehicleInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class VinScanUiState(
@@ -30,7 +33,13 @@ data class VinScanUiState(
     /** Bumped on "Scan again" so the screen rebinds CameraX and the analyzer restarts. */
     val scanNonce: Int = 0,
     /** Raw text the camera most recently read, shown live so a failing scan is never silent. */
-    val lastSeenText: String = ""
+    val lastSeenText: String = "",
+    /**
+     * Latest NHTSA decode from the repository. The result screen only
+     * shows it when its VIN matches [scannedVin], so a previous car's
+     * decode can never appear under a new scan.
+     */
+    val decodedInfo: VehicleInfo = VehicleInfo()
 )
 
 /**
@@ -60,10 +69,18 @@ class VinScanViewModel @Inject constructor(
     private var dismissedCandidateVin: String = ""
     private var dismissedCandidateAtMs: Long = 0L
 
+    init {
+        viewModelScope.launch {
+            vehicleIdentity.decodedInfo.collect { decoded ->
+                _uiState.update { it.copy(decodedInfo = decoded) }
+            }
+        }
+    }
+
     /**
      * A VIN read by the camera. With [autoSave] set, a check-digit-valid
-     * capture saves itself immediately (zero tap) and [VinScanUiState.saved]
-     * drives navigation to Security. A read whose check digit fails is
+     * capture saves itself immediately (zero tap); the screen shows the
+     * result and its Continue button goes to Security. A read whose check digit fails is
      * never auto-saved here — the analyzer routes those to the candidate
      * confirmation card instead.
      */
@@ -79,6 +96,9 @@ class VinScanViewModel @Inject constructor(
             is VinValidator.Validation.Valid -> {
                 val shouldSave = saveImmediately && (result.checkDigitOk || !autoSaved)
                 if (shouldSave) vehicleIdentity.saveScannedVin(result.vin)
+                // Decode for the result screen even before a typed VIN
+                // is confirmed/saved (saveScannedVin also decodes).
+                vehicleIdentity.decodeInBackground(result.vin)
                 _uiState.update {
                     it.copy(
                         scannedVin = result.vin,

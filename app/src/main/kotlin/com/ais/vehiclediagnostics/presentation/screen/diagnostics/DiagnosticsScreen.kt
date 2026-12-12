@@ -1,19 +1,51 @@
 package com.ais.vehiclediagnostics.presentation.screen.diagnostics
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -25,9 +57,24 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.ai.AIInsight
 import com.ais.vehiclediagnostics.data.ai.InsightType
 import com.ais.vehiclediagnostics.data.report.ShareHelper
-import com.ais.vehiclediagnostics.domain.model.*
-import com.ais.vehiclediagnostics.presentation.components.*
-import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.domain.model.DTC
+import com.ais.vehiclediagnostics.domain.model.DTCSeverity
+import com.ais.vehiclediagnostics.domain.model.DTCSystem
+import com.ais.vehiclediagnostics.domain.model.DtcGuide
+import com.ais.vehiclediagnostics.domain.model.ScanResult
+import com.ais.vehiclediagnostics.domain.model.Urgency
+import com.ais.vehiclediagnostics.presentation.components.CosmicRing
+import com.ais.vehiclediagnostics.presentation.components.GradientPrimaryButton
+import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
+import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+
+// Scan screen (Liv's mockup): big ring, status rows, codes below.
+// The ring only ever shows real state — there is no scan-progress feed,
+// so while scanning it sweeps as an activity indicator with no % claim,
+// before a scan it sits at an honest 0%, and 100% only once a result
+// is actually in. Enhanced (ABS/airbag/body) codes are never read by
+// the generic scan, so they are never shown as clear.
 
 @Composable
 fun DiagnosticsScreen(
@@ -35,121 +82,162 @@ fun DiagnosticsScreen(
     viewModel: DiagnosticsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val orbState by viewModel.orbState.collectAsStateWithLifecycle()
     var showClearDialog by remember { mutableStateOf(false) }
+    var showModules by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val result = state.scanResult
+    val firstCode = result?.allDTCs?.firstOrNull()?.code
+    val vehicleSubtitle = state.vehicleInfo
+        .takeIf { it.year > 0 && it.make.isNotBlank() }?.displayName
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CosmicColors.background)
-    ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            AISTopBar(
-                title = "Full Scan",
-                subtitle = state.scanResult?.let {
-                    "${it.totalDTCs} code${if (it.totalDTCs != 1) "s" else ""} found"
-                } ?: "Scanning vehicle...",
-                onBackClick = { navController.popBackStack() },
-                actions = {
-                    if (!state.isScanning) {
-                        IconButton(onClick = { viewModel.performScan() }) {
-                            Icon(Icons.Default.Refresh, "Rescan", tint = AISBlue)
-                        }
+    // Activity sweep while scanning — motion, not a progress claim.
+    val sweep = rememberInfiniteTransition(label = "scanSweep")
+    val sweepFraction by sweep.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scanSweepFraction"
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ModuleScaffold(
+            title = "Scan",
+            subtitle = vehicleSubtitle,
+            onBack = { navController.popBackStack() },
+            onAskOrion = { navController.navigate("assistant") },
+            orionHint = firstCode?.let { "Ask ORION about $it…" }
+                ?: "Ask ORION anything…"
+        ) {
+            Spacer(Modifier.height(14.dp))
+
+            // ── Big ring ────────────────────────────────────────────
+            val ringFraction: Float
+            val ringTop: String
+            val ringBottom: String
+            val ringColors: List<Color>
+            when {
+                state.isScanning -> {
+                    ringFraction = sweepFraction
+                    ringTop = "Scanning"
+                    ringBottom = "reading codes"
+                    ringColors = listOf(CosmicTokens.AccentViolet, CosmicTokens.AccentCyan)
+                }
+                result == null -> {
+                    ringFraction = 0f
+                    ringTop = "0%"
+                    ringBottom = if (state.error != null) "scan failed" else "ready to scan"
+                    ringColors = listOf(CosmicTokens.AccentViolet, CosmicTokens.AccentCyan)
+                }
+                result.totalDTCs > 0 -> {
+                    ringFraction = 1f
+                    ringTop = "100%"
+                    ringBottom = "${result.totalDTCs} code" +
+                        (if (result.totalDTCs != 1) "s" else "") + " found"
+                    ringColors = if (result.hasCritical) {
+                        listOf(CosmicTokens.Red, CosmicTokens.Amber)
+                    } else {
+                        listOf(CosmicTokens.Amber, CosmicTokens.AccentViolet)
                     }
                 }
+                !result.dtcsRead -> {
+                    ringFraction = 1f
+                    ringTop = "100%"
+                    ringBottom = "codes not read"
+                    ringColors = listOf(CosmicTokens.Amber, CosmicTokens.Amber)
+                }
+                else -> {
+                    ringFraction = 1f
+                    ringTop = "100%"
+                    ringBottom = "no codes found"
+                    ringColors = listOf(CosmicTokens.Green, CosmicTokens.AccentCyan)
+                }
+            }
+            CosmicRing(
+                fraction = ringFraction,
+                centerTop = ringTop,
+                centerBottom = ringBottom,
+                colors = ringColors,
+                modifier = Modifier
+                    .size(250.dp)
+                    .align(Alignment.CenterHorizontally)
             )
 
-            LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
+            Spacer(Modifier.height(18.dp))
+
+            GradientPrimaryButton(
+                onClick = { viewModel.performScan() },
+                enabled = !state.isScanning,
+                modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
-                state.error?.let { error ->
-                    item {
-                        ErrorBanner(message = error, onRetry = { viewModel.performScan() })
-                    }
+                Icon(
+                    if (result == null) Icons.Default.PlayArrow else Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when {
+                        state.isScanning -> "Scanning…"
+                        result == null -> "Run scan"
+                        else -> "Scan again"
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp
+                )
+            }
+
+            state.error?.let { error ->
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                GlassCard {
+                    Text(
+                        error,
+                        color = CosmicTokens.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Retry",
+                        color = CosmicTokens.AccentCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { viewModel.performScan() }
+                    )
                 }
+            }
 
-                // AI Orb + status
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            Text(
-                                "Diagnostic Report",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = CosmicColors.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                if (state.isScanning) "Scanning modules..." else "Scan complete",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CosmicColors.textSecondary
-                            )
-                        }
-                        MiniOrb(
-                            state = if (state.isScanning) OrbState.THINKING else orbState,
-                            size = 36.dp
-                        )
-                    }
-                }
+            if (result == null && !state.isScanning && state.error == null) {
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                ModuleStatusRow(
+                    title = "Ready",
+                    detail = "No scan yet",
+                    color = CosmicTokens.AccentCyan
+                )
+            }
 
-                // Neon engine hero (concept art) — no car image until it
-                // can match the car actually connected.
-                item { EngineHero() }
+            if (result != null) {
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                StatusRows(result)
 
-                if (!state.isScanning) {
-                    item {
-                        GradientPrimaryButton(
-                            onClick = { viewModel.performScan() },
-                            modifier = Modifier.fillMaxWidth().height(54.dp)
-                        ) {
-                            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Run Full Scan", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                // Scanning progress
-                if (state.isScanning) {
-                    item {
-                        AISCard {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                LoadingSpinner(size = 24.dp)
-                                Column {
-                                    Text(
-                                        "Scanning vehicle modules...",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = CosmicColors.textPrimary
-                                    )
-                                    Text(
-                                        "Reading stored, pending, and permanent DTCs",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = CosmicColors.textSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Health summary card
-                state.scanResult?.let { result ->
-                    item {
-                        HealthSummaryCard(result)
-                    }
-
-                    // Multi-ECU discovery (Orion_2.pdf): PCM/ECM, TCM, ABS,
-                    // SRS, BCM — one standard read-only probe each.
-                    item {
+                // Modules (multi-ECU discovery) — collapsed by default.
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                val discovered = state.discoveredEcus
+                ModuleStatusRow(
+                    title = "Modules",
+                    detail = when {
+                        state.isDiscovering -> "Checking…"
+                        discovered != null ->
+                            "${discovered.count { it.responded }} of ${discovered.size} answered"
+                        else -> "Check which modules answer"
+                    },
+                    color = CosmicTokens.AccentCyan,
+                    onClick = { showModules = !showModules }
+                )
+                AnimatedVisibility(visible = showModules) {
+                    Column {
+                        Spacer(Modifier.height(CosmicTokens.CardGap))
                         EcuDiscoveryCard(
                             discoveredEcus = state.discoveredEcus,
                             isDiscovering = state.isDiscovering,
@@ -157,186 +245,251 @@ fun DiagnosticsScreen(
                             onDiscover = { viewModel.discoverEcus() }
                         )
                     }
+                }
 
-                    // AI insights
-                    if (state.aiInsights.isNotEmpty()) {
-                        item {
-                            Text(
-                                "A.I. Analysis",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CosmicColors.textPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        items(state.aiInsights.take(2)) { insight ->
-                            InsightCard(insight)
-                        }
+                // ORION's read on the scan, when it has one.
+                state.aiInsights.take(2).forEach { insight ->
+                    Spacer(Modifier.height(CosmicTokens.CardGap))
+                    InsightCard(insight)
+                }
+
+                // ── Codes ───────────────────────────────────────────
+                Spacer(Modifier.height(20.dp))
+                DtcTabRow(
+                    selectedTab = state.selectedTab,
+                    storedCount = result.storedDTCs.size,
+                    pendingCount = result.pendingDTCs.size,
+                    permanentCount = result.permanentDTCs.size,
+                    onTabSelected = viewModel::selectTab
+                )
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+
+                val dtcsToShow = when (state.selectedTab) {
+                    DTCTabType.STORED -> result.storedDTCs
+                    DTCTabType.PENDING -> result.pendingDTCs
+                    DTCTabType.PERMANENT -> result.permanentDTCs
+                }
+                if (dtcsToShow.isEmpty()) {
+                    // An empty tab means "no codes" only when that mode
+                    // actually answered — otherwise say so.
+                    val tabRead = when (state.selectedTab) {
+                        DTCTabType.STORED -> result.storedDtcsRead
+                        DTCTabType.PENDING -> result.pendingDtcsRead
+                        DTCTabType.PERMANENT -> result.permanentDtcsRead
                     }
+                    ModuleStatusRow(
+                        title = if (tabRead) {
+                            "No ${state.selectedTab.label.lowercase()} codes"
+                        } else {
+                            "Couldn't read ${state.selectedTab.label.lowercase()} codes"
+                        },
+                        detail = if (tabRead) null else "The car didn't answer — scan again",
+                        color = if (tabRead) CosmicTokens.Green else CosmicTokens.Amber
+                    )
+                } else {
+                    dtcsToShow.forEachIndexed { index, dtc ->
+                        if (index > 0) Spacer(Modifier.height(CosmicTokens.CardGap))
+                        DtcCard(dtc)
+                    }
+                }
 
-                    // DTC tabs
-                    item {
-                        DTCTabRow(
-                            selectedTab = state.selectedTab,
-                            storedCount = result.storedDTCs.size,
-                            pendingCount = result.pendingDTCs.size,
-                            permanentCount = result.permanentDTCs.size,
-                            onTabSelected = viewModel::selectTab
+                // Clear (stored + pending only; permanent codes can't
+                // be cleared this way).
+                if (result.storedDTCs.isNotEmpty() || result.pendingDTCs.isNotEmpty()) {
+                    Spacer(Modifier.height(CosmicTokens.CardGap))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(CosmicTokens.Red.copy(alpha = 0.10f))
+                            .border(
+                                1.dp,
+                                CosmicTokens.Red.copy(alpha = 0.45f),
+                                RoundedCornerShape(50)
+                            )
+                            .clickable(enabled = !state.isClearing) {
+                                showClearDialog = true
+                            },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteForever,
+                            contentDescription = null,
+                            tint = CosmicTokens.Red,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (state.isClearing) "Clearing…" else "Clear codes",
+                            color = CosmicTokens.Red,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
                         )
                     }
-
-                    // DTC list
-                    val dtcsToShow = when (state.selectedTab) {
-                        DTCTabType.STORED -> result.storedDTCs
-                        DTCTabType.PENDING -> result.pendingDTCs
-                        DTCTabType.PERMANENT -> result.permanentDTCs
-                    }
-
-                    if (dtcsToShow.isEmpty()) {
-                        // An empty tab means "no codes" only when that
-                        // mode actually answered — otherwise say so.
-                        val tabRead = when (state.selectedTab) {
-                            DTCTabType.STORED -> result.storedDtcsRead
-                            DTCTabType.PENDING -> result.pendingDtcsRead
-                            DTCTabType.PERMANENT -> result.permanentDtcsRead
-                        }
-                        item {
-                            EmptyStateView(
-                                icon = if (tabRead) Icons.Default.CheckCircle else Icons.Default.Warning,
-                                title = if (tabRead) "No ${state.selectedTab.label} Codes"
-                                    else "Couldn't read ${state.selectedTab.label.lowercase()} codes",
-                                subtitle = if (tabRead) "No ${state.selectedTab.label.lowercase()} DTCs found"
-                                    else "The car didn't answer — try the scan again"
-                            )
-                        }
-                    } else {
-                        items(dtcsToShow, key = { it.code }) { dtc ->
-                            DTCCard(dtc)
-                        }
-                    }
-
-                    // Clear DTCs button (not for permanent)
-                    if (result.storedDTCs.isNotEmpty() || result.pendingDTCs.isNotEmpty()) {
-                        item {
-                            Spacer(Modifier.height(4.dp))
-                            Button(
-                                onClick = { showClearDialog = true },
-                                enabled = !state.isClearing,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = StatusCritical.copy(alpha = 0.12f),
-                                    contentColor = StatusCritical
-                                ),
-                                border = BorderStroke(1.dp, StatusCritical.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                if (state.isClearing) {
-                                    LoadingSpinner(size = 16.dp, color = StatusCritical)
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                Icon(Icons.Default.DeleteForever, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Clear Stored & Pending DTCs", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    // Talk to a mechanic: shares a plain summary of this
-                    // scan + a quote request. Nothing is sent by the app —
-                    // the user picks who gets it in the share sheet.
-                    // "Find repair shops" opens Maps; the app has no live
-                    // shop data, so it never fakes a shop listing.
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        Button(
-                            onClick = {
-                                val summary = ShareHelper.mechanicSummary(
-                                    vehicle = state.vehicleInfo,
-                                    scan = result,
-                                    batteryVolts = null,
-                                    coolantTempC = null,
-                                    incompleteReadiness = null
-                                )
-                                ShareHelper.shareText(context, "Share with a mechanic", summary)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AISBlue,
-                                contentColor = Color(0xFF0B0E14)
-                            )
-                        ) {
-                            Icon(Icons.Default.Chat, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Talk to a mechanic", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    item {
-                        OutlinedButton(
-                            onClick = { ShareHelper.openAutoRepairMaps(context) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
-                        ) {
-                            Icon(Icons.Default.Place, null, tint = AISBlue, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Find repair shops near me", color = AISBlue, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    item { Spacer(Modifier.height(80.dp)) }
                 }
+
+                // Talk to a mechanic: shares a plain summary of this
+                // scan; nothing is sent by the app — the user picks who
+                // gets it in the share sheet. Shops opens Maps; the app
+                // has no live shop data, so it never fakes a listing.
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                ModuleStatusRow(
+                    title = "Talk to a mechanic",
+                    detail = "Share this scan",
+                    color = CosmicTokens.AccentCyan,
+                    onClick = {
+                        val summary = ShareHelper.mechanicSummary(
+                            vehicle = state.vehicleInfo,
+                            scan = result,
+                            batteryVolts = null,
+                            coolantTempC = null,
+                            incompleteReadiness = null
+                        )
+                        ShareHelper.shareText(context, "Share with a mechanic", summary)
+                    }
+                )
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                ModuleStatusRow(
+                    title = "Repair shops near me",
+                    detail = "Opens Maps",
+                    color = CosmicTokens.AccentCyan,
+                    onClick = { ShareHelper.openAutoRepairMaps(context) }
+                )
             }
+
+            Spacer(Modifier.height(16.dp))
         }
 
-        // Success/Error snackbar area
         state.clearSuccess?.let { success ->
             Snackbar(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(16.dp),
-                containerColor = if (success) StatusGoodDim else StatusCriticalDim,
-                contentColor = if (success) StatusGood else StatusCritical
+                    .padding(start = 16.dp, end = 16.dp, bottom = 84.dp),
+                containerColor = CosmicTokens.SmokedGlass,
+                contentColor = if (success) CosmicTokens.Green else CosmicTokens.Red
             ) {
-                Text(if (success) "DTCs cleared successfully" else "Failed to clear DTCs")
+                Text(if (success) "Codes cleared" else "Couldn't clear codes")
             }
         }
     }
 
-    // Clear confirmation dialog
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            containerColor = CosmicColors.cardElevated,
+            containerColor = Color(0xFF12141F),
             title = {
-                Text("Clear Fault Codes", color = CosmicColors.textPrimary, fontWeight = FontWeight.Bold)
+                Text(
+                    "Clear fault codes?",
+                    color = CosmicTokens.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
             },
             text = {
                 Text(
-                    "This will clear all stored and pending DTCs and turn off the Check Engine light. " +
-                            "The codes will return if the underlying issue persists.",
-                    color = CosmicColors.textSecondary,
-                    style = MaterialTheme.typography.bodyMedium
+                    "This clears stored and pending codes, turns off the check " +
+                        "engine light, and resets the emissions readiness monitors. " +
+                        "Codes come back if the problem is still there.",
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 14.sp
                 )
             },
             confirmButton = {
                 Button(
                     onClick = { showClearDialog = false; viewModel.clearDTCs() },
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusCritical)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CosmicTokens.Red,
+                        contentColor = Color(0xFF1A0505)
+                    )
                 ) {
-                    Text("Clear Codes", color = Color.White)
+                    Text("Clear codes", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) {
-                    Text("Cancel", color = CosmicColors.textSecondary)
+                    Text("Cancel", color = CosmicTokens.TextSecondary)
                 }
             }
         )
+    }
+}
+
+/** Status rows under the ring — only claims the scan actually supports. */
+@Composable
+private fun StatusRows(result: ScanResult) {
+    val powertrain = result.allDTCs.filter { it.system == DTCSystem.POWERTRAIN }
+    ModuleStatusRow(
+        title = "Powertrain",
+        detail = when {
+            powertrain.isNotEmpty() ->
+                "${powertrain.size} code${if (powertrain.size != 1) "s" else ""}" +
+                    " · ${powertrain.first().code}"
+            result.dtcsRead -> "No codes"
+            else -> "Codes not read"
+        },
+        color = when {
+            powertrain.any { it.severity == DTCSeverity.CRITICAL } -> CosmicTokens.Red
+            powertrain.isNotEmpty() -> CosmicTokens.Amber
+            result.dtcsRead -> CosmicTokens.Green
+            else -> CosmicTokens.Amber
+        }
+    )
+
+    // Any non-powertrain codes the generic read did return get their
+    // own honest row; systems with none are never claimed clear.
+    result.allDTCs
+        .filter { it.system != DTCSystem.POWERTRAIN }
+        .groupBy { it.system }
+        .forEach { (system, codes) ->
+            Spacer(Modifier.height(CosmicTokens.CardGap))
+            ModuleStatusRow(
+                title = system.description,
+                detail = "${codes.size} code${if (codes.size != 1) "s" else ""}" +
+                    " · ${codes.first().code}",
+                color = if (codes.any { it.severity == DTCSeverity.CRITICAL }) {
+                    CosmicTokens.Red
+                } else {
+                    CosmicTokens.Amber
+                }
+            )
+        }
+
+    Spacer(Modifier.height(CosmicTokens.CardGap))
+    ModuleStatusRow(
+        title = "Check engine light",
+        detail = when (result.milOn) {
+            true -> "On"
+            false -> "Off"
+            null -> "Not read"
+        },
+        color = when (result.milOn) {
+            true -> CosmicTokens.Amber
+            false -> CosmicTokens.Green
+            null -> CosmicTokens.TextTertiary
+        }
+    )
+
+    Spacer(Modifier.height(CosmicTokens.CardGap))
+    ModuleStatusRow(
+        title = "ABS · Airbag · Body",
+        detail = "Enhanced codes not read",
+        color = CosmicTokens.TextTertiary
+    )
+}
+
+@Composable
+private fun GlassCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .padding(CosmicTokens.CardPadding)
+    ) {
+        content()
     }
 }
 
@@ -347,181 +500,114 @@ private fun EcuDiscoveryCard(
     discoveryError: String?,
     onDiscover: () -> Unit
 ) {
-    AISCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "ECU Discovery",
-                style = MaterialTheme.typography.titleMedium,
-                color = CosmicColors.textPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Probes each module (PCM/ECM, TCM, ABS, SRS, BCM) with one standard read-only query. " +
-                        "\"No response\" means the module did not answer Mode 01 — it may still exist and answer UDS.",
-                style = MaterialTheme.typography.bodySmall,
-                color = CosmicColors.textSecondary
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onDiscover,
-                enabled = !isDiscovering,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f))
-            ) {
-                if (isDiscovering) {
-                    LoadingSpinner(size = 16.dp, color = AISBlue)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Discovering ECUs...", fontWeight = FontWeight.SemiBold, color = AISBlue)
-                } else {
-                    Icon(Icons.Default.Search, null, modifier = Modifier.size(18.dp), tint = AISBlue)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Discover ECUs", fontWeight = FontWeight.SemiBold, color = AISBlue)
-                }
-            }
-            discoveryError?.let { error ->
-                Spacer(Modifier.height(8.dp))
-                Text(error, style = MaterialTheme.typography.bodySmall, color = StatusCritical)
-            }
-            discoveredEcus?.let { results ->
-                Spacer(Modifier.height(12.dp))
-                results.forEach { result ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                result.ecu.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = CosmicColors.textPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                result.ecu.id,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CosmicColors.textSecondary
-                            )
-                        }
-                        Text(
-                            if (result.responded) "Responded" else "No response",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (result.responded) StatusGood else CosmicColors.textSecondary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HealthSummaryCard(result: ScanResult) {
-    val (healthColor, healthBg, healthText) = when (result.overallHealth) {
-        VehicleHealthLevel.GOOD -> Triple(StatusGood, StatusGoodDim, "ALL CLEAR")
-        VehicleHealthLevel.MONITOR -> Triple(AISBlue, AISBlue.copy(alpha = 0.12f), "MONITORING")
-        VehicleHealthLevel.ATTENTION -> Triple(StatusWarning, StatusWarningDim, "ATTENTION")
-        VehicleHealthLevel.CRITICAL -> Triple(StatusCritical, StatusCriticalDim, "CRITICAL")
-        VehicleHealthLevel.UNKNOWN -> Triple(CosmicColors.textSecondary, CosmicColors.card, "NOT READ")
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = healthBg),
-        border = BorderStroke(1.dp, healthColor.copy(alpha = 0.4f))
-    ) {
+    GlassCard {
+        Text(
+            "One read-only probe per module. \"No response\" only means it " +
+                "didn't answer this query — the module may still be there.",
+            color = CosmicTokens.TextSecondary,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(12.dp))
         Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(50))
+                .border(1.dp, CosmicTokens.AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(50))
+                .clickable(enabled = !isDiscovering, onClick = onDiscover),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    healthText,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = healthColor,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 2.sp
+            Text(
+                if (isDiscovering) "Checking modules…" else "Check modules",
+                color = CosmicTokens.AccentCyan,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            )
+        }
+        discoveryError?.let { error ->
+            Spacer(Modifier.height(8.dp))
+            Text(error, color = CosmicTokens.Red, fontSize = 13.sp)
+        }
+        discoveredEcus?.forEach { ecuResult ->
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (ecuResult.responded) CosmicTokens.Green
+                            else CosmicTokens.TextTertiary
+                        )
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (result.dtcsRead) {
-                        InfoChip("${result.storedDTCs.size} Stored", healthColor)
-                        InfoChip("${result.pendingDTCs.size} Pending", CosmicColors.textSecondary)
-                    } else {
-                        InfoChip("Codes not read", CosmicColors.textSecondary)
-                    }
-                    if (result.milOn == true) InfoChip("MIL ON", StatusWarning)
-                    else if (result.milOn == null) InfoChip("MIL not read", CosmicColors.textSecondary)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        ecuResult.ecu.name,
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        ecuResult.ecu.id,
+                        color = CosmicTokens.TextTertiary,
+                        fontSize = 12.sp
+                    )
                 }
+                Text(
+                    if (ecuResult.responded) "Answered" else "No response",
+                    color = if (ecuResult.responded) CosmicTokens.Green
+                    else CosmicTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
-            HealthIndicator(result.overallHealth, size = 40.dp)
         }
     }
-}
-
-@Composable
-private fun InfoChip(text: String, color: Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        fontWeight = FontWeight.Medium
-    )
 }
 
 @Composable
 private fun InsightCard(insight: AIInsight) {
-    val (borderColor, iconColor) = when (insight.type) {
-        InsightType.CRITICAL -> StatusCritical to StatusCritical
-        InsightType.WARNING -> StatusWarning to StatusWarning
-        InsightType.SUCCESS -> StatusGood to StatusGood
-        InsightType.PATTERN -> AISTeal to AISTeal
-        InsightType.AI_ANALYSIS -> AISBlue to AISBlue
-        InsightType.INFO -> CosmicColors.textSecondary to CosmicColors.textSecondary
+    val color = when (insight.type) {
+        InsightType.CRITICAL -> CosmicTokens.Red
+        InsightType.WARNING -> CosmicTokens.Amber
+        InsightType.SUCCESS -> CosmicTokens.Green
+        InsightType.PATTERN -> CosmicTokens.AccentCyan
+        InsightType.AI_ANALYSIS -> CosmicTokens.AccentViolet
+        InsightType.INFO -> CosmicTokens.TextSecondary
     }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CosmicColors.card),
-        border = BorderStroke(1.dp, borderColor.copy(alpha = 0.3f))
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(iconColor)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    insight.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = iconColor,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
-                insight.message,
-                style = MaterialTheme.typography.bodySmall,
-                color = CosmicColors.textPrimary,
-                lineHeight = 20.sp
+                insight.title,
+                color = color,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            insight.message,
+            color = CosmicTokens.TextPrimary,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
     }
 }
 
 @Composable
-private fun DTCTabRow(
+private fun DtcTabRow(
     selectedTab: DTCTabType,
     storedCount: Int,
     pendingCount: Int,
@@ -531,9 +617,11 @@ private fun DTCTabRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(CosmicColors.surfaceVariant),
-        horizontalArrangement = Arrangement.spacedBy(0.dp)
+            .clip(RoundedCornerShape(50))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         listOf(
             DTCTabType.STORED to storedCount,
@@ -545,170 +633,148 @@ private fun DTCTabRow(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) CosmicColors.cardElevated else Color.Transparent)
-                    .clickable { onTabSelected(tab) }
-                    .padding(vertical = 10.dp, horizontal = 8.dp)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        tab.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isSelected) CosmicColors.textPrimary else CosmicColors.textSecondary,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (isSelected) Color.White.copy(alpha = 0.10f)
+                        else Color.Transparent
                     )
-                    if (count > 0) {
-                        Text(
-                            "$count",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) AISBlue else CosmicColors.textDim,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
+                    .clickable { onTabSelected(tab) }
+                    .padding(vertical = 9.dp)
+            ) {
+                Text(
+                    if (count > 0) "${tab.label} · $count" else tab.label,
+                    color = if (isSelected) CosmicTokens.TextPrimary
+                    else CosmicTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DTCCard(dtc: DTC) {
-    var expanded by remember { mutableStateOf(false) }
+private fun DtcCard(dtc: DTC) {
+    var expanded by remember(dtc.code, dtc.type) { mutableStateOf(false) }
+    val severityColor = when (dtc.severity) {
+        DTCSeverity.CRITICAL -> CosmicTokens.Red
+        DTCSeverity.HIGH, DTCSeverity.MEDIUM -> CosmicTokens.Amber
+        DTCSeverity.LOW -> CosmicTokens.AccentCyan
+        DTCSeverity.UNKNOWN -> CosmicTokens.TextTertiary
+    }
 
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { expanded = !expanded },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CosmicColors.card),
-        border = BorderStroke(
-            1.dp,
-            when (dtc.severity) {
-                DTCSeverity.CRITICAL -> StatusCritical.copy(alpha = 0.4f)
-                DTCSeverity.HIGH -> StatusWarning.copy(alpha = 0.3f)
-                else -> CosmicColors.divider
-            }
-        )
+            .clip(RoundedCornerShape(18.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .clickable { expanded = !expanded }
+            .padding(CosmicTokens.CardPadding)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // System color indicator
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                when (dtc.system) {
-                                    DTCSystem.POWERTRAIN -> AISBlue.copy(alpha = 0.15f)
-                                    DTCSystem.CHASSIS -> StatusWarning.copy(alpha = 0.15f)
-                                    DTCSystem.BODY -> AISTeal.copy(alpha = 0.15f)
-                                    DTCSystem.NETWORK -> StatusCritical.copy(alpha = 0.15f)
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            dtc.system.prefix,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = when (dtc.system) {
-                                DTCSystem.POWERTRAIN -> AISBlue
-                                DTCSystem.CHASSIS -> StatusWarning
-                                DTCSystem.BODY -> AISTeal
-                                DTCSystem.NETWORK -> StatusCritical
-                            },
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column {
-                        Text(
-                            dtc.code,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = CosmicColors.textPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            dtc.system.description,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CosmicColors.textSecondary
-                        )
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SeverityChip(dtc.severity)
-                    Icon(
-                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        null,
-                        tint = CosmicColors.textDim,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(severityColor)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    dtc.code,
+                    color = CosmicTokens.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    dtc.system.description,
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 12.sp
+                )
             }
+            Text(
+                dtc.severity.name.lowercase().replaceFirstChar { it.uppercase() },
+                color = severityColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = CosmicTokens.TextTertiary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
 
-            AnimatedVisibility(visible = expanded) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
-                    HorizontalDivider(color = CosmicColors.divider, modifier = Modifier.padding(bottom = 12.dp))
-                    // Plain-English help: what it means, how urgent it is,
-                    // and a rough cost range — from the code's own system
-                    // only, never a made-up repair for a specific code.
-                    val guide = DtcGuide.explain(dtc)
-                    Text(
-                        guide.plainEnglish,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CosmicColors.textPrimary
-                    )
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.padding(top = 12.dp)) {
+                HorizontalDivider(color = CosmicTokens.CardBorder)
+                Spacer(Modifier.height(12.dp))
+                // Plain-English help from the code's own system only —
+                // never a made-up repair for a specific code.
+                val guide = DtcGuide.explain(dtc)
+                Text(
+                    guide.plainEnglish,
+                    color = CosmicTokens.TextPrimary,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    guide.urgency,
+                    color = when (guide.urgencyLevel) {
+                        Urgency.HIGH -> CosmicTokens.Red
+                        Urgency.MEDIUM -> CosmicTokens.Amber
+                        Urgency.LOW -> CosmicTokens.Green
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    guide.costEstimate,
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 13.sp
+                )
+                if (dtc.description.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        guide.urgency,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = when (guide.urgencyLevel) {
-                            Urgency.HIGH -> StatusCritical
-                            Urgency.MEDIUM -> StatusWarning
-                            Urgency.LOW -> StatusGood
-                        },
+                        dtc.description,
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 13.sp
+                    )
+                }
+                if (dtc.aiExplanation.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        dtc.aiExplanation,
+                        color = CosmicTokens.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
+                if (dtc.possibleCauses.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Possible causes",
+                        color = CosmicTokens.TextSecondary,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        guide.costEstimate,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CosmicColors.textSecondary
-                    )
-                    if (dtc.description.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            dtc.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CosmicColors.textPrimary
-                        )
-                    }
-                    if (dtc.aiExplanation.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        AIInsightCard(text = dtc.aiExplanation)
-                    }
-                    if (dtc.possibleCauses.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Possible Causes",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CosmicColors.textSecondary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        dtc.possibleCauses.forEach { cause ->
-                            Row(modifier = Modifier.padding(top = 4.dp)) {
-                                Text("•  ", color = AISBlue, style = MaterialTheme.typography.bodySmall)
-                                Text(cause, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textPrimary)
-                            }
+                    dtc.possibleCauses.forEach { cause ->
+                        Row(modifier = Modifier.padding(top = 4.dp)) {
+                            Text("•  ", color = CosmicTokens.AccentCyan, fontSize = 13.sp)
+                            Text(
+                                cause,
+                                color = CosmicTokens.TextPrimary,
+                                fontSize = 13.sp
+                            )
                         }
                     }
                 }

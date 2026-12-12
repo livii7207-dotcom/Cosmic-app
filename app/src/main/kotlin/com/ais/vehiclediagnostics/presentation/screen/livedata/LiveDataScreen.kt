@@ -1,27 +1,66 @@
 package com.ais.vehiclediagnostics.presentation.screen.livedata
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -29,10 +68,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
-import com.ais.vehiclediagnostics.presentation.components.*
-import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
 import kotlin.math.sin
+
+// Live Data (Liv's mockup): big RPM gauge, sensor rows with sparklines.
+// Values are only ever real readings — a sensor the car hasn't answered
+// (or that isn't selected) shows an honest dash, never a demo number.
+// Sparkline history is kept per PID from the actual stream. No lazy
+// lists inside the scaffold's scroll column (nested-scroll crash).
+
+private val PinnedPids = listOf(
+    PID.COOLANT_TEMP,
+    PID.O2_VOLTAGE_B1S1,
+    PID.CONTROL_MODULE_VOLTAGE
+)
+
+private fun shortLabel(pid: PID): String = when (pid) {
+    PID.COOLANT_TEMP -> "Coolant"
+    PID.O2_VOLTAGE_B1S1 -> "O2 sensor B1S1"
+    PID.CONTROL_MODULE_VOLTAGE -> "Module voltage"
+    PID.ENGINE_RPM -> "Engine RPM"
+    else -> pid.displayName
+}
 
 @Composable
 fun LiveDataScreen(
@@ -40,365 +99,694 @@ fun LiveDataScreen(
     viewModel: LiveDataViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val orbState by viewModel.orbState.collectAsStateWithLifecycle()
-    var showPIDSelector by remember { mutableStateOf(false) }
+    var showPidSelector by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CosmicColors.background)
-    ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            AISTopBar(
-                title = "Live Data",
-                subtitle = if (state.isStreaming) "● Streaming" else "Paused",
-                onBackClick = { navController.popBackStack() },
-                actions = {
-                    IconButton(onClick = { showPIDSelector = true }) {
-                        Icon(Icons.Default.Tune, "Select PIDs", tint = AISBlue)
-                    }
-                    IconButton(
-                        onClick = {
-                            if (state.isStreaming) viewModel.stopStreaming()
-                            else viewModel.startStreaming()
-                        }
-                    ) {
-                        Icon(
-                            if (state.isStreaming) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            null,
-                            tint = if (state.isStreaming) StatusGood else CosmicColors.textSecondary
-                        )
-                    }
-                }
-            )
-
-            // Display mode selector
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LiveDataDisplayMode.entries.forEach { mode ->
-                    val isSelected = state.displayMode == mode
-                    val icon = when (mode) {
-                        LiveDataDisplayMode.GAUGES -> Icons.Default.Speed
-                        LiveDataDisplayMode.LIST -> Icons.Default.List
-                        LiveDataDisplayMode.GRAPH -> Icons.Default.ShowChart
-                    }
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { viewModel.setDisplayMode(mode) },
-                        label = { Text(mode.name.take(1) + mode.name.drop(1).lowercase()) },
-                        leadingIcon = { Icon(icon, null, modifier = Modifier.size(14.dp)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AISBlue.copy(alpha = 0.2f),
-                            selectedLabelColor = AISBlue
-                        )
-                    )
-                }
-
-                Spacer(Modifier.weight(1f))
-                MiniOrb(state = if (state.isStreaming) OrbState.THINKING else orbState, size = 28.dp)
-            }
-
-            // Main content
-            when (state.displayMode) {
-                LiveDataDisplayMode.GAUGES -> GaugesView(state.activeParameters)
-                LiveDataDisplayMode.LIST -> ListView(state.activeParameters)
-                LiveDataDisplayMode.GRAPH -> GraphView(state.activeParameters)
-            }
+    // Real history per PID, fed by each stream emission.
+    val history = remember { mutableStateMapOf<PID, List<Float>>() }
+    LaunchedEffect(state.activeParameters) {
+        state.activeParameters.forEach { (pid, param) ->
+            val previous = history[pid].orEmpty()
+            history[pid] = (previous + param.value.toFloat()).takeLast(60)
         }
     }
 
-    // PID selector bottom sheet
-    if (showPIDSelector) {
-        PIDSelectorSheet(
-            selectedPIDs = state.selectedPIDs,
+    ModuleScaffold(
+        title = "Live Data",
+        subtitle = if (state.isStreaming) "Streaming" else "Paused",
+        onBack = { navController.popBackStack() },
+        onAskOrion = { navController.navigate("assistant") },
+        orionHint = "Ask ORION anything…"
+    ) {
+        Spacer(Modifier.height(10.dp))
+
+        when (state.displayMode) {
+            LiveDataDisplayMode.GAUGES -> {
+                RpmGauge(
+                    param = state.activeParameters[PID.ENGINE_RPM],
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .align(Alignment.CenterHorizontally)
+                )
+                Spacer(Modifier.height(14.dp))
+                ControlsRow(
+                    isStreaming = state.isStreaming,
+                    onToggleStreaming = {
+                        if (state.isStreaming) viewModel.stopStreaming()
+                        else viewModel.startStreaming()
+                    },
+                    onSelectPids = { showPidSelector = true }
+                )
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                ModeRow(state.displayMode, viewModel::setDisplayMode)
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+
+                // Coolant / O2 / voltage always have a row (dash when
+                // unread); every other selected sensor follows.
+                val rowPids = PinnedPids + PID.entries.filter {
+                    it in state.selectedPIDs &&
+                        it != PID.ENGINE_RPM &&
+                        it !in PinnedPids
+                }
+                rowPids.forEachIndexed { index, pid ->
+                    if (index > 0) Spacer(Modifier.height(CosmicTokens.CardGap))
+                    SensorRow(
+                        pid = pid,
+                        param = state.activeParameters[pid],
+                        isSelected = pid in state.selectedPIDs,
+                        history = history[pid].orEmpty(),
+                        onAdd = { viewModel.togglePID(pid) }
+                    )
+                }
+            }
+
+            LiveDataDisplayMode.LIST -> {
+                ControlsRow(
+                    isStreaming = state.isStreaming,
+                    onToggleStreaming = {
+                        if (state.isStreaming) viewModel.stopStreaming()
+                        else viewModel.startStreaming()
+                    },
+                    onSelectPids = { showPidSelector = true }
+                )
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                ModeRow(state.displayMode, viewModel::setDisplayMode)
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                val rowPids = PID.entries.filter { it in state.selectedPIDs }
+                if (rowPids.isEmpty()) {
+                    EmptySensorsRow { showPidSelector = true }
+                } else {
+                    rowPids.forEachIndexed { index, pid ->
+                        if (index > 0) Spacer(Modifier.height(CosmicTokens.CardGap))
+                        SensorRow(
+                            pid = pid,
+                            param = state.activeParameters[pid],
+                            isSelected = true,
+                            history = history[pid].orEmpty(),
+                            onAdd = {}
+                        )
+                    }
+                }
+            }
+
+            LiveDataDisplayMode.GRAPH -> {
+                ControlsRow(
+                    isStreaming = state.isStreaming,
+                    onToggleStreaming = {
+                        if (state.isStreaming) viewModel.stopStreaming()
+                        else viewModel.startStreaming()
+                    },
+                    onSelectPids = { showPidSelector = true }
+                )
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                ModeRow(state.displayMode, viewModel::setDisplayMode)
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                val rowPids = PID.entries.filter { it in state.selectedPIDs }
+                if (rowPids.isEmpty()) {
+                    EmptySensorsRow { showPidSelector = true }
+                } else {
+                    rowPids.forEachIndexed { index, pid ->
+                        if (index > 0) Spacer(Modifier.height(CosmicTokens.CardGap))
+                        GraphCard(
+                            pid = pid,
+                            param = state.activeParameters[pid],
+                            history = history[pid].orEmpty()
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+    }
+
+    if (showPidSelector) {
+        PidSelectorSheet(
+            selectedPids = state.selectedPIDs,
             onToggle = viewModel::togglePID,
-            onDismiss = { showPIDSelector = false }
+            onDismiss = { showPidSelector = false }
         )
     }
 }
 
+// ── RPM gauge ────────────────────────────────────────────────────────────────
+
 @Composable
-private fun GaugesView(parameters: Map<PID, LiveDataParameter>) {
-    if (parameters.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            EmptyStateView(
-                icon = Icons.Default.Speed,
-                title = "No Data Yet",
-                subtitle = "Waiting for vehicle data..."
+private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
+    val maxRpm = PID.ENGINE_RPM.maxValue.toFloat()      // 8000
+    val redline = PID.ENGINE_RPM.normalMax.toFloat()     // 6500
+    val rpm = param?.value?.toFloat()
+    val targetFraction = ((rpm ?: 0f) / maxRpm).coerceIn(0f, 1f)
+    val fraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 300),
+        label = "rpmNeedle"
+    )
+    val overRedline = (rpm ?: 0f) > redline
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(
+        color = CosmicTokens.TextSecondary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum"
+    )
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension / 2f - 10.dp.toPx()
+            val startAngle = 135f
+            val sweep = 270f
+            fun angleFor(f: Float) = Math.toRadians((startAngle + sweep * f).toDouble())
+            fun pointAt(r: Float, f: Float): Offset {
+                val a = angleFor(f)
+                return Offset(
+                    centre.x + r * cos(a).toFloat(),
+                    centre.y + r * sin(a).toFloat()
+                )
+            }
+
+            // Track
+            drawArc(
+                color = Color.White.copy(alpha = 0.08f),
+                startAngle = startAngle,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(centre.x - radius, centre.y - radius),
+                size = Size(radius * 2, radius * 2),
+                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+            )
+            // Redline zone
+            drawArc(
+                color = CosmicTokens.Red.copy(alpha = 0.55f),
+                startAngle = startAngle + sweep * (redline / maxRpm),
+                sweepAngle = sweep * (1f - redline / maxRpm),
+                useCenter = false,
+                topLeft = Offset(centre.x - radius, centre.y - radius),
+                size = Size(radius * 2, radius * 2),
+                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+            )
+            // Value arc
+            if (fraction > 0f) {
+                drawArc(
+                    color = if (overRedline) CosmicTokens.Red else CosmicTokens.AccentCyan,
+                    startAngle = startAngle,
+                    sweepAngle = sweep * fraction,
+                    useCenter = false,
+                    topLeft = Offset(centre.x - radius, centre.y - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            // Ticks: minor every 500, major + label every 1000 (×1000 rpm)
+            for (i in 0..16) {
+                val f = i / 16f
+                val major = i % 2 == 0
+                val tickColor = when {
+                    f * maxRpm >= redline -> CosmicTokens.Red.copy(alpha = 0.8f)
+                    major -> CosmicTokens.TextSecondary
+                    else -> CosmicTokens.TextTertiary
+                }
+                drawLine(
+                    color = tickColor,
+                    start = pointAt(radius - if (major) 22.dp.toPx() else 16.dp.toPx(), f),
+                    end = pointAt(radius - 8.dp.toPx(), f),
+                    strokeWidth = if (major) 2.5.dp.toPx() else 1.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                if (major) {
+                    val label = "${i / 2}"
+                    val layout = textMeasurer.measure(label, labelStyle)
+                    val labelCentre = pointAt(radius - 38.dp.toPx(), f)
+                    drawText(
+                        layout,
+                        topLeft = Offset(
+                            labelCentre.x - layout.size.width / 2f,
+                            labelCentre.y - layout.size.height / 2f
+                        )
+                    )
+                }
+            }
+
+            // Needle + hub (parked at 0 when there's no reading)
+            drawLine(
+                color = if (param == null) CosmicTokens.TextTertiary
+                else CosmicTokens.TextPrimary,
+                start = pointAt(radius * 0.18f, fraction),
+                end = pointAt(radius - 26.dp.toPx(), fraction),
+                strokeWidth = 3.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = CosmicTokens.AccentViolet,
+                radius = 9.dp.toPx(),
+                center = centre
+            )
+            drawCircle(
+                color = Color(0xFF0E0B1A),
+                radius = 4.dp.toPx(),
+                center = centre
             )
         }
-        return
-    }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        items(parameters.values.toList()) { param ->
-            CircularGaugeCard(param)
+        // Centre digital readout — tabular so it never jitters.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.offset(y = 58.dp)
+        ) {
+            Text(
+                text = param?.formattedValue ?: "—",
+                style = CosmicTokens.TelemetryValue.copy(fontSize = 34.sp),
+                color = if (overRedline) CosmicTokens.Red else CosmicTokens.TextPrimary,
+                maxLines = 1
+            )
+            Text(
+                text = if (param == null) "rpm · no data" else "rpm",
+                color = CosmicTokens.TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1
+            )
         }
     }
 }
 
-@Composable
-private fun CircularGaugeCard(param: LiveDataParameter) {
-    val valueColor = if (param.isAbnormal) StatusWarning else AISBlue
-    val fraction = ((param.value - param.pid.minValue) /
-            (param.pid.maxValue - param.pid.minValue)).coerceIn(0.0, 1.0).toFloat()
-    // Hoisted: CosmicColors cannot be read inside the Canvas draw scope.
-    val trackColor = CosmicColors.surfaceVariant
+// ── Sensor rows + sparklines ─────────────────────────────────────────────────
 
-    Card(
+@Composable
+private fun SensorRow(
+    pid: PID,
+    param: LiveDataParameter?,
+    isSelected: Boolean,
+    history: List<Float>,
+    onAdd: () -> Unit
+) {
+    val abnormal = param?.isAbnormal == true
+    val accent = when {
+        param == null -> CosmicTokens.TextTertiary
+        abnormal -> CosmicTokens.Amber
+        else -> CosmicTokens.AccentCyan
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(1f),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (param.isAbnormal) StatusWarning.copy(alpha = 0.12f) else CosmicColors.card
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (param.isAbnormal) StatusWarning.copy(alpha = 0.4f) else CosmicColors.divider
-        )
+            .clip(RoundedCornerShape(18.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .then(
+                if (!isSelected) Modifier.clickable(onClick = onAdd)
+                else Modifier
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            // Arc gauge
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(80.dp)
-            ) {
-                androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
-                    val strokeWidth = 8.dp.toPx()
-                    val radius = (size.minDimension - strokeWidth) / 2
-                    val center = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
-                    val startAngle = 135f
-                    val sweepAngle = 270f
-
-                    // Background track
-                    drawArc(
-                        color = trackColor,
-                        startAngle = startAngle,
-                        sweepAngle = sweepAngle,
-                        useCenter = false,
-                        style = Stroke(strokeWidth, cap = StrokeCap.Round)
-                    )
-
-                    // Value arc
-                    val arcColor = when {
-                        fraction > 0.85f -> StatusCritical
-                        fraction > 0.70f -> StatusWarning
-                        param.isAbnormal -> StatusWarning
-                        else -> valueColor
-                    }
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(arcColor.copy(alpha = 0.5f), arcColor),
-                            center = center
-                        ),
-                        startAngle = startAngle,
-                        sweepAngle = sweepAngle * fraction,
-                        useCenter = false,
-                        style = Stroke(strokeWidth, cap = StrokeCap.Round)
-                    )
-                }
-
-                // Value text
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = param.formattedValue,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = valueColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                    Text(
-                        text = param.unit,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CosmicColors.textDim,
-                        fontSize = 9.sp
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = param.displayName,
-                style = MaterialTheme.typography.labelSmall,
-                color = CosmicColors.textSecondary,
-                fontSize = 10.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                shortLabel(pid),
+                color = CosmicTokens.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-
-            if (param.isAbnormal) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "⚠ ABNORMAL",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StatusWarning,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                when {
+                    param != null && abnormal -> "Outside normal range"
+                    param != null -> pid.unit
+                    isSelected -> "Waiting for data…"
+                    else -> "Tap to add"
+                },
+                color = if (abnormal) CosmicTokens.Amber else CosmicTokens.TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1
+            )
         }
-    }
-}
-
-@Composable
-private fun ListView(parameters: Map<PID, LiveDataParameter>) {
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        items(parameters.values.toList()) { param ->
-            ListDataRow(param)
-        }
-    }
-}
-
-@Composable
-private fun ListDataRow(param: LiveDataParameter) {
-    val fraction = ((param.value - param.pid.minValue) /
-            (param.pid.maxValue - param.pid.minValue)).coerceIn(0.0, 1.0).toFloat()
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (param.isAbnormal) StatusWarning.copy(alpha = 0.12f) else CosmicColors.card
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (param.isAbnormal) StatusWarning.copy(alpha = 0.3f) else CosmicColors.divider
+        Sparkline(
+            history = history,
+            color = accent,
+            modifier = Modifier.size(width = 76.dp, height = 30.dp)
         )
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                param?.formattedValue ?: "—",
+                style = CosmicTokens.TelemetryValue,
+                color = if (abnormal) CosmicTokens.Amber else CosmicTokens.TextPrimary,
+                maxLines = 1
+            )
+            Text(
+                pid.unit,
+                color = CosmicTokens.TextTertiary,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun GraphCard(pid: PID, param: LiveDataParameter?, history: List<Float>) {
+    val abnormal = param?.isAbnormal == true
+    val accent = when {
+        param == null -> CosmicTokens.TextTertiary
+        abnormal -> CosmicTokens.Amber
+        else -> CosmicTokens.AccentCyan
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .padding(CosmicTokens.CardPadding)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    param.displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CosmicColors.textSecondary
-                )
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        param.formattedValue,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (param.isAbnormal) StatusWarning else CosmicColors.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        param.unit,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CosmicColors.textDim,
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
-                }
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                shortLabel(pid),
+                color = CosmicTokens.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                param?.let { "${it.formattedValue} ${pid.unit}" } ?: "—",
+                style = CosmicTokens.TelemetryValue,
+                color = if (abnormal) CosmicTokens.Amber else CosmicTokens.TextPrimary,
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        if (history.size >= 2) {
+            Sparkline(
+                history = history,
+                color = accent,
+                modifier = Modifier.fillMaxWidth().height(72.dp)
+            )
             Spacer(Modifier.height(6.dp))
-            GaugeBar(
-                value = param.value.toFloat(),
-                minValue = param.pid.minValue.toFloat(),
-                maxValue = param.pid.maxValue.toFloat(),
-                normalMin = param.pid.normalMin.toFloat(),
-                normalMax = param.pid.normalMax.toFloat()
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Low ${pid.formatValue((history.minOrNull() ?: 0f).toDouble())}",
+                    color = CosmicTokens.TextTertiary,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "High ${pid.formatValue((history.maxOrNull() ?: 0f).toDouble())}",
+                    color = CosmicTokens.TextTertiary,
+                    fontSize = 11.sp
+                )
+            }
+        } else {
+            Text(
+                "Waiting for data…",
+                color = CosmicTokens.TextSecondary,
+                fontSize = 13.sp
             )
         }
     }
 }
 
 @Composable
-private fun GraphView(parameters: Map<PID, LiveDataParameter>) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        EmptyStateView(
-            icon = Icons.Default.ShowChart,
-            title = "Graph Mode",
-            subtitle = "Real-time charts available in v2.0. Use List mode to see all values."
+private fun Sparkline(history: List<Float>, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        if (history.isEmpty()) {
+            // Honest flat placeholder line — no invented shape.
+            drawLine(
+                color = Color.White.copy(alpha = 0.10f),
+                start = Offset(0f, size.height / 2f),
+                end = Offset(size.width, size.height / 2f),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            return@Canvas
+        }
+        val min = history.minOrNull() ?: return@Canvas
+        val max = history.maxOrNull() ?: return@Canvas
+        val range = (max - min).takeIf { it > 0.0001f } ?: 1f
+        val padY = size.height * 0.12f
+        fun point(index: Int, value: Float): Offset {
+            val x = if (history.size == 1) size.width / 2f
+            else size.width * index / (history.size - 1)
+            val y = if (max == min) size.height / 2f
+            else size.height - padY - (size.height - padY * 2) * ((value - min) / range)
+            return Offset(x, y)
+        }
+        if (history.size == 1) {
+            drawCircle(color, radius = 2.5.dp.toPx(), center = point(0, history[0]))
+            return@Canvas
+        }
+        val path = Path()
+        history.forEachIndexed { index, value ->
+            val p = point(index, value)
+            if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawCircle(
+            color = color,
+            radius = 2.5.dp.toPx(),
+            center = point(history.lastIndex, history.last())
         )
     }
 }
+
+// ── Controls ─────────────────────────────────────────────────────────────────
+
+@Composable
+private fun ControlsRow(
+    isStreaming: Boolean,
+    onToggleStreaming: () -> Unit,
+    onSelectPids: () -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(CosmicTokens.CardGap)) {
+        ControlPill(
+            icon = if (isStreaming) Icons.Default.Pause else Icons.Default.PlayArrow,
+            label = if (isStreaming) "Pause" else "Resume",
+            color = if (isStreaming) CosmicTokens.Green else CosmicTokens.AccentCyan,
+            onClick = onToggleStreaming,
+            modifier = Modifier.weight(1f)
+        )
+        ControlPill(
+            icon = Icons.Default.Tune,
+            label = "Sensors",
+            color = CosmicTokens.AccentCyan,
+            onClick = onSelectPids,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ControlPill(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(50))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            label,
+            color = CosmicTokens.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun ModeRow(
+    displayMode: LiveDataDisplayMode,
+    onModeSelected: (LiveDataDisplayMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        LiveDataDisplayMode.entries.forEach { mode ->
+            val isSelected = displayMode == mode
+            val icon = when (mode) {
+                LiveDataDisplayMode.GAUGES -> Icons.Default.Speed
+                LiveDataDisplayMode.LIST -> Icons.Default.List
+                LiveDataDisplayMode.GRAPH -> Icons.Default.ShowChart
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (isSelected) Color.White.copy(alpha = 0.10f)
+                        else Color.Transparent
+                    )
+                    .clickable { onModeSelected(mode) }
+                    .padding(vertical = 9.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (isSelected) CosmicTokens.AccentCyan
+                    else CosmicTokens.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    mode.name.lowercase().replaceFirstChar { it.uppercase() },
+                    color = if (isSelected) CosmicTokens.TextPrimary
+                    else CosmicTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptySensorsRow(onSelectPids: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .clickable(onClick = onSelectPids)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "No sensors selected",
+                color = CosmicTokens.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Tap to pick sensors",
+                color = CosmicTokens.TextSecondary,
+                fontSize = 12.sp
+            )
+        }
+        Icon(
+            Icons.Default.Tune,
+            contentDescription = null,
+            tint = CosmicTokens.AccentCyan,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+// ── PID selector ─────────────────────────────────────────────────────────────
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PIDSelectorSheet(
-    selectedPIDs: Set<PID>,
+private fun PidSelectorSheet(
+    selectedPids: Set<PID>,
     onToggle: (PID) -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CosmicColors.surface,
+        containerColor = Color(0xFF12141F),
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(vertical = 8.dp)
                     .size(40.dp, 4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(CosmicColors.border)
+                    .background(Color.White.copy(alpha = 0.20f))
             )
         }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = CosmicTokens.ScreenPadding)
                 .padding(bottom = 32.dp)
         ) {
             Text(
-                "Select Parameters",
-                style = MaterialTheme.typography.titleLarge,
-                color = CosmicColors.textPrimary,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 16.dp)
+                "Sensors",
+                color = CosmicTokens.TextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold
             )
-
-            LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                items(PID.entries) { pid ->
-                    val isSelected = pid in selectedPIDs
+            Spacer(Modifier.height(8.dp))
+            // Plain scrolling column — no lazy list to nest anywhere.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                PID.entries.forEach { pid ->
+                    val isSelected = pid in selectedPids
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onToggle(pid) }
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 pid.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isSelected) CosmicColors.textPrimary else CosmicColors.textSecondary
+                                color = if (isSelected) CosmicTokens.TextPrimary
+                                else CosmicTokens.TextSecondary,
+                                fontSize = 15.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold
+                                else FontWeight.Normal
                             )
                             Text(
-                                "${pid.unit} • Mode ${pid.mode} PID ${pid.code}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CosmicColors.textDim
+                                "${pid.unit} · Mode ${pid.mode} PID ${pid.code}",
+                                color = CosmicTokens.TextTertiary,
+                                fontSize = 12.sp
                             )
                         }
                         Checkbox(
                             checked = isSelected,
                             onCheckedChange = { onToggle(pid) },
                             colors = CheckboxDefaults.colors(
-                                checkedColor = AISBlue,
-                                uncheckedColor = CosmicColors.border
+                                checkedColor = CosmicTokens.AccentCyan,
+                                uncheckedColor = CosmicTokens.TextTertiary,
+                                checkmarkColor = Color(0xFF0E0B1A)
                             )
                         )
                     }
-                    HorizontalDivider(color = CosmicColors.divider)
+                    HorizontalDivider(color = CosmicTokens.CardBorder)
                 }
             }
         }

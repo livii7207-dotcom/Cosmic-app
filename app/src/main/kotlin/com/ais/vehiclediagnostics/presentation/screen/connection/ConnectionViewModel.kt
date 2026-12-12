@@ -647,24 +647,6 @@ class ConnectionViewModel @Inject constructor(
     }
 
     // -------------------------------------------------------------------------
-    // Demo mode
-    // -------------------------------------------------------------------------
-
-    fun enterDemoMode() {
-        val demoCapability = AdapterCapability(
-            tier = AdapterTier.FULL,
-            supportsIsoTp = true,
-            supportsUds = true,
-            supportsMultiModule = true,
-            supportsFastLiveData = true,
-            maxProtocol = OBDProtocol.ISO_15765_4_CAN_11BIT_500K,
-            adapterName = "Demo Mode",
-            firmwareVersion = "Simulated — no adapter required"
-        )
-        _screenState.update { it.copy(uiState = ConnectionUiState.Connected(demoCapability)) }
-    }
-
-    // -------------------------------------------------------------------------
     // Common
     // -------------------------------------------------------------------------
 

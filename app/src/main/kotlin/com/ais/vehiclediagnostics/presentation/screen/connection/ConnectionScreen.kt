@@ -172,7 +172,6 @@ fun ConnectionScreen(
                             onWifiPortChange = { viewModel.updateWifiPort(it) },
                             onWifiConnectClick = { viewModel.connectToWifi() },
                             onUsbDeviceClick = { device -> viewModel.connectToUsbDevice(device) },
-                            onDemoMode = { viewModel.enterDemoMode() },
                             onScanVin = { navController.navigate(Routes.VIN_SCAN) }
                         )
                     }
@@ -288,7 +287,6 @@ private fun DisconnectedContent(
     onWifiPortChange: (String) -> Unit,
     onWifiConnectClick: () -> Unit,
     onUsbDeviceClick: (UsbDevice) -> Unit,
-    onDemoMode: () -> Unit,
     onScanVin: () -> Unit
 ) {
     // Only the Bluetooth transports need a runtime permission:
@@ -491,26 +489,6 @@ private fun DisconnectedContent(
                     }
                 }
             }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedButton(
-            onClick = onDemoMode,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(50),
-            border = androidx.compose.foundation.BorderStroke(1.dp, CosmicColors.divider),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = CosmicColors.textPrimary)
-        ) {
-            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "Try Demo Mode",
-                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.5.sp),
-                fontWeight = FontWeight.SemiBold
-            )
         }
 
         // No adapter yet? The camera VIN scan identifies the vehicle without one.

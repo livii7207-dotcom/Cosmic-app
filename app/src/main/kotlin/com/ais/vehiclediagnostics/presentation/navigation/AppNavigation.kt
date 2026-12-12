@@ -78,20 +78,20 @@ private val navPopExit = fadeOut(navSpringFloat) + slideOutHorizontally(navSprin
 @Composable
 fun AppNavigation(navController: NavHostController = rememberNavController()) {
     // First run shows the legal screen once, before anything else.
-    // Returning users who already accepted go straight to connection.
+    // Returning users open straight to the cover-flow home, connected
+    // or not — pairing lives in the swipe-down drawer / Pair flow.
     // Acceptance lives in SharedPreferences (LocalStore), so it
     // survives app restarts.
     val context = LocalContext.current
     val legalStore = remember { LocalStore(context.applicationContext) }
     val startDestination = remember {
-        if (legalStore.hasAcceptedLegal()) Routes.CONNECTION else Routes.LEGAL_FIRST_RUN
+        if (legalStore.hasAcceptedLegal()) Routes.DASHBOARD else Routes.LEGAL_FIRST_RUN
     }
 
     NavHost(
         navController = navController,
         // First run starts on the legal screen; after that, on the
-        // connection guide: connect the adapter first, then the
-        // dashboard. The chat stays one tap away, on a home card.
+        // cover-flow home. The chat stays one tap away, on a home card.
         startDestination = startDestination,
         modifier = Modifier.fillMaxSize()
     ) {
@@ -101,7 +101,7 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
         ) {
             LegalFirstRunScreen(onAgreed = {
                 legalStore.acceptLegal()
-                navController.navigate(Routes.CONNECTION) {
+                navController.navigate(Routes.DASHBOARD) {
                     popUpTo(Routes.LEGAL_FIRST_RUN) { inclusive = true }
                 }
             })
