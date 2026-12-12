@@ -142,11 +142,10 @@ object HealthScoreCalculator {
 }
 
 /**
- * Plain-English help for one fault code. Honest by construction:
- * the explanation comes only from the code's own system (engine,
- * chassis, body, network) and whether it is a standard code — never
- * a made-up repair for a specific code. The cost is a broad range,
- * always labelled as a rough estimate.
+ * Plain-English help for one fault code, from DtcDatabase (generic
+ * SAE definitions + generic common causes). Unknown or manufacturer-
+ * specific codes are labelled as such — never guessed. No cost
+ * estimate: a code alone cannot price a repair.
  */
 data class DtcGuideResult(
     val plainEnglish: String,
@@ -160,24 +159,23 @@ enum class Urgency { LOW, MEDIUM, HIGH }
 object DtcGuide {
 
     fun explain(dtc: DTC): DtcGuideResult {
-        val systemText = when (dtc.system) {
-            DTCSystem.POWERTRAIN -> "something in the engine or transmission area"
-            DTCSystem.CHASSIS -> "something in the steering, suspension or brakes area"
-            DTCSystem.BODY -> "something in the body electronics (doors, lights, airbags)"
-            DTCSystem.NETWORK -> "the car's computers not talking to each other properly"
+        val definition = DtcDatabase.lookup(dtc.code)
+        val plain = when {
+            definition != null ->
+                "${definition.title}. ${definition.plainEnglish} " +
+                    "The code alone doesn't say which part failed — " +
+                    "a mechanic needs to check it to know the exact cause."
+            dtc.description.isNotBlank() -> dtc.description
+            dtc.isManufacturerSpecific ->
+                "This is a manufacturer-specific code — only your car's " +
+                    "maker defines it, so Cosmic doesn't guess at its " +
+                    "meaning. A shop with the maker's service information " +
+                    "can identify it."
+            else ->
+                "Cosmic doesn't have a definition for this code yet, so " +
+                    "it won't guess. The code alone doesn't say which " +
+                    "part failed — a mechanic needs to check it."
         }
-        val standardText = if (dtc.isGeneric) {
-            "This is a standard code, the same on all cars."
-        } else {
-            "This code is specific to your car's maker."
-        }
-        val base = if (dtc.description.isNotBlank()) {
-            dtc.description
-        } else {
-            "The car's computer stored this fault code for $systemText. $standardText"
-        }
-        val plain = "$base The code alone doesn't say which part failed — " +
-            "a mechanic needs to check it to know the exact cause."
 
         val (urgency, level) = when (dtc.severity) {
             DTCSeverity.CRITICAL, DTCSeverity.HIGH ->
@@ -190,19 +188,15 @@ object DtcGuide {
                 "Not sure — ask a mechanic" to Urgency.MEDIUM
         }
 
-        val range = when (dtc.severity) {
-            DTCSeverity.CRITICAL -> "$800–$2,500+"
-            DTCSeverity.HIGH -> "$400–$1,200"
-            DTCSeverity.MEDIUM -> "$150–$600"
-            DTCSeverity.LOW -> "$0–$150"
-            DTCSeverity.UNKNOWN -> "$150–$800"
-        }
         return DtcGuideResult(
             plainEnglish = plain,
             urgency = urgency,
             urgencyLevel = level,
-            costEstimate = "Very rough estimate: $range. " +
-                "Actual cost varies a lot by car and shop."
+            // No invented cost bands: the same code can be a loose
+            // gas cap or a major repair. Honest answer only.
+            costEstimate = "Repair cost can't be estimated from the " +
+                "code alone — it depends on the actual cause, the car, " +
+                "and the shop. Get a quote after diagnosis."
         )
     }
 }
