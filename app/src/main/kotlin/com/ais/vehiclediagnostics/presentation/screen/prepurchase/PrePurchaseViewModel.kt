@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.report.ShareHelper
 import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
+import com.ais.vehiclediagnostics.data.vin.mergedWith
 import com.ais.vehiclediagnostics.domain.model.EmissionsStatus
 import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.ScanResult
@@ -53,19 +54,36 @@ class PrePurchaseViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            vehicleIdentity.decodedInfo.collect { decoded ->
+                if (decoded.vin.isNotBlank()) {
+                    _uiState.update { state ->
+                        val base = if (state.vehicleInfo.vin.isBlank())
+                            VehicleInfo(vin = decoded.vin) else state.vehicleInfo
+                        state.copy(vehicleInfo = base.mergedWith(decoded))
+                    }
+                }
+            }
+        }
     }
 
     fun updateVin(text: String) {
-        _uiState.update {
-            it.copy(vin = text.uppercase().filter { ch -> ch.isLetterOrDigit() })
-        }
+        val cleaned = text.uppercase().filter { ch -> ch.isLetterOrDigit() }
+        _uiState.update { it.copy(vin = cleaned) }
+        // A complete typed VIN decodes right away, no adapter needed.
+        if (cleaned.length == 17) vehicleIdentity.decodeInBackground(cleaned)
     }
 
     fun runCheck() {
         viewModelScope.launch {
             _uiState.update { it.copy(isChecking = true, error = null) }
             try {
-                val vehicleInfo = obdRepository.fetchVehicleInfo()
+                val obdInfo = obdRepository.fetchVehicleInfo()
+                val vinForDecode = obdInfo.vin.ifBlank { _uiState.value.vin }
+                if (vinForDecode.isNotBlank()) {
+                    vehicleIdentity.decodeInBackground(vinForDecode)
+                }
+                val vehicleInfo = obdInfo.mergedWith(_uiState.value.vehicleInfo)
                 val scanResult = obdRepository.performFullScan()
                 val emissions = runCatching { obdRepository.getEmissionsStatus() }.getOrNull()
                 val live = runCatching {

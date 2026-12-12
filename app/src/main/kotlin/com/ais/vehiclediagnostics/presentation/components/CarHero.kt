@@ -61,7 +61,23 @@ object CarBodyStyleClassifier {
      * sedan — the most common shape, and the hero only shows when
      * year + make are known anyway.
      */
-    fun classify(make: String, model: String): CarBodyStyle {
+    fun classify(make: String, model: String, bodyClass: String = ""): CarBodyStyle {
+        // vPIC BodyClass is authoritative when we have it
+        // ("Pickup", "Sport Utility Vehicle (SUV)/Multi-Purpose
+        // Vehicle (MPV)", "Sedan/Saloon", "Hatchback/Liftback/Notchback",
+        // "Wagon", "Coupe", "Convertible/Cabriolet", "Van", "Minivan").
+        val bc = bodyClass.lowercase()
+        when {
+            "pickup" in bc -> return CarBodyStyle.TRUCK
+            "sport utility" in bc || "multi-purpose" in bc || "crossover" in bc ->
+                return CarBodyStyle.SUV
+            "minivan" in bc || bc.startsWith("van") -> return CarBodyStyle.VAN
+            "hatchback" in bc || "liftback" in bc -> return CarBodyStyle.HATCHBACK
+            "wagon" in bc -> return CarBodyStyle.WAGON
+            "coupe" in bc || "convertible" in bc || "cabriolet" in bc ||
+                "roadster" in bc -> return CarBodyStyle.COUPE
+            "sedan" in bc || "saloon" in bc -> return CarBodyStyle.SEDAN
+        }
         val mk = compact(make)
         val md = compact(model)
         if (md.isEmpty()) return makeFallback(mk)
@@ -206,7 +222,7 @@ private val HeroPink = Color(0xFFFF4DA6)
  */
 @Composable
 fun CarHeroCard(vehicleInfo: VehicleInfo, modifier: Modifier = Modifier) {
-    val style = CarBodyStyleClassifier.classify(vehicleInfo.make, vehicleInfo.model)
+    val style = CarBodyStyleClassifier.classify(vehicleInfo.make, vehicleInfo.model, vehicleInfo.bodyClass)
     val shape = RoundedCornerShape(24.dp)
     val wheelFill = CosmicColors.background
     Box(

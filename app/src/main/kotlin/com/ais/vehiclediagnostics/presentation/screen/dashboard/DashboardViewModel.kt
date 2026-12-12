@@ -7,6 +7,8 @@ import com.ais.vehiclediagnostics.data.local.VehicleProfile
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
+import com.ais.vehiclediagnostics.data.vin.mergedWith
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.EmissionsStatus
 import com.ais.vehiclediagnostics.domain.model.HealthScore
@@ -50,7 +52,8 @@ data class DashboardUiState(
 class DashboardViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
     private val activeOBDManager: ActiveOBDManager,
-    private val localStore: LocalStore
+    private val localStore: LocalStore,
+    private val vehicleIdentity: VehicleIdentityRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -85,6 +88,20 @@ class DashboardViewModel @Inject constructor(
                 _uiState.update { it.copy(adapterCapability = capability) }
             }
         }
+        // Decoded VIN details (vPIC) fill in year/make/model/trim the
+        // moment a VIN is scanned, typed, or read from the car — this
+        // is what lets the home car hero appear with the right car.
+        viewModelScope.launch {
+            vehicleIdentity.decodedInfo.collect { decoded ->
+                if (decoded.vin.isNotBlank()) {
+                    _uiState.update { state ->
+                        val base = if (state.vehicleInfo.vin.isBlank())
+                            VehicleInfo(vin = decoded.vin) else state.vehicleInfo
+                        state.copy(vehicleInfo = base.mergedWith(decoded))
+                    }
+                }
+            }
+        }
         fetchVehicleInfo()
         performFullScan()
         readLiveValues()
@@ -94,7 +111,13 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val vehicleInfo = obdRepository.fetchVehicleInfo()
-                _uiState.update { it.copy(vehicleInfo = vehicleInfo) }
+                _uiState.update {
+                    it.copy(vehicleInfo = vehicleInfo.mergedWith(it.vehicleInfo))
+                }
+                // OBD only gives us the VIN; decode it for the details.
+                if (vehicleInfo.vin.isNotBlank()) {
+                    vehicleIdentity.decodeInBackground(vehicleInfo.vin)
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(error = "Failed to retrieve vehicle info: ${e.message}") }
             }

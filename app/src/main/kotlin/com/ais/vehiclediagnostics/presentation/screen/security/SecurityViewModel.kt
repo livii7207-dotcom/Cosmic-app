@@ -15,6 +15,7 @@ import com.ais.vehiclediagnostics.data.security.WorkflowNames
 import com.ais.vehiclediagnostics.data.security.detectKeyType
 import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
 import com.ais.vehiclediagnostics.data.vin.VinValidator
+import com.ais.vehiclediagnostics.data.vin.mergedWith
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -69,6 +70,19 @@ class SecurityViewModel @Inject constructor(
     val orbState = autonomousEngine.orbState
 
     init {
+        // vPIC decode results enrich the vehicle shown here (make /
+        // model / trim / body class) whenever they land.
+        viewModelScope.launch {
+            vehicleIdentity.decodedInfo.collect { decoded ->
+                if (decoded.vin.isNotBlank()) {
+                    _uiState.update { state ->
+                        val base = if (state.vehicleInfo.vin.isBlank())
+                            VehicleInfo(vin = decoded.vin) else state.vehicleInfo
+                        state.copy(vehicleInfo = base.mergedWith(decoded))
+                    }
+                }
+            }
+        }
         loadSecurityStatus()
     }
 
@@ -86,6 +100,9 @@ class SecurityViewModel @Inject constructor(
                     obdVehicleInfo.copy(vin = scannedVin)
                 } else {
                     obdVehicleInfo
+                }
+                if (vehicleInfo.vin.isNotBlank()) {
+                    vehicleIdentity.decodeInBackground(vehicleInfo.vin)
                 }
                 val oem = OemSeedKeyCalculator.detectFromVin(vehicleInfo.vin)
                 val modelYear = VinValidator.modelYear(vehicleInfo.vin)

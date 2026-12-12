@@ -15,6 +15,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -127,6 +133,127 @@ fun PrePurchaseScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Scan VIN with camera", color = AISBlue, fontWeight = FontWeight.SemiBold)
                 }
+            }
+
+            // Decoded VIN details (NHTSA vPIC) — appears as soon as a
+            // scanned/typed VIN decodes, no adapter needed. Only rows
+            // the database actually answered are shown.
+            if (state.vehicleInfo.make.isNotBlank()) {
+                val info = state.vehicleInfo
+                AISCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        info.displayName.trim(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                    )
+                    val rows = listOf(
+                        "Body" to info.bodyClass,
+                        "Engine" to listOf(info.engineDisplacement,
+                            if (info.engineCylinders.isNotBlank())
+                                "${info.engineCylinders} cyl" else "",
+                            info.fuelType).filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        "Drive" to info.driveType,
+                        "Transmission" to info.transmission,
+                        "Doors" to info.doors,
+                        "Brakes" to info.brakeSystem,
+                        "Built in" to listOf(info.plantCity, info.plantCountry)
+                            .filter { it.isNotBlank() }.joinToString(", "),
+                        "GVWR" to info.gvwr
+                    ).filter { it.second.isNotBlank() }
+                    rows.forEach { (label, value) ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "$label: $value",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                    }
+                }
+            }
+
+            // Stolen / salvage check. There is no free stolen-vehicle
+            // API, so Cosmic does NOT verify this itself — it hands the
+            // VIN to NICB VINCheck, the free public lookup run by the
+            // insurance industry. The site has a captcha and can't be
+            // prefilled reliably, so we copy the VIN and open it.
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Check if it's stolen / title problems",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Free check through NICB VINCheck (the insurance " +
+                        "industry lookup). It covers vehicles reported " +
+                        "stolen and not recovered, and salvage / total-loss " +
+                        "reports from insurers.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "What it doesn't cover: not every theft gets reported, " +
+                        "and it won't show title brands (salvage/flood " +
+                        "titles) or odometer problems — that's a paid " +
+                        "NMVTIS title-history report. Cosmic itself can't " +
+                        "verify stolen status.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        val vin = state.vin.ifBlank { state.vehicleInfo.vin }
+                        if (vin.isNotBlank()) {
+                            val clipboard = context.getSystemService(
+                                Context.CLIPBOARD_SERVICE
+                            ) as ClipboardManager
+                            clipboard.setPrimaryClip(
+                                ClipData.newPlainText("VIN", vin)
+                            )
+                            Toast.makeText(
+                                context,
+                                "VIN copied — paste it into VINCheck",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://www.nicb.org/vincheck")
+                                )
+                            )
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                context,
+                                "Couldn't open the browser — go to nicb.org/vincheck",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = ButtonDefaults.outlinedButtonBorder.copy(
+                        brush = androidx.compose.ui.graphics.SolidColor(AISBlue.copy(alpha = 0.5f))
+                    )
+                ) {
+                    Text(
+                        "Open NICB VINCheck (free)",
+                        color = AISBlue, fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Red flags in person: VIN plate looks tampered with, " +
+                        "scratches or new rivets around it, VIN on the dash " +
+                        "doesn't match the door sticker or the title, seller " +
+                        "won't show ID or the title isn't in their name.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textDim
+                )
             }
 
             state.error?.let { error ->

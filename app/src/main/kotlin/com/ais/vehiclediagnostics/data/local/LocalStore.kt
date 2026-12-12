@@ -89,6 +89,7 @@ class LocalStore @Inject constructor(
         private const val KEY_THEME_DARK = "theme_dark"
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         private const val KEY_BACKGROUND_CONNECTION_ENABLED = "background_connection_enabled"
+        private const val KEY_VIN_DECODE_PREFIX = "vin_decode_"
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
         const val CURRENT_LEGAL_VERSION = 1
@@ -146,6 +147,16 @@ class LocalStore @Inject constructor(
     // ── Legal acceptance (first-run screen, stored on this phone) ──
 
     /** True once the user has agreed to the current legal text. */
+    // ── VIN decode cache (NHTSA vPIC raw JSON, keyed by VIN) ──
+    // A car decoded once keeps its details offline forever after.
+
+    fun getCachedVinDecode(vin: String): String? =
+        prefs.getString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), null)
+
+    fun putCachedVinDecode(vin: String, json: String) {
+        prefs.edit().putString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), json).apply()
+    }
+
     fun hasAcceptedLegal(): Boolean =
         prefs.getInt(KEY_LEGAL_VERSION, 0) >= CURRENT_LEGAL_VERSION
 
