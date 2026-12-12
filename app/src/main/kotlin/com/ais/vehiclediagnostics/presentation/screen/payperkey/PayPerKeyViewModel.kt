@@ -38,7 +38,12 @@ data class PayPerKeyUiState(
     val securityWaitRemainingSeconds: Int = 0,
     val securityWaitExplanation: String = "",
     /** Current key-programming state-machine step, for display. */
-    val programmingStateLabel: String = ""
+    val programmingStateLabel: String = "",
+    /** Readiness checklist inputs — only ever set from real state. */
+    val adapterConnected: Boolean = false,
+    val adapterFullTier: Boolean = false,
+    /** Null until a programming attempt actually checks coverage by VIN. */
+    val vehicleCoverage: KeyCoverage? = null
 )
 
 /**
@@ -73,6 +78,21 @@ class PayPerKeyViewModel @Inject constructor(
         viewModelScope.launch {
             payPerKeyManager.keyCredits.collect { credits ->
                 _uiState.update { it.copy(keyCredits = credits) }
+            }
+        }
+        viewModelScope.launch {
+            activeOBDManager.connectionState.collect { conn ->
+                _uiState.update {
+                    it.copy(
+                        adapterConnected =
+                            conn is com.ais.vehiclediagnostics.data.obd.ConnectionState.Connected
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            activeOBDManager.adapterCapability.collect { cap ->
+                _uiState.update { it.copy(adapterFullTier = cap.tier == AdapterTier.FULL) }
             }
         }
     }
@@ -147,12 +167,13 @@ class PayPerKeyViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isWorking = false,
+                                vehicleCoverage = coverage,
                                 errorMessage = ProgrammingFailure.CoverageNotSupported(coverage.reason).userMessage
                             )
                         }
                         return@launch
                     }
-                    else -> Unit
+                    else -> _uiState.update { it.copy(vehicleCoverage = coverage) }
                 }
                 val context = workflows.buildWorkflowContext(
                     vehicle = vehicle,

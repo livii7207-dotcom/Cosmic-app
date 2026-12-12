@@ -89,6 +89,9 @@ fun SecurityScreen(
                     MiniOrb(state = if (state.isLoading) OrbState.THINKING else orbState, size = 36.dp)
                 }
 
+                // Neon key-fob hero (concept art).
+                KeyFobHero()
+
                 // Honest key-programming support for the detected vehicle.
                 // Diagnostics work on any 1996+ car, but key programming
                 // only has real algorithms for six OEM groups on older

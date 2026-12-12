@@ -432,3 +432,41 @@ fun ErrorBanner(
         }
     }
 }
+
+/**
+ * GradientPrimaryButton: the concept-art primary action — violet-to-cyan
+ * gradient pill with white content. Disabled state falls back to a flat
+ * surface so it never looks tappable when it isn't.
+ */
+@Composable
+fun GradientPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            contentColor = Color.White,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = CosmicColors.textDim
+        ),
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (enabled) Brush.horizontalGradient(
+                    listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
+                ) else Brush.horizontalGradient(
+                    listOf(CosmicColors.surfaceVariant, CosmicColors.surfaceVariant)
+                )
+            ),
+        content = content
+    )
+}

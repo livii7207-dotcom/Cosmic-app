@@ -98,6 +98,23 @@ fun DiagnosticsScreen(
                     }
                 }
 
+                // Neon engine hero (concept art) — no car image until it
+                // can match the car actually connected.
+                item { EngineHero() }
+
+                if (!state.isScanning) {
+                    item {
+                        GradientPrimaryButton(
+                            onClick = { viewModel.performScan() },
+                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Run Full Scan", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
                 // Scanning progress
                 if (state.isScanning) {
                     item {

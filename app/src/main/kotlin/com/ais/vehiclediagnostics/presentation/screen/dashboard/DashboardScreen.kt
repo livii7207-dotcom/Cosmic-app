@@ -40,6 +40,7 @@ import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.domain.model.ScanResult
 import com.ais.vehiclediagnostics.domain.model.VehicleInfo
 import com.ais.vehiclediagnostics.presentation.components.AISCard
+import com.ais.vehiclediagnostics.presentation.components.CarHeroCard
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
 import com.ais.vehiclediagnostics.presentation.components.Pressable
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
@@ -56,7 +57,9 @@ import com.ais.vehiclediagnostics.presentation.theme.*
 // no ring, no giant number); then the three big cards in order — Scan My
 // Car (primary, gradient), Program a Spare Key, Check a Car Before
 // Buying — then the smaller tools. No My Cars card (Liv: not needed),
-// no bottom nav, no car map, no car graphic at all. Every line on this
+// no bottom nav, no car map. The car hero appears only once the app
+// knows the car (year + make from VIN/connection) and matches its
+// body style — never a generic placeholder car (Liv, Dec 12, 2026). Every line on this
 // screen comes from a real scan/reading; a value the car didn't report
 // shows as "not read", never as a made-up number.
 // The "Quick scan · 45s" chip is label copy from the reference — the scan
@@ -113,6 +116,18 @@ fun DashboardScreen(
         item(key = "ask-orion") {
             Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 1, motionOn)) {
                 AskOrionBar(onClick = { navController.navigate("assistant") })
+            }
+        }
+
+        // ── Matching car hero — only once the app knows the car ────────
+        // Year + make known (VIN decode / connected adapter): show the
+        // silhouette for that car's body style. Unknown car: nothing,
+        // no placeholder.
+        if (uiState.vehicleInfo.year > 0 && uiState.vehicleInfo.make.isNotBlank()) {
+            item(key = "car-hero") {
+                Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 2, motionOn)) {
+                    CarHeroCard(vehicleInfo = uiState.vehicleInfo)
+                }
             }
         }
 

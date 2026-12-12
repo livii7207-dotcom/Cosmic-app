@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,7 +38,12 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.billing.PaymentStatus
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.components.CheckState
+import com.ais.vehiclediagnostics.presentation.components.ChecklistItem
+import com.ais.vehiclediagnostics.presentation.components.GradientPrimaryButton
 import com.ais.vehiclediagnostics.presentation.components.KeyCoverageCard
+import com.ais.vehiclediagnostics.presentation.components.KeyFobHero
+import com.ais.vehiclediagnostics.presentation.components.ReadinessChecklist
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.rememberPressScaleModifier
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
@@ -79,6 +85,9 @@ fun PayPerKeyScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Neon key-fob hero (concept art).
+            KeyFobHero()
+
             // Price card
             AISCard(
                 modifier = Modifier
@@ -220,11 +229,60 @@ fun PayPerKeyScreen(
                 }
             }
 
+            // Readiness checklist — green only where the app actually
+            // knows: adapter state is live, vehicle coverage is known
+            // only after a programming attempt checks the VIN, and the
+            // blank key can never be sensed, so it stays pending.
+            ReadinessChecklist(
+                items = listOf(
+                    ChecklistItem(
+                        label = "Vehicle Supported",
+                        status = when (val coverage = state.vehicleCoverage) {
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Supported ->
+                                "Supported for key programming"
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial ->
+                                coverage.reason
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
+                                coverage.reason
+                            null -> "Checked by VIN when you start"
+                        },
+                        state = when (state.vehicleCoverage) {
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Supported ->
+                                CheckState.OK
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial,
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
+                                CheckState.BLOCKED
+                            null -> CheckState.PENDING
+                        }
+                    ),
+                    ChecklistItem(
+                        label = "OBD-II Connection",
+                        status = when {
+                            state.adapterConnected && state.adapterFullTier ->
+                                "Connected — Full-tier adapter"
+                            state.adapterConnected ->
+                                "Connected, but key programming needs a Full-tier adapter"
+                            else -> "No adapter connected yet"
+                        },
+                        state = when {
+                            state.adapterConnected && state.adapterFullTier -> CheckState.OK
+                            state.adapterConnected -> CheckState.BLOCKED
+                            else -> CheckState.PENDING
+                        }
+                    ),
+                    ChecklistItem(
+                        label = "Valid Key Blank",
+                        status = "Have your blank key or fob ready — the app can't check it for you",
+                        state = CheckState.PENDING
+                    )
+                )
+            )
+
             // Program button — spring press-scale + a small haptic tick:
             // this is the primary action on the screen.
             val haptics = LocalHapticFeedback.current
             val programPressSource = remember { MutableInteractionSource() }
-            Button(
+            GradientPrimaryButton(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.programOneKey()
@@ -233,18 +291,11 @@ fun PayPerKeyScreen(
                 interactionSource = programPressSource,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .then(rememberPressScaleModifier(programPressSource)),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AISBlue,
-                    contentColor = Color(0xFF080C10),
-                    disabledContainerColor = CosmicColors.surfaceVariant,
-                    disabledContentColor = CosmicColors.textDim
-                )
+                    .height(54.dp)
+                    .then(rememberPressScaleModifier(programPressSource))
             ) {
                 if (state.isWorking) {
-                    LoadingSpinner(size = 18.dp, color = Color(0xFF080C10))
+                    LoadingSpinner(size = 18.dp, color = Color.White)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (state.securityWaitRemainingSeconds > 0) {
@@ -257,7 +308,7 @@ fun PayPerKeyScreen(
                         fontWeight = FontWeight.Bold
                     )
                 } else {
-                    Icon(Icons.Default.Key, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (state.keyCredits > 0) "Program one key  (1 credit)" else "Program one key",
