@@ -20,6 +20,14 @@ enum class AdapterCompatibility {
     UNKNOWN
 }
 
+/** Physical hardware class, detected at connect (ATI/STI/name). */
+enum class AdapterHardwareClass(val label: String) {
+    ELM327_CLONE("ELM327-class — diagnostics"),
+    STN_OBDLINK("STN / OBDLink — key-writing class hardware"),
+    J2534_CLASS("J2534-class — no Cosmic driver yet"),
+    UNKNOWN("Unknown adapter")
+}
+
 data class AdapterCapability(
     val tier: AdapterTier = AdapterTier.BASIC,
     val supportsIsoTp: Boolean = false,
@@ -30,8 +38,16 @@ data class AdapterCapability(
     val adapterName: String = "Unknown",
     val firmwareVersion: String = "",
     val compatibility: AdapterCompatibility = AdapterCompatibility.UNKNOWN,
-    val compatibilityNote: String = ""
-)
+    val compatibilityNote: String = "",
+    val hardwareClass: AdapterHardwareClass = AdapterHardwareClass.UNKNOWN
+) {
+    /** Key writing needs Full tier AND STN-class hardware. A validated
+     *  per-car profile is additionally required before anything is sent. */
+    val canWriteKeys: Boolean
+        get() = tier == AdapterTier.FULL &&
+            hardwareClass == AdapterHardwareClass.STN_OBDLINK &&
+            compatibility == AdapterCompatibility.FULL
+}
 
 enum class OBDProtocol(val code: String, val description: String) {
     AUTO("0", "Auto"),

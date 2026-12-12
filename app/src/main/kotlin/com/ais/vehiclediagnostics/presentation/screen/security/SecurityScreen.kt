@@ -73,6 +73,8 @@ import com.ais.vehiclediagnostics.domain.model.KeyRecognitionState
 import com.ais.vehiclediagnostics.domain.model.SecurityIndicatorState
 import com.ais.vehiclediagnostics.domain.model.SecurityStatus
 import com.ais.vehiclediagnostics.domain.model.StartAuthorizationState
+import com.ais.vehiclediagnostics.presentation.components.AdapterTierCard
+import com.ais.vehiclediagnostics.presentation.components.BlankKeyGuidanceCard
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
@@ -263,6 +265,10 @@ fun SecurityScreen(
             color = CosmicTokens.Green,
             onClick = { navController.navigate("onboardkey") }
         )
+        Spacer(Modifier.height(12.dp))
+        AdapterTierCard(capability = state.adapterCapability)
+        Spacer(Modifier.height(12.dp))
+        BlankKeyGuidanceCard(oem = state.detectedOem)
         Spacer(Modifier.height(18.dp))
 
         ModuleStatusRow(

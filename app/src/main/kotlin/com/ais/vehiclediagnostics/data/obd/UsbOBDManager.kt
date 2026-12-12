@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.*
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.AdapterHardwareClass
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import com.ais.vehiclediagnostics.domain.model.OBDProtocol
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -144,7 +145,15 @@ class UsbOBDManager @Inject constructor(
                 supportsIsoTp = true,
                 supportsMultiModule = true,
                 adapterName = device.productName ?: "USB OBD Cable",
-                maxProtocol = OBDProtocol.ISO_15765_4_CAN_11BIT_500K
+                maxProtocol = OBDProtocol.ISO_15765_4_CAN_11BIT_500K,
+                // J2534 pass-thru boxes identify by name; Cosmic has
+                // no J2534 driver yet, so this never unlocks key
+                // writing — it is displayed honestly instead.
+                hardwareClass = if (
+                    (device.productName ?: "").contains("J2534", ignoreCase = true) ||
+                    (device.productName ?: "").contains("PassThru", ignoreCase = true) ||
+                    (device.productName ?: "").contains("Pass-Thru", ignoreCase = true)
+                ) AdapterHardwareClass.J2534_CLASS else AdapterHardwareClass.UNKNOWN
             )
             _adapterCapability.value = capability
             _connectionState.value = ConnectionState.Connected(capability)

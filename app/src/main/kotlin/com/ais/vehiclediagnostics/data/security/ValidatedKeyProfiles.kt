@@ -40,12 +40,16 @@ object ValidatedKeyProfiles {
      */
     private val profiles: List<ValidatedKeyProfile> = emptyList()
 
-    fun forOem(oem: VehicleOem, modelYear: Int? = null): ValidatedKeyProfile? =
+    fun forOem(
+        oem: VehicleOem,
+        modelYear: Int? = null,
+        vin: String? = null
+    ): ValidatedKeyProfile? =
         profiles.firstOrNull { profile ->
             profile.oem == oem &&
                 (profile.modelYears == null || modelYear == null ||
                     modelYear in profile.modelYears)
-        }
+        } ?: VerifiedProcedureStore.profileFor(oem, modelYear, vin)
 
     fun isValidated(oem: VehicleOem, modelYear: Int? = null): Boolean =
         forOem(oem, modelYear) != null

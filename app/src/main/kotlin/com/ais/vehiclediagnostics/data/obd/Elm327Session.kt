@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.data.obd
 
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.AdapterCompatibility
+import com.ais.vehiclediagnostics.domain.model.AdapterHardwareClass
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import com.ais.vehiclediagnostics.domain.model.OBDProtocol
 import kotlinx.coroutines.Dispatchers
@@ -56,9 +57,13 @@ class Elm327Session(private val adapter: ObdAdapter) {
 
         // Detect adapter capabilities
         val deviceInfo = sendRawCommand("AT I", 1000)
+        // STN hardware (OBDLink) answers STI with its STN chip id;
+        // ELM327 clones error. This separates key-writing class
+        // hardware from read-mostly clones by evidence, not name.
+        val stnInfo = sendRawCommand("ST I", 700)
         val protocolResponse = sendRawCommand("AT DP", 1000)
 
-        val capability = detectCapability(deviceName, deviceInfo, protocolResponse)
+        val capability = detectCapability(deviceName, deviceInfo, protocolResponse, stnInfo)
         val ruled = applyTransportRules(capability, transport)
         val transportLabel = when (transport) {
             ObdTransport.CLASSIC -> "classic Bluetooth"
@@ -73,7 +78,8 @@ class Elm327Session(private val adapter: ObdAdapter) {
     private fun detectCapability(
         deviceName: String?,
         deviceInfo: String,
-        protocolResponse: String
+        protocolResponse: String,
+        stnInfo: String = ""
     ): AdapterCapability {
         // Only an adapter that actually reports "MX+" is an MX+.
         // The old code named ANY OBDLink device "OBDLink MX+", which
@@ -123,7 +129,17 @@ class Elm327Session(private val adapter: ObdAdapter) {
             adapterName = adapterName,
             firmwareVersion = deviceInfo,
             compatibility = compatibility,
-            compatibilityNote = AdapterCompatibilityCatalog.noteFor(compatibility)
+            compatibilityNote = AdapterCompatibilityCatalog.noteFor(compatibility),
+            hardwareClass = when {
+                stnInfo.contains("STN", ignoreCase = true) ||
+                    deviceInfo.contains("OBDLink", ignoreCase = true) ->
+                    AdapterHardwareClass.STN_OBDLINK
+                deviceInfo.contains("ELM327", ignoreCase = true) ||
+                    adapterName.startsWith("ELM327") ||
+                    compatibility == AdapterCompatibility.NOT_COMPATIBLE ->
+                    AdapterHardwareClass.ELM327_CLONE
+                else -> AdapterHardwareClass.UNKNOWN
+            }
         )
     }
 
