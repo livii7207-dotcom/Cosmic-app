@@ -1,72 +1,137 @@
 package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.materialIcon
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.ais.vehiclediagnostics.domain.model.HealthScore
 import com.ais.vehiclediagnostics.domain.model.PID
-import com.ais.vehiclediagnostics.domain.model.ScanResult
-import com.ais.vehiclediagnostics.domain.model.VehicleInfo
-import com.ais.vehiclediagnostics.presentation.components.AISCard
-import com.ais.vehiclediagnostics.presentation.components.CarHeroCard
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
-import com.ais.vehiclediagnostics.presentation.components.Pressable
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
-import com.ais.vehiclediagnostics.presentation.components.orionSheenBrush
-import com.ais.vehiclediagnostics.presentation.components.rememberAnimatedScore
 import com.ais.vehiclediagnostics.presentation.components.staggeredEntrance
-import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.sin
+import kotlinx.coroutines.launch
 
-// ── Home feed, reference layout ──────────────────────────────────────────────
-//
-// Matches the reference home Liv sent: COSMIC header with connection pill,
-// ORION pill and avatar; an Ask ORION bar; one slim health status row
-// (small dot + plain words, score only as small "Health 92/100" text —
-// no ring, no giant number); then the three big cards in order — Scan My
-// Car (primary, gradient), Program a Spare Key, Check a Car Before
-// Buying — then the smaller tools. No My Cars card (Liv: not needed),
-// no bottom nav, no car map. The car hero appears only once the app
-// knows the car (year + make from VIN/connection) and matches its
-// body style — never a generic placeholder car (Liv, Dec 12, 2026). Every line on this
-// screen comes from a real scan/reading; a value the car didn't report
-// shows as "not read", never as a made-up number.
-// The "Quick scan · 45s" chip is label copy from the reference — the scan
-// takes as long as it takes, nothing in code promises 45 seconds.
-//
-// Scrolling is a single LazyColumn — no nested scrollables — so it stays
-// smooth like a long Apple settings page.
+// ── Home — Liv's design (Dec 12, 2026), built as drawn ─────────────────────
+// No header wasting space. Small Connected pill top-centre, orbital
+// telemetry arc HUD under it that morphs to match the centred card
+// (1:1 coupling), then the iPod-style Cover Flow: exactly ONE centred
+// hero card, ONE angled neighbour peeking on each side inside the
+// screen, and every other card fully OFF-SCREEN until a swipe brings
+// it in. Five modules: Settings, Live Data, Scan My Car, Program a
+// Key, VIN Search — starts on Scan. Tap the centred card to launch
+// (no inner button), tap a side card to centre it. Status rows from
+// real state only, Ask ORION capsule pinned at the bottom.
+// Swipe down from the pill/HUD: Garage & Hardware drawer (pairing
+// radar, vehicle switcher, saved reports, more tools). Swipe up from
+// the capsule: ORION. Visible chevron + grab handle so the gestures
+// are discoverable. Every value is real or an honest dash — nothing
+// from the mockups that the app can't back (no freeze frame, clean
+// title, market value, module counts, or clone claims).
+
+private enum class HomeModule(
+    val title: String,
+    val subtitle: String,
+    val route: String
+) {
+    SETTINGS("Settings", "Adapter · Garage · Alerts", "settings"),
+    LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "livedata"),
+    SCAN("Scan My Car", "Read DTCs · Live Diagnostics", "diagnostics"),
+    PROGRAM_KEY("Program a Key", "Add · Pair · Manage Keys", "security"),
+    VIN_SEARCH("VIN Search", "VIN lookup · Pre-purchase", "vinscan")
+}
+
+private data class HudReadout(val value: String, val label: String, val color: Color)
+private data class StatusRowData(val text: String, val color: Color, val route: String?)
 
 @Composable
 fun DashboardScreen(
@@ -74,871 +139,1418 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val scan = uiState.scanResult
-    val healthScore = uiState.healthScore
-
-    // Home entrance: cards fade + slide up in a short staggered sequence
-    // (see staggeredEntrance — whole sequence lands in under ~600ms).
-    // Reduced motion skips it entirely. The flag flips true on the first
-    // frame, so items already on screen never re-animate on scroll.
     val motionOn = motionEnabled()
-    var entered by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
 
-    // Keep the stored active profile fresh after a scan.
+    var entered by remember { mutableStateOf(false) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    // Continuous cover-flow position; starts centred on Scan My Car.
+    val activeIndex = remember { Animatable(HomeModule.SCAN.ordinal.toFloat()) }
+    val settledIndex = activeIndex.value.roundToInt()
+        .coerceIn(0, HomeModule.entries.lastIndex)
+    val centered = HomeModule.entries[settledIndex]
+
     LaunchedEffect(Unit) {
         viewModel.refreshActiveProfile()
         entered = true
     }
 
-    LazyColumn(
+    fun centreOn(index: Int) {
+        scope.launch {
+            if (motionOn) {
+                activeIndex.animateTo(
+                    index.toFloat(),
+                    spring(dampingRatio = 0.82f, stiffness = 320f)
+                )
+            } else {
+                activeIndex.snapTo(index.toFloat())
+            }
+        }
+    }
+
+    fun launch(module: HomeModule) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        // Scan with no adapter goes to pairing first — never a fake scan.
+        val route = if (module == HomeModule.SCAN && !uiState.isConnected) {
+            "connection"
+        } else {
+            module.route
+        }
+        navController.navigate(route)
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CosmicColors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(CosmicTokens.BackgroundGradient)
     ) {
-        // ── Header: COSMIC, connection pill, ORION pill, avatar ─────────
-        item(key = "header") {
-            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 0, motionOn)) {
-                HomeHeader(
-                    isConnected = uiState.isConnected,
-                    vehicleInfo = uiState.vehicleInfo,
-                    onConnectionClick = { navController.navigate("connection") },
-                    onOrionClick = { navController.navigate("assistant") },
-                    onAvatarClick = { navController.navigate("settings") }
-                )
-            }
-        }
+        CosmicBackdrop(motionOn = motionOn)
 
-        // ── Ask ORION bar — opens AI chat ───────────────────────────────
-        item(key = "ask-orion") {
-            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 1, motionOn)) {
-                AskOrionBar(onClick = { navController.navigate("assistant") })
-            }
-        }
-
-        // ── Matching car hero — only once the app knows the car ────────
-        // Year + make known (VIN decode / connected adapter): show the
-        // silhouette for that car's body style. Unknown car: nothing,
-        // no placeholder.
-        if (uiState.vehicleInfo.year > 0 && uiState.vehicleInfo.make.isNotBlank()) {
-            item(key = "car-hero") {
-                Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 2, motionOn)) {
-                    CarHeroCard(vehicleInfo = uiState.vehicleInfo)
-                }
-            }
-        }
-
-        // ── Honest error state (was silently swallowed before) ─────────
-        uiState.error?.let { error ->
-            item { ErrorBanner(message = error, onRetry = viewModel::refreshScan) }
-        }
-
-        // ── Health status row — small dot + plain words, no ring ──────────
-        item(key = "health") {
-            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 2, motionOn)) {
-                HealthStatusRow(
-                    healthScore = healthScore,
-                    scan = scan,
-                    batteryVolts = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value,
-                    emissionsReady = uiState.emissionsStatus?.isReadyForInspection,
-                    emissionsRead = uiState.emissionsStatus?.monitorsRead == true,
-                    isLoading = uiState.isLoading
-                )
-            }
-        }
-
-        // ── Scan My Car — the primary action, gradient treatment ───────
-        item(key = "scan") {
-            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 3, motionOn)) {
-                PrimaryScanCard(
-                    isConnected = uiState.isConnected,
-                    onClick = {
-                        navController.navigate(if (uiState.isConnected) "diagnostics" else "connection")
-                    }
-                )
-            }
-        }
-
-        // ── Program a Spare Key ────────────────────────────────────────
-        item(key = "program-key") {
-            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 4, motionOn)) {
-                HomeActionCard(
-                    icon = CarKeyFobIcon,
-                    title = "Program a Spare Key",
-                    colors = listOf(Color(0xFF7C6CFF), Color(0xFFC44DFF), Color(0xFFFF4DA6)),
-                    subtitle = "Add or program physical key or push-to-start fob",
-                    chips = listOf("\$19.99 · No subscription"),
-                    onClick = { navController.navigate("security") }
-                )
-            }
-        }
-
-        // ── Check a Car Before Buying ──────────────────────────────────
-        item(key = "used-car") {
-            Box(Modifier.fillMaxWidth().animateItem().staggeredEntrance(entered, 5, motionOn)) {
-                HomeActionCard(
-                    icon = Icons.Default.FactCheck,
-                    title = "Check a Car Before Buying",
-                    colors = listOf(Color(0xFF00A86B), Color(0xFF00B8A9), Color(0xFF2EE6A8)),
-                    subtitle = "Pre-purchase inspection, VIN history & red flags",
-                    chips = listOf("Used-car check"),
-                    onClick = { navController.navigate("prepurchase") }
-                )
-            }
-        }
-
-        // ── More tools — smaller cards, two across ──────────────────────
-        item(key = "more-label") {
-            Text(
-                "More",
-                style = MaterialTheme.typography.titleMedium,
-                color = CosmicColors.textPrimary,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        item(key = "more-row-1") {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.animateItem().staggeredEntrance(entered, 6, motionOn)
-            ) {
-                MiniActionCard(
-                    icon = Icons.Default.Map,
-                    title = "Trips",
-                    colors = listOf(Color(0xFFFF7A18), Color(0xFFFF9E2C), Color(0xFFFFC24D)),
-                    onClick = { navController.navigate("trips") },
-                    modifier = Modifier.weight(1f)
-                )
-                MiniActionCard(
-                    icon = CarKeyFobIcon,
-                    title = "My saved keys",
-                    colors = listOf(Color(0xFFD98E00), Color(0xFFF2B705), Color(0xFFFFD34D)),
-                    onClick = { navController.navigate("keyvault") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        item(key = "more-row-2") {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.animateItem().staggeredEntrance(entered, 7, motionOn)
-            ) {
-                MiniActionCard(
-                    icon = Icons.Default.QrCodeScanner,
-                    title = "Scan VIN",
-                    colors = listOf(Color(0xFF3E9BFF), Color(0xFF5B6CFF), Color(0xFF7C6CFF)),
-                    onClick = { navController.navigate("vinscan") },
-                    modifier = Modifier.weight(1f)
-                )
-                MiniActionCard(
-                    icon = Icons.Default.Speed,
-                    title = "Live data",
-                    colors = listOf(Color(0xFF16A34A), Color(0xFF65A30D), Color(0xFFA3E635)),
-                    onClick = { navController.navigate("livedata") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        item(key = "more-row-3") {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.animateItem().staggeredEntrance(entered, 8, motionOn)
-            ) {
-                MiniActionCard(
-                    icon = Icons.Default.Eco,
-                    title = "Emissions",
-                    colors = listOf(Color(0xFF0D9488), Color(0xFF14B8A6), Color(0xFF5EEAD4)),
-                    onClick = { navController.navigate("emissions") },
-                    modifier = Modifier.weight(1f)
-                )
-                MiniActionCard(
-                    icon = Icons.Default.Settings,
-                    title = "Settings",
-                    colors = listOf(Color(0xFF64748B), Color(0xFF7C6CFF), Color(0xFFA78BFA)),
-                    onClick = { navController.navigate("settings") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Breathing room at the end so the last card never sits
-        // against the bottom edge.
-        item(key = "bottom-spacer") { Spacer(Modifier.height(16.dp)) }
-    }
-}
-
-// ── Header — COSMIC wordmark, connection pill, ORION pill, avatar ───────────
-
-@Composable
-private fun HomeHeader(
-    isConnected: Boolean,
-    vehicleInfo: VehicleInfo,
-    onConnectionClick: () -> Unit,
-    onOrionClick: () -> Unit,
-    onAvatarClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                "COSMIC",
-                fontSize = 28.sp,
-                color = CosmicColors.textPrimary,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 2.sp
-            )
-            Text(
-                "Automotive Intelligence",
-                fontSize = 12.sp,
-                color = CosmicColors.textSecondary,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            // Real connection state — the old hero always said "Connected".
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(CosmicColors.surfaceVariant)
-                    .border(1.dp, CosmicColors.divider, RoundedCornerShape(20.dp))
-                    .clickable(onClick = onConnectionClick)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (isConnected) StatusGood else CosmicColors.textDim)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (isConnected) {
-                        "Connected · ${vehicleInfo.displayName}"
-                    } else if (vehicleInfo.hasVin) {
-                        "Not connected · ${vehicleInfo.displayName}"
-                    } else {
-                        "Not connected"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CosmicColors.textSecondary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        // ORION pill — opens AI chat.
-        Row(
+        Column(
             modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(CosmicColors.surfaceVariant)
-                .border(1.dp, CosmicColors.divider, RoundedCornerShape(20.dp))
-                .clickable(onClick = onOrionClick)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = CosmicTokens.ScreenPadding)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "ORION",
-                style = MaterialTheme.typography.labelMedium,
-                color = CosmicColors.textPrimary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-        }
+            Spacer(Modifier.height(8.dp))
 
-        Spacer(Modifier.width(10.dp))
-
-        // Avatar placeholder — opens Settings. No user photo is stored in
-        // the app, so this is a plain person icon, not a fake face.
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xFF7C6CFF).copy(alpha = 0.35f),
-                            Color(0xFF4DD8FF).copy(alpha = 0.35f)
-                        )
-                    )
-                )
-                .border(
-                    1.5.dp,
-                    Brush.linearGradient(listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))),
-                    CircleShape
-                )
-                .clickable(onClick = onAvatarClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Default.Person,
-                contentDescription = "Settings",
-                tint = CosmicColors.textPrimary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-    }
-}
-
-// ── Ask ORION bar — tap anywhere to open AI chat ────────────────────────────
-// The gradient border carries a very slow, subtle sheen (one pass every
-// ~4.2s, same hues, only the bright centre drifts). Quiet on purpose —
-// it never flashes. Reduced motion shows the static gradient instead.
-
-@Composable
-private fun AskOrionBar(onClick: () -> Unit) {
-    val motionOn = motionEnabled()
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        val borderBrush = orionSheenBrush(widthPx, motionOn)
-        Pressable(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+            // ── Connected pill — tap / swipe down opens the drawer ─────
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                CosmicColors.card.copy(alpha = 0.94f),
-                                AISBlue.copy(alpha = 0.14f)
-                            )
-                        )
-                    )
-                    .border(1.5.dp, borderBrush, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .staggeredEntrance(entered, 0, motionOn),
+                contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GradientIconTile(
-                        icon = Icons.Default.AutoAwesome,
-                        tileSize = 42.dp,
-                        iconSize = 24.dp,
-                        corner = 21.dp
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Ask ORION anything...",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CosmicColors.textPrimary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            "Tap or say \"Hey Orion\"",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CosmicColors.textSecondary
-                        )
-                    }
-                    Icon(
-                        Icons.Default.Mic,
-                        contentDescription = "Voice input",
-                        tint = CosmicColors.textSecondary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ── Health status row — small dot + plain words, no ring, no big number ─────
-// Liv: the big 92-in-a-circle doesn't make sense and the card doesn't
-// need to be so prominent. This is one quiet row: a status dot, the
-// verdict in plain words, the facts on a second line, and the score
-// only as small "Health 92/100" text on the right (it counts up gently
-// when a new scan lands, reusing rememberAnimatedScore — no ring sweep).
-// Tapping "See why" still opens the same points breakdown as before.
-
-@Composable
-private fun HealthStatusRow(
-    healthScore: HealthScore,
-    scan: ScanResult?,
-    batteryVolts: Double?,
-    emissionsReady: Boolean?,
-    emissionsRead: Boolean,
-    isLoading: Boolean
-) {
-    var showWhy by remember { mutableStateOf(false) }
-    val score = healthScore.score
-    val scoreColor = when {
-        score == null -> CosmicColors.textDim
-        score >= 90 -> StatusGood
-        score >= 75 -> StatusGood
-        score >= 50 -> StatusWarning
-        else -> StatusCritical
-    }
-    // Small count-up only — the ring is gone.
-    val (_, animatedScore) = rememberAnimatedScore(score, motionEnabled())
-
-    // One facts line, each part honest about "not read". Never a 0 that
-    // would call an unread car clean.
-    val codesPart = when {
-        scan == null -> null
-        !scan.dtcsRead -> "Fault codes couldn't be read"
-        scan.totalDTCs == 1 -> "1 fault code"
-        else -> "${scan.totalDTCs} fault codes"
-    }
-    val batteryPart = when {
-        batteryVolts == null -> "Battery: not read"
-        batteryVolts >= 12.4 -> "Battery: %.1fV (Good)".format(batteryVolts)
-        batteryVolts >= 11.8 -> "Battery: %.1fV (Monitor)".format(batteryVolts)
-        else -> "Battery: %.1fV (Low)".format(batteryVolts)
-    }
-    val emissionsPart = when {
-        !emissionsRead -> "Emissions: not read"
-        emissionsReady == true -> "Emissions: Ready"
-        else -> "Emissions: Not ready"
-    }
-    val details = if (scan == null) {
-        "No scan yet — connect your adapter and scan"
-    } else {
-        listOf(codesPart, batteryPart, emissionsPart).joinToString(" · ")
-    }
-
-    AISCard(modifier = Modifier.fillMaxWidth()) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = CircleShape,
-                            ambientColor = scoreColor.copy(alpha = 0.7f),
-                            spotColor = scoreColor.copy(alpha = 0.7f)
-                        )
-                        .clip(CircleShape)
-                        .background(scoreColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (isLoading && score == null) "Checking vehicle…"
-                    else healthScore.verdict,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CosmicColors.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (score != null) {
-                    Text(
-                        "Health $animatedScore/100",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scoreColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                details,
-                style = MaterialTheme.typography.bodySmall,
-                color = CosmicColors.textSecondary,
-                modifier = Modifier.padding(start = 18.dp)
-            )
-            if (score != null) {
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 18.dp)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(CosmicColors.surfaceVariant)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth((animatedScore / 100f).coerceIn(0f, 1f))
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
-                                )
-                            )
-                    )
-                }
-            }
-            if (score == null && healthScore.missing.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Couldn't read: ${healthScore.missing.joinToString(", ")}. Try the scan again.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CosmicColors.textSecondary,
-                    modifier = Modifier.padding(start = 18.dp)
+                ConnectionPill(
+                    isConnected = uiState.isConnected,
+                    motionOn = motionOn,
+                    onClick = { drawerOpen = true }
                 )
             }
-            if (score != null && healthScore.deductions.isNotEmpty()) {
-                TextButton(
-                    onClick = { showWhy = !showWhy },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.padding(start = 18.dp)
-                ) {
-                    Text(
-                        if (showWhy) "Hide why" else "See why",
-                        color = AISBlue,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            if (showWhy && score != null) {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = CosmicColors.divider)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "What cost points (from the last scan):",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CosmicColors.textSecondary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(6.dp))
-                if (healthScore.deductions.isEmpty()) {
-                    Text(
-                        "Nothing cost points — everything the car reported looked good.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CosmicColors.textSecondary
-                    )
-                } else {
-                    healthScore.deductions.forEach { deduction ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 3.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                deduction.label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CosmicColors.textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                "−${deduction.pointsLost}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = StatusWarning,
-                                fontWeight = FontWeight.SemiBold
-                            )
+
+            // ── Orbital telemetry HUD — morphs per centred card ────────
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(entered, 1, motionOn)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures { _, dragAmount ->
+                            if (dragAmount > 24f) drawerOpen = true
                         }
                     }
+            ) {
+                TelemetryHud(
+                    module = centered,
+                    readouts = hudReadouts(centered, uiState),
+                    isConnected = uiState.isConnected,
+                    motionOn = motionOn
+                )
+            }
+
+            uiState.error?.let { error ->
+                ErrorBanner(message = error, onRetry = viewModel::refreshScan)
+                Spacer(Modifier.height(8.dp))
+            }
+
+            // ── Cover Flow ──────────────────────────────────────────────
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .staggeredEntrance(entered, 2, motionOn)
+            ) {
+                CoverFlow(
+                    activeIndex = activeIndex.value,
+                    motionOn = motionOn,
+                    onDrag = { deltaCards ->
+                        scope.launch {
+                            activeIndex.snapTo(
+                                (activeIndex.value + deltaCards)
+                                    .coerceIn(0f, HomeModule.entries.lastIndex.toFloat())
+                            )
+                        }
+                    },
+                    onDragEnd = { centreOn(settledIndex) },
+                    onCardTap = { module ->
+                        val offset = module.ordinal - activeIndex.value
+                        if (abs(offset) < 0.25f) launch(module)
+                        else centreOn(module.ordinal)
+                    }
+                )
+            }
+
+            // ── Status rows — real state only ───────────────────────────
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(entered, 3, motionOn),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                statusRows(centered, uiState).forEach { row ->
+                    StatusRow(row = row, onClick = { row.route?.let(navController::navigate) })
                 }
             }
+
+            Spacer(Modifier.height(12.dp))
+
+            // ── Ask ORION capsule — tap or swipe up ─────────────────────
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(entered, 4, motionOn)
+            ) {
+                AskOrionCapsule(
+                    centered = centered,
+                    onClick = { navController.navigate("assistant") }
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // ── Garage & Hardware drawer (swipe down) ───────────────────────
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { drawerOpen = false }
+            )
+        }
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = slideInVertically(
+                animationSpec = if (motionOn) spring(dampingRatio = 0.85f, stiffness = 380f)
+                else tween(0),
+                initialOffsetY = { -it }
+            ) + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(220)) { -it } + fadeOut(tween(180)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+        ) {
+            GarageDrawer(
+                uiState = uiState,
+                motionOn = motionOn,
+                onClose = { drawerOpen = false },
+                onPair = { drawerOpen = false; navController.navigate("connection") },
+                onSelectProfile = { id ->
+                    viewModel.setActiveProfile(id)
+                    drawerOpen = false
+                },
+                onNavigate = { route ->
+                    drawerOpen = false
+                    navController.navigate(route)
+                }
+            )
         }
     }
 }
 
-// ── Car key fob icon ─────────────────────────────────────────────────────────
-// A rounded remote with a padlock and a button — never a house key. Drawn
-// as one vector so it tints like any other icon: the black paint below
-// becomes whatever tint the Icon call passes in, transparent stays
-// transparent. Body is a stroked outline; padlock body and top button
-// are filled.
-//
-// NOTE: this uses the ImageVector.Builder.path() DSL — fill/stroke params
-// live on the path() call — with plain PathBuilder commands
-// (moveTo/lineTo/arcTo). The old helper extension takes only alpha
-// params, and PathBuilder has no round-rect/oval helpers, so mixing
-// those APIs is what broke build #49. Do not reintroduce them here.
-
-private var _carKeyFobIcon: ImageVector? = null
-
-val CarKeyFobIcon: ImageVector
-    get() {
-        if (_carKeyFobIcon != null) return _carKeyFobIcon!!
-        _carKeyFobIcon = materialIcon(name = "CarKeyFob") {
-            // Fob body — stroked rounded rectangle (6.5, 2) to (17.5, 22),
-            // corner radius 3.5, drawn with lines + quarter-circle arcs.
-            path(
-                fill = SolidColor(Color.Transparent),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.8f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(10f, 2f)
-                lineTo(14f, 2f)
-                arcTo(3.5f, 3.5f, 0f, false, true, 17.5f, 5.5f)
-                lineTo(17.5f, 18.5f)
-                arcTo(3.5f, 3.5f, 0f, false, true, 14f, 22f)
-                lineTo(10f, 22f)
-                arcTo(3.5f, 3.5f, 0f, false, true, 6.5f, 18.5f)
-                lineTo(6.5f, 5.5f)
-                arcTo(3.5f, 3.5f, 0f, false, true, 10f, 2f)
-                close()
-            }
-            // Top button — small filled circle, centre (12, 6.8), r 1.4.
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(10.6f, 6.8f)
-                arcTo(1.4f, 1.4f, 0f, false, true, 13.4f, 6.8f)
-                arcTo(1.4f, 1.4f, 0f, false, true, 10.6f, 6.8f)
-                close()
-            }
-            // Padlock shackle — stroked half-arc above the lock body,
-            // from (10.2, 13.0) over the top to (13.8, 13.0).
-            path(
-                fill = SolidColor(Color.Transparent),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.6f,
-                strokeLineCap = StrokeCap.Round
-            ) {
-                moveTo(10.2f, 13f)
-                arcTo(1.8f, 1.7f, 0f, false, true, 13.8f, 13f)
-            }
-            // Padlock body — filled rounded rectangle (9.6, 12.6) to
-            // (14.4, 17), corner radius 1.
-            path(fill = SolidColor(Color.Black)) {
-                moveTo(10.6f, 12.6f)
-                lineTo(13.4f, 12.6f)
-                arcTo(1f, 1f, 0f, false, true, 14.4f, 13.6f)
-                lineTo(14.4f, 16f)
-                arcTo(1f, 1f, 0f, false, true, 13.4f, 17f)
-                lineTo(10.6f, 17f)
-                arcTo(1f, 1f, 0f, false, true, 9.6f, 16f)
-                lineTo(9.6f, 13.6f)
-                arcTo(1f, 1f, 0f, false, true, 10.6f, 12.6f)
-                close()
-            }
-        }
-        return _carKeyFobIcon!!
-    }
-
-
-// ── Gradient icon tile — concept-art style ──────────────────────────────────
-// Rich gradient fill, soft colored glow, white glyph, subtle top inner
-// highlight. Liv: icons should stand out and be easy to see, less boring,
-// and each card gets its OWN colors — one shared violet-to-cyan for
-// everything blended into the background. Default palette is the brand
-// violet-to-cyan (Ask ORION orb); every card passes its own.
+// ── Backdrop: starfield + two drifting orbs ─────────────────────────────────
 
 @Composable
-private fun GradientIconTile(
-    icon: ImageVector,
-    tileSize: androidx.compose.ui.unit.Dp = 60.dp,
-    iconSize: androidx.compose.ui.unit.Dp = 30.dp,
-    corner: androidx.compose.ui.unit.Dp = 18.dp,
-    colors: List<Color> = listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF))
+private fun CosmicBackdrop(motionOn: Boolean) {
+    val transition = rememberInfiniteTransition(label = "orbs")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (motionOn) 1f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 36_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb_drift"
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        // Deterministic starfield — same stars every frame, no jitter.
+        var seed = 42L
+        fun next(): Float {
+            seed = seed * 6364136223846793005L + 1442695040888963407L
+            return ((seed ushr 33) % 10000L) / 10000f
+        }
+        repeat(140) {
+            val x = next() * size.width
+            val y = next() * size.height
+            val r = 0.6f + next() * 1.4f
+            drawCircle(Color.White.copy(alpha = 0.10f + next() * 0.30f), r, Offset(x, y))
+        }
+        // Violet + cyan orbs, slow drift (transform/opacity only).
+        val dx = (drift - 0.5f) * 48f
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(CosmicTokens.AccentViolet.copy(alpha = 0.20f), Color.Transparent),
+                center = Offset(size.width * 0.18f + dx, size.height * 0.22f),
+                radius = size.width * 0.75f
+            ),
+            radius = size.width * 0.75f,
+            center = Offset(size.width * 0.18f + dx, size.height * 0.22f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(CosmicTokens.AccentCyan.copy(alpha = 0.13f), Color.Transparent),
+                center = Offset(size.width * 0.88f - dx, size.height * 0.78f),
+                radius = size.width * 0.70f
+            ),
+            radius = size.width * 0.70f,
+            center = Offset(size.width * 0.88f - dx, size.height * 0.78f)
+        )
+        // Faint orbital rings behind the carousel, like her mockup.
+        val centre = Offset(size.width / 2f, size.height * 0.52f)
+        listOf(0.42f, 0.58f, 0.76f).forEach { f ->
+            drawCircle(
+                color = Color.White.copy(alpha = 0.045f),
+                radius = size.width * f,
+                center = centre,
+                style = Stroke(width = 1f)
+            )
+        }
+    }
+}
+
+// ── Connected pill ───────────────────────────────────────────────────────────
+
+@Composable
+private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () -> Unit) {
+    val color = if (isConnected) CosmicTokens.Green else CosmicTokens.Amber
+    val transition = rememberInfiniteTransition(label = "pill_pulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (motionOn) 1f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "dot_pulse"
+    )
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (motionOn) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .graphicsLayer {
+                            val s = 1f + pulse * 0.8f
+                            scaleX = s; scaleY = s; alpha = 1f - pulse
+                        }
+                        .clip(CircleShape)
+                        .background(color.copy(alpha = 0.5f))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (isConnected) "Connected" else "Not Connected",
+            color = color,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Icon(
+            Icons.Default.ExpandMore,
+            contentDescription = "Garage and hardware",
+            tint = CosmicTokens.TextTertiary,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+// ── Telemetry arc HUD ────────────────────────────────────────────────────────
+
+@Composable
+private fun TelemetryHud(
+    module: HomeModule,
+    readouts: List<HudReadout>,
+    isConnected: Boolean,
+    motionOn: Boolean
 ) {
     Box(
         modifier = Modifier
-            .size(tileSize)
-            .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(corner),
-                ambientColor = colors.first().copy(alpha = 0.55f),
-                spotColor = colors.last().copy(alpha = 0.55f)
-            )
-            .clip(RoundedCornerShape(corner))
-            .background(Brush.linearGradient(colors))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(corner)),
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .height(104.dp)
     ) {
-        // Inner highlight — light catching the top of the tile.
-        Box(
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val arcWidth = size.width * 0.92f
+            val arcHeight = size.height * 1.9f
+            val topLeft = Offset((size.width - arcWidth) / 2f, size.height - arcHeight + 18f)
+            val arcSize = Size(arcWidth, arcHeight)
+            // Base arc + tick marks along it.
+            drawArc(
+                color = Color.White.copy(alpha = 0.14f),
+                startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = Stroke(width = 1.5f, cap = StrokeCap.Round)
+            )
+            val accent = if (isConnected) CosmicTokens.AccentCyan else CosmicTokens.Amber
+            drawArc(
+                brush = Brush.horizontalGradient(
+                    listOf(CosmicTokens.AccentViolet, accent, CosmicTokens.Amber)
+                ),
+                startAngle = 195f, sweepAngle = 150f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+            )
+            val cx = size.width / 2f
+            val cy = topLeft.y + arcHeight / 2f
+            for (i in 0..24) {
+                val angle = Math.toRadians(180.0 + i * 7.5)
+                val r1 = arcWidth / 2f - 7f
+                val r2 = arcWidth / 2f + if (i % 6 == 0) 5f else 1f
+                drawLine(
+                    color = Color.White.copy(alpha = 0.20f),
+                    start = Offset(cx + (r1 * cos(angle)).toFloat(), cy + (r1 * sin(angle) * (arcHeight / arcWidth)).toFloat()),
+                    end = Offset(cx + (r2 * cos(angle)).toFloat(), cy + (r2 * sin(angle) * (arcHeight / arcWidth)).toFloat()),
+                    strokeWidth = 1f
+                )
+            }
+        }
+        // Readouts cross-fade + 6px slide when the centred card settles.
+        AnimatedContent(
+            targetState = module,
+            transitionSpec = {
+                (fadeIn(tween(240)) + slideInVertically(tween(240)) { 6 }) togetherWith
+                    (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -6 })
+            },
+            label = "hud_morph",
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.55f)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)
-                    )
-                )
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
+        ) { _ ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                readouts.forEach { readout ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = readout.value,
+                            style = CosmicTokens.TelemetryValue,
+                            color = readout.color,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = readout.label,
+                            style = CosmicTokens.TelemetryLabel,
+                            color = CosmicTokens.TextTertiary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        if (!isConnected) {
+            Text(
+                text = "Searching for OBD-II…",
+                color = CosmicTokens.Amber,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadout> {
+    val dash = "—"
+    val volts = s.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value
+    val voltsText = volts?.let { "%.1fV".format(it) } ?: dash
+    val scan = s.scanResult
+    return when (module) {
+        HomeModule.SCAN -> listOf(
+            HudReadout(
+                if (s.isConnected) "OBD-II" else dash,
+                if (s.isConnected) "READY" else "NOT READY",
+                if (s.isConnected) CosmicTokens.Green else CosmicTokens.TextTertiary
+            ),
+            HudReadout(voltsText, "BATT", CosmicTokens.TextPrimary),
+            HudReadout(
+                when {
+                    scan == null -> dash
+                    !scan.dtcsRead -> dash
+                    scan.totalDTCs == 0 -> "0"
+                    else -> "${scan.totalDTCs} ACTIVE"
+                },
+                when {
+                    scan != null && scan.dtcsRead && scan.totalDTCs > 0 ->
+                        "DTC (${scan.allDTCs.first().code})"
+                    scan != null && scan.dtcsRead -> "DTC"
+                    else -> "DTC NOT READ"
+                },
+                when {
+                    scan != null && scan.dtcsRead && scan.totalDTCs > 0 -> CosmicTokens.Amber
+                    scan != null && scan.dtcsRead -> CosmicTokens.Green
+                    else -> CosmicTokens.TextTertiary
+                }
+            )
         )
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(iconSize)
+        HomeModule.LIVE_DATA -> listOf(
+            HudReadout(
+                s.liveValues[PID.ENGINE_RPM]?.value?.let { "%,.0f".format(it) } ?: dash,
+                "RPM", CosmicTokens.TextPrimary
+            ),
+            HudReadout(
+                s.liveValues[PID.COOLANT_TEMP]?.value?.let {
+                    "${(it * 9 / 5 + 32).roundToInt()}°F"
+                } ?: dash,
+                "COOLANT", CosmicTokens.TextPrimary
+            ),
+            HudReadout(voltsText, "BATT", CosmicTokens.TextPrimary),
+            HudReadout(
+                s.liveValues[PID.O2_VOLTAGE_B1S2]?.value?.let { "%.2fV".format(it) } ?: dash,
+                "O2", CosmicTokens.TextPrimary
+            )
+        )
+        HomeModule.PROGRAM_KEY -> listOf(
+            HudReadout(
+                if (s.savedKeyCount > 0) "${s.savedKeyCount} SAVED" else dash,
+                "KEYS IN VAULT", CosmicTokens.TextPrimary
+            ),
+            HudReadout(
+                if (s.isConnected) "READY" else dash,
+                "IMMOBILIZER",
+                if (s.isConnected) CosmicTokens.AccentCyan else CosmicTokens.TextTertiary
+            ),
+            HudReadout("$19.99", "PER KEY", CosmicTokens.AccentTint)
+        )
+        HomeModule.VIN_SEARCH -> listOf(
+            HudReadout(
+                if (s.vehicleInfo.hasVin) s.vehicleInfo.vin.take(8) + "…" else dash,
+                "VIN", CosmicTokens.TextPrimary
+            ),
+            HudReadout(
+                s.vehicleInfo.trim.ifBlank { dash },
+                "TRIM", CosmicTokens.TextPrimary
+            ),
+            HudReadout(
+                if (s.vehicleInfo.year > 0) "${s.vehicleInfo.year}" else dash,
+                s.vehicleInfo.make.ifBlank { "YEAR" }.uppercase(),
+                CosmicTokens.TextPrimary
+            )
+        )
+        HomeModule.SETTINGS -> listOf(
+            HudReadout(
+                s.adapterCapability.adapterName
+                    .takeIf { it.isNotBlank() && it != "Unknown" }
+                    ?: s.lastAdapterName.ifBlank { dash },
+                "ADAPTER", CosmicTokens.TextPrimary
+            ),
+            HudReadout(
+                if (s.isConnected) "CONNECTED" else dash,
+                "STATE",
+                if (s.isConnected) CosmicTokens.Green else CosmicTokens.TextTertiary
+            ),
+            HudReadout(
+                s.activeProfile?.nickname?.ifBlank { dash } ?: dash,
+                "GARAGE", CosmicTokens.TextPrimary
+            )
         )
     }
 }
 
-// ── Primary card — Scan My Car, gradient treatment ──────────────────────────
+// ── Cover Flow ───────────────────────────────────────────────────────────────
+// Geometry (Liv's spec): hero 64% of screen width, ~3:4. Offset =
+// cardIndex − activeFloatIndex. ±1 neighbours peek at ~35°, scaled
+// 0.82. Cards beyond ±1 are FULLY OFF-SCREEN — translateX keeps
+// growing past the peek position so ±2 sits beyond the bezel and
+// only slides into view during a swipe. Tap centre launches, tap
+// side centres.
 
 @Composable
-private fun PrimaryScanCard(
-    isConnected: Boolean,
-    onClick: () -> Unit
+private fun CoverFlow(
+    activeIndex: Float,
+    motionOn: Boolean,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onCardTap: (HomeModule) -> Unit
 ) {
-    val gradient = Brush.horizontalGradient(listOf(AISBlue, Color(0xFF4DD8FF)))
-    // The primary action: spring press-scale plus a small haptic tick.
-    Pressable(onClick = onClick, haptic = true, modifier = Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val heroWidth = maxWidth * 0.64f
+        val heroWidthPx = with(density) { heroWidth.toPx() }
+        val heroHeight = heroWidth * 4f / 3f
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(heroWidthPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragEnd
+                    ) { change, dragAmount ->
+                        change.consume()
+                        onDrag(-dragAmount / (heroWidthPx * 0.85f))
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            HomeModule.entries
+                .map { module -> module to (module.ordinal - activeIndex) }
+                // Render only what can be on screen; ±2 is off-screen
+                // at rest and enters only mid-swipe.
+                .filter { (_, offset) -> abs(offset) < 2.05f }
+                .sortedByDescending { (_, offset) -> abs(offset) }
+                .forEach { (module, offset) ->
+                    CoverCard(
+                        module = module,
+                        offset = offset,
+                        heroWidthPx = heroWidthPx,
+                        motionOn = motionOn,
+                        modifier = Modifier
+                            .width(heroWidth)
+                            .height(heroHeight)
+                            .zIndex(100f - abs(offset) * 10f),
+                        onTap = { onCardTap(module) }
+                    )
+                }
+        }
+    }
+}
+
+private fun interpolate(absOffset: Float, v0: Float, v1: Float, v2: Float): Float = when {
+    absOffset <= 1f -> v0 + (v1 - v0) * absOffset
+    else -> v1 + (v2 - v1) * (absOffset - 1f).coerceAtMost(1f)
+}
+
+@Composable
+private fun CoverCard(
+    module: HomeModule,
+    offset: Float,
+    heroWidthPx: Float,
+    motionOn: Boolean,
+    modifier: Modifier = Modifier,
+    onTap: () -> Unit
+) {
+    val absOffset = abs(offset)
+    // ±1 peeks at 0.62×heroWidth; beyond that the card keeps travelling
+    // so ±2 rests fully off-screen (Liv: not hidden behind neighbours).
+    val translateX = sign(offset) * (
+        minOf(absOffset, 1f) * heroWidthPx * 0.62f +
+            maxOf(absOffset - 1f, 0f) * heroWidthPx * 0.95f
+        )
+    val scale = interpolate(absOffset, 1f, 0.82f, 0.68f)
+    val alpha = interpolate(absOffset, 1f, 0.72f, 0.55f)
+    val rotationY = (-offset * 35f).coerceIn(-45f, 45f)
+    val isHero = absOffset < 0.25f
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && isHero) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
+        label = "card_press"
+    )
+
+    // Hero glow breathes 18–30% over 4s; neighbours get none.
+    val transition = rememberInfiniteTransition(label = "hero_glow")
+    val breathe by transition.animateFloat(
+        initialValue = 0.18f,
+        targetValue = if (motionOn) 0.30f else 0.22f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_breathe"
+    )
+    val glowAlpha = if (isHero) breathe else 0f
+    val glowColor = when (module) {
+        HomeModule.SCAN -> CosmicTokens.Amber
+        HomeModule.PROGRAM_KEY -> CosmicTokens.AccentViolet
+        HomeModule.LIVE_DATA -> CosmicTokens.AccentCyan
+        HomeModule.VIN_SEARCH -> CosmicTokens.Green
+        HomeModule.SETTINGS -> CosmicTokens.AccentTint
+    }
+
+    Box(
+        modifier = modifier
+            .offset { IntOffset(translateX.roundToInt(), 0) }
+            .graphicsLayer {
+                scaleX = scale * pressScale
+                scaleY = scale * pressScale
+                this.alpha = alpha
+                this.rotationY = rotationY
+                cameraDistance = 950f * density
+            }
+            .clip(RoundedCornerShape(CosmicTokens.Corner))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF161B2A).copy(alpha = 0.92f),
+                        CosmicTokens.SmokedGlass
+                    )
+                )
+            )
+            .border(
+                width = if (isHero) 1.5.dp else 1.dp,
+                brush = if (isHero) {
+                    Brush.linearGradient(
+                        listOf(
+                            glowColor.copy(alpha = 0.35f + glowAlpha),
+                            CosmicTokens.CardBorder,
+                            CosmicTokens.AccentCyan.copy(alpha = 0.25f + glowAlpha)
+                        )
+                    )
+                } else {
+                    Brush.linearGradient(
+                        listOf(CosmicTokens.TopHighlight, CosmicTokens.CardBorder)
+                    )
+                },
+                shape = RoundedCornerShape(CosmicTokens.Corner)
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onTap
+            )
+    ) {
+        // Hairline top highlight — machined glass, not flat neon.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 18.dp,
-                    shape = RoundedCornerShape(20.dp),
-                    ambientColor = Color(0xFF7C6CFF).copy(alpha = 0.45f),
-                    spotColor = Color(0xFF4DD8FF).copy(alpha = 0.45f)
-                )
-                .clip(RoundedCornerShape(20.dp))
+                .height(1.dp)
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            AISBlue.copy(alpha = 0.22f),
-                            Color(0xFF4DD8FF).copy(alpha = 0.18f)
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.14f),
+                            Color.Transparent
                         )
                     )
                 )
-                .border(2.dp, gradient, RoundedCornerShape(20.dp))
-                .padding(16.dp)
+        )
+        // Soft hero glow wash behind the icon.
+        if (isHero) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(glowColor.copy(alpha = glowAlpha * 0.55f), Color.Transparent),
+                        center = Offset(size.width / 2f, size.height * 0.38f),
+                        radius = size.width * 0.62f
+                    ),
+                    radius = size.width * 0.62f,
+                    center = Offset(size.width / 2f, size.height * 0.38f)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
+            ModuleIcon(module = module, modifier = Modifier.size(104.dp))
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = module.title,
+                color = CosmicTokens.TextPrimary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = module.subtitle,
+                color = CosmicTokens.TextSecondary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
+    }
+}
+
+// ── Realistic module icons — drawn to look like the real thing ──────────────
+
+@Composable
+private fun ModuleIcon(module: HomeModule, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        when (module) {
+            HomeModule.SCAN -> drawEngineIcon()
+            HomeModule.LIVE_DATA -> drawGaugeIcon()
+            HomeModule.PROGRAM_KEY -> drawFobIcon()
+            HomeModule.VIN_SEARCH -> drawShieldIcon()
+            HomeModule.SETTINGS -> drawGearIcon()
+        }
+    }
+}
+
+/** Amber check-engine outline, like the dash light itself. */
+private fun DrawScope.drawEngineIcon() {
+    val w = size.width
+    val h = size.height
+    val amber = CosmicTokens.Amber
+    // Soft glow under the stroke.
+    val path = Path().apply {
+        // Engine block silhouette (normalised points from the dash icon).
+        moveTo(w * 0.16f, h * 0.38f)
+        lineTo(w * 0.30f, h * 0.38f)
+        lineTo(w * 0.30f, h * 0.30f)
+        lineTo(w * 0.44f, h * 0.30f)
+        lineTo(w * 0.44f, h * 0.22f)
+        lineTo(w * 0.58f, h * 0.22f)
+        lineTo(w * 0.58f, h * 0.30f)
+        lineTo(w * 0.72f, h * 0.38f)
+        lineTo(w * 0.84f, h * 0.38f)
+        lineTo(w * 0.84f, h * 0.68f)
+        lineTo(w * 0.72f, h * 0.68f)
+        lineTo(w * 0.72f, h * 0.78f)
+        lineTo(w * 0.30f, h * 0.78f)
+        lineTo(w * 0.30f, h * 0.68f)
+        lineTo(w * 0.16f, h * 0.68f)
+        close()
+    }
+    drawPath(path, amber.copy(alpha = 0.25f), style = Stroke(width = w * 0.10f, join = StrokeJoin.Round))
+    drawPath(path, amber, style = Stroke(width = w * 0.045f, join = StrokeJoin.Round))
+    // Intake stubs on the left, exhaust on the right.
+    drawLine(amber, Offset(w * 0.08f, h * 0.46f), Offset(w * 0.16f, h * 0.46f), w * 0.045f, StrokeCap.Round)
+    drawLine(amber, Offset(w * 0.08f, h * 0.60f), Offset(w * 0.16f, h * 0.60f), w * 0.045f, StrokeCap.Round)
+    drawLine(amber, Offset(w * 0.84f, h * 0.53f), Offset(w * 0.92f, h * 0.53f), w * 0.045f, StrokeCap.Round)
+}
+
+/** Tachometer gauge with ticks, redline arc and needle. */
+private fun DrawScope.drawGaugeIcon() {
+    val centre = Offset(size.width / 2f, size.height * 0.56f)
+    val radius = size.width * 0.40f
+    val cyan = CosmicTokens.AccentCyan
+    drawArc(
+        color = cyan.copy(alpha = 0.9f),
+        startAngle = 135f, sweepAngle = 215f, useCenter = false,
+        topLeft = Offset(centre.x - radius, centre.y - radius),
+        size = Size(radius * 2, radius * 2),
+        style = Stroke(width = size.width * 0.045f, cap = StrokeCap.Round)
+    )
+    drawArc(
+        color = CosmicTokens.Red,
+        startAngle = 350f, sweepAngle = 55f, useCenter = false,
+        topLeft = Offset(centre.x - radius, centre.y - radius),
+        size = Size(radius * 2, radius * 2),
+        style = Stroke(width = size.width * 0.045f, cap = StrokeCap.Round)
+    )
+    for (i in 0..8) {
+        val angle = Math.toRadians(135.0 + i * 33.75)
+        val r1 = radius * 0.78f
+        val r2 = radius * 0.92f
+        drawLine(
+            color = CosmicTokens.TextSecondary,
+            start = Offset(centre.x + (r1 * cos(angle)).toFloat(), centre.y + (r1 * sin(angle)).toFloat()),
+            end = Offset(centre.x + (r2 * cos(angle)).toFloat(), centre.y + (r2 * sin(angle)).toFloat()),
+            strokeWidth = size.width * 0.02f,
+            cap = StrokeCap.Round
+        )
+    }
+    val needle = Math.toRadians(215.0)
+    drawLine(
+        color = Color.White,
+        start = centre,
+        end = Offset(
+            centre.x + (radius * 0.72f * cos(needle)).toFloat(),
+            centre.y + (radius * 0.72f * sin(needle)).toFloat()
+        ),
+        strokeWidth = size.width * 0.035f,
+        cap = StrokeCap.Round
+    )
+    drawCircle(Color.White, size.width * 0.045f, centre)
+    // Pulse trace under the gauge, like her Live Data card.
+    val trace = Path().apply {
+        moveTo(size.width * 0.22f, size.height * 0.88f)
+        lineTo(size.width * 0.40f, size.height * 0.88f)
+        lineTo(size.width * 0.48f, size.height * 0.80f)
+        lineTo(size.width * 0.56f, size.height * 0.94f)
+        lineTo(size.width * 0.64f, size.height * 0.88f)
+        lineTo(size.width * 0.78f, size.height * 0.88f)
+    }
+    drawPath(trace, cyan, style = Stroke(width = size.width * 0.03f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** A real key fob: glossy body, chrome edge, lock buttons. */
+private fun DrawScope.drawFobIcon() {
+    rotate(degrees = -18f, pivot = center) {
+        val w = size.width
+        val h = size.height
+        val bodyW = w * 0.46f
+        val bodyH = h * 0.78f
+        val left = (w - bodyW) / 2f
+        val top = (h - bodyH) / 2f
+        // Chrome edge + glossy black body.
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFD8DEE9), Color(0xFF6E7686), Color(0xFFC9D2E0)),
+                start = Offset(left, top), end = Offset(left + bodyW, top + bodyH)
+            ),
+            topLeft = Offset(left, top),
+            size = Size(bodyW, bodyH),
+            cornerRadius = CornerRadius(bodyW * 0.32f, bodyW * 0.32f)
+        )
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                listOf(Color(0xFF2A2F3D), Color(0xFF0C0E14), Color(0xFF1B1F2B)),
+                start = Offset(left, top), end = Offset(left + bodyW, top + bodyH)
+            ),
+            topLeft = Offset(left + bodyW * 0.045f, top + bodyH * 0.03f),
+            size = Size(bodyW * 0.91f, bodyH * 0.94f),
+            cornerRadius = CornerRadius(bodyW * 0.28f, bodyW * 0.28f)
+        )
+        // Gloss highlight down the left side.
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                startX = left, endX = left + bodyW * 0.55f
+            ),
+            topLeft = Offset(left + bodyW * 0.08f, top + bodyH * 0.05f),
+            size = Size(bodyW * 0.4f, bodyH * 0.9f),
+            cornerRadius = CornerRadius(bodyW * 0.2f, bodyW * 0.2f)
+        )
+        // Three buttons with lock glyphs.
+        val cx = w / 2f
+        listOf(0.30f, 0.52f, 0.74f).forEachIndexed { i, fy ->
+            val by = top + bodyH * fy
+            drawCircle(
+                color = Color.White.copy(alpha = 0.10f),
+                radius = bodyW * 0.20f,
+                center = Offset(cx, by)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.35f),
+                radius = bodyW * 0.20f,
+                center = Offset(cx, by),
+                style = Stroke(width = 1.5f)
+            )
+            if (i < 2) {
+                // Padlock: shackle arc + body.
+                drawArc(
+                    color = Color.White.copy(alpha = 0.9f),
+                    startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                    topLeft = Offset(cx - bodyW * 0.07f, by - bodyW * 0.13f),
+                    size = Size(bodyW * 0.14f, bodyW * 0.14f),
+                    style = Stroke(width = w * 0.018f, cap = StrokeCap.Round)
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.9f),
+                    topLeft = Offset(cx - bodyW * 0.09f, by - bodyW * 0.02f),
+                    size = Size(bodyW * 0.18f, bodyW * 0.15f),
+                    cornerRadius = CornerRadius(3f, 3f)
+                )
+            } else {
+                // Trunk/car glyph: simple car silhouette line.
+                val car = Path().apply {
+                    moveTo(cx - bodyW * 0.13f, by + bodyW * 0.05f)
+                    lineTo(cx - bodyW * 0.08f, by - bodyW * 0.06f)
+                    lineTo(cx + bodyW * 0.08f, by - bodyW * 0.06f)
+                    lineTo(cx + bodyW * 0.13f, by + bodyW * 0.05f)
+                }
+                drawPath(car, Color.White.copy(alpha = 0.9f),
+                    style = Stroke(width = w * 0.018f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+/** Green shield with check — VIN / pre-purchase. */
+private fun DrawScope.drawShieldIcon() {
+    val w = size.width
+    val h = size.height
+    val green = CosmicTokens.Green
+    val shield = Path().apply {
+        moveTo(w * 0.50f, h * 0.10f)
+        lineTo(w * 0.80f, h * 0.22f)
+        lineTo(w * 0.80f, h * 0.48f)
+        cubicTo(w * 0.80f, h * 0.70f, w * 0.66f, h * 0.84f, w * 0.50f, h * 0.92f)
+        cubicTo(w * 0.34f, h * 0.84f, w * 0.20f, h * 0.70f, w * 0.20f, h * 0.48f)
+        lineTo(w * 0.20f, h * 0.22f)
+        close()
+    }
+    drawPath(shield, green.copy(alpha = 0.14f))
+    drawPath(shield, green.copy(alpha = 0.28f), style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
+    drawPath(shield, green, style = Stroke(width = w * 0.04f, join = StrokeJoin.Round))
+    val check = Path().apply {
+        moveTo(w * 0.36f, h * 0.50f)
+        lineTo(w * 0.47f, h * 0.62f)
+        lineTo(w * 0.66f, h * 0.36f)
+    }
+    drawPath(check, green, style = Stroke(width = w * 0.055f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** Machined gear — Settings. */
+private fun DrawScope.drawGearIcon() {
+    val centre = center
+    val outer = size.width * 0.38f
+    val tint = CosmicTokens.AccentTint
+    for (i in 0 until 8) {
+        rotate(degrees = i * 45f, pivot = centre) {
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(centre.x - size.width * 0.055f, centre.y - outer - size.width * 0.07f),
+                size = Size(size.width * 0.11f, size.width * 0.16f),
+                cornerRadius = CornerRadius(4f, 4f)
+            )
+        }
+    }
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(Color(0xFF3A4160), Color(0xFF171B2A)),
+            center = centre, radius = outer
+        ),
+        radius = outer, center = centre
+    )
+    drawCircle(tint, outer, centre, style = Stroke(width = size.width * 0.035f))
+    drawCircle(Color(0xFF0B0E16), size.width * 0.15f, centre)
+    drawCircle(tint.copy(alpha = 0.7f), size.width * 0.15f, centre,
+        style = Stroke(width = size.width * 0.03f))
+}
+
+// ── Status rows ──────────────────────────────────────────────────────────────
+
+private fun statusRows(module: HomeModule, s: DashboardUiState): List<StatusRowData> {
+    val scan = s.scanResult
+    val firstDtc = scan?.allDTCs?.firstOrNull()
+    val dtcRow = when {
+        !s.isConnected -> StatusRowData(
+            "No adapter connected — tap to pair", CosmicTokens.Amber, "connection"
+        )
+        scan == null -> StatusRowData(
+            if (s.isLoading) "Scanning…" else "No scan yet — tap Scan My Car",
+            CosmicTokens.TextSecondary, "diagnostics"
+        )
+        !scan.dtcsRead -> StatusRowData(
+            "Fault codes couldn't be read — try the scan again",
+            CosmicTokens.Amber, "diagnostics"
+        )
+        scan.totalDTCs > 0 && firstDtc != null -> StatusRowData(
+            "${firstDtc.code} · ${firstDtc.description.ifBlank { "Fault code found" }} (DTC)",
+            CosmicTokens.Amber, "diagnostics"
+        )
+        else -> StatusRowData(
+            "No fault codes found", CosmicTokens.Green, "diagnostics"
+        )
+    }
+    val second = when (module) {
+        HomeModule.SCAN -> StatusRowData(
+            when {
+                s.liveValues.isNotEmpty() ->
+                    "Jump to Live Data · ${s.liveValues.size} sensors online"
+                s.isConnected -> "Jump to Live Data"
+                else -> "Health: not checked yet"
+            },
+            CosmicTokens.AccentCyan, "livedata"
+        )
+        HomeModule.LIVE_DATA -> StatusRowData(
+            s.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value?.let {
+                "Battery %.1fV".format(it)
+            } ?: "Battery: not read",
+            CosmicTokens.TextSecondary, "livedata"
+        )
+        HomeModule.PROGRAM_KEY -> StatusRowData(
+            if (s.savedKeyCount > 0) "${s.savedKeyCount} keys in your vault"
+            else "Pair a new key fob",
+            CosmicTokens.AccentTint, "keyvault"
+        )
+        HomeModule.VIN_SEARCH -> StatusRowData(
+            if (s.vehicleInfo.hasVin) s.vehicleInfo.displayName
+            else "Scan a windshield or door-jamb VIN",
+            CosmicTokens.TextSecondary, "vinscan"
+        )
+        HomeModule.SETTINGS -> StatusRowData(
+            s.activeProfile?.let { "${it.nickname} · ${it.alertText}" }
+                ?: "No garage vehicle saved yet",
+            CosmicTokens.TextSecondary, "settings"
+        )
+    }
+    return listOf(dtcRow, second)
+}
+
+@Composable
+private fun StatusRow(row: StatusRowData, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (row.color == CosmicTokens.Amber) {
+            Icon(
+                Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = CosmicTokens.Amber,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(row.color)
+            )
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(
+            text = row.text,
+            color = CosmicTokens.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = CosmicTokens.TextTertiary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+// ── Ask ORION capsule ────────────────────────────────────────────────────────
+
+@Composable
+private fun AskOrionCapsule(centered: HomeModule, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Grab handle — the swipe-up affordance.
+        Box(
+            modifier = Modifier
+                .width(44.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(alpha = 0.25f))
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(50))
+                .background(CosmicTokens.SmokedGlass)
+                .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount < -24f) onClick()
+                    }
+                }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = CosmicTokens.AccentTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = when (centered) {
+                    HomeModule.SCAN -> "Search codes, tools, or ask ORION…"
+                    else -> "Ask ORION anything…"
+                },
+                color = CosmicTokens.TextSecondary,
+                fontSize = 15.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.Default.Mic,
+                contentDescription = "Voice input",
+                tint = CosmicTokens.TextSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(CosmicTokens.AccentGradient),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("↑", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+// ── Garage & Hardware drawer ─────────────────────────────────────────────────
+
+@Composable
+private fun GarageDrawer(
+    uiState: DashboardUiState,
+    motionOn: Boolean,
+    onClose: () -> Unit,
+    onPair: () -> Unit,
+    onSelectProfile: (String) -> Unit,
+    onNavigate: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.82f)
+            .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
+            .background(Color(0xF20B0D16))
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 14.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GradientIconTile(
-                icon = Icons.Default.QrCodeScanner,
-                tileSize = 64.dp,
-                iconSize = 34.dp,
-                corner = 20.dp,
-                colors = listOf(Color(0xFF2E7CFF), Color(0xFF00C2FF), Color(0xFF4DD8FF))
+            Text(
+                "Garage & Hardware",
+                color = CosmicTokens.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "Close",
+                color = CosmicTokens.AccentCyan,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onClose)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // Pairing radar / connected state.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(CosmicTokens.Corner))
+                .background(CosmicTokens.SmokedGlass)
+                .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(CosmicTokens.Corner))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadarRings(
+                active = !uiState.isConnected,
+                motionOn = motionOn,
+                modifier = Modifier.size(64.dp)
             )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Scan My Car",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = CosmicColors.textPrimary,
-                    fontWeight = FontWeight.Bold
+                    if (uiState.isConnected) "OBD-II Connected" else "Searching for OBD-II…",
+                    color = if (uiState.isConnected) CosmicTokens.Green else CosmicTokens.Amber,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(2.dp))
                 Text(
-                    if (isConnected) "Run a full live diagnostic scan & code check"
-                    else "Connect your adapter, then run a full scan",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CosmicColors.textSecondary
+                    when {
+                        uiState.isConnected ->
+                            uiState.adapterCapability.adapterName
+                                .takeIf { it.isNotBlank() && it != "Unknown" }
+                                ?: "Adapter connected"
+                        uiState.lastAdapterName.isNotBlank() ->
+                            "Last adapter: ${uiState.lastAdapterName}"
+                        else -> "Plug in your adapter, ignition on"
+                    },
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 13.sp
                 )
-                Spacer(Modifier.height(8.dp))
-                HomeChip("Quick scan · 45s")
             }
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = CosmicColors.textDim,
-                modifier = Modifier.size(22.dp)
-            )
+            if (!uiState.isConnected) {
+                Text(
+                    "Pair",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(CosmicTokens.AccentGradient)
+                        .clickable(onClick = onPair)
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                )
+            }
         }
+
+        Spacer(Modifier.height(18.dp))
+        DrawerLabel("YOUR GARAGE")
+        if (uiState.profiles.isEmpty()) {
+            DrawerEmpty("No vehicles saved yet — scan a VIN and it'll show up here.")
+        } else {
+            uiState.profiles.forEach { profile ->
+                val active = profile.id == uiState.activeProfile?.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CosmicTokens.SmokedGlass)
+                        .border(
+                            1.dp,
+                            if (active) CosmicTokens.Green.copy(alpha = 0.5f)
+                            else CosmicTokens.CardBorder,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .clickable { onSelectProfile(profile.id) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            profile.nickname.ifBlank { profile.carDescription },
+                            color = CosmicTokens.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            profile.alertText,
+                            color = if (profile.hasAlert) CosmicTokens.Amber
+                            else CosmicTokens.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (active) {
+                        Text(
+                            "Active",
+                            color = CosmicTokens.Green,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
-    }
-}
 
-// ── Big home action card — one job, one tap, full width ─────────────────────
-
-@Composable
-private fun HomeActionCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    chips: List<String> = emptyList(),
-    colors: List<Color> = listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF)),
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // Spring press-scale on tap; the ripple stays.
-    Pressable(onClick = onClick, modifier = modifier.fillMaxWidth()) {
-        AISCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                GradientIconTile(icon = icon, tileSize = 60.dp, iconSize = 32.dp, colors = colors)
-                Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.height(18.dp))
+        DrawerLabel("SAVED REPORTS")
+        val scan = uiState.scanResult
+        if (scan == null) {
+            DrawerEmpty("No saved reports yet — run a scan and the snapshot lands here.")
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CosmicTokens.SmokedGlass)
+                    .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+                    .clickable { onNavigate("diagnostics") }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CosmicColors.textPrimary,
+                        "Latest scan",
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CosmicColors.textSecondary
+                        when {
+                            !scan.dtcsRead -> "Fault codes couldn't be read"
+                            scan.totalDTCs == 0 -> "No fault codes"
+                            else -> "${scan.totalDTCs} fault code" +
+                                if (scan.totalDTCs != 1) "s" else ""
+                        },
+                        color = CosmicTokens.TextSecondary,
+                        fontSize = 12.sp
                     )
-                    if (chips.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            chips.forEach { HomeChip(it) }
-                        }
-                    }
                 }
                 Icon(
                     Icons.Default.ChevronRight,
-                    null,
-                    tint = CosmicColors.textDim,
-                    modifier = Modifier.size(22.dp)
+                    contentDescription = null,
+                    tint = CosmicTokens.TextTertiary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
-    }
-}
 
-// ── Small chip — rounded outline, quiet text ────────────────────────────────
-
-@Composable
-private fun HomeChip(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, CosmicColors.divider, RoundedCornerShape(20.dp))
-            .background(CosmicColors.surfaceVariant)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelSmall,
-            color = CosmicColors.textSecondary,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-// ── Small home action card — half width, icon + label ───────────────────────
-
-@Composable
-private fun MiniActionCard(
-    icon: ImageVector,
-    title: String,
-    colors: List<Color> = listOf(Color(0xFF7C6CFF), Color(0xFF3E9BFF), Color(0xFF4DD8FF)),
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // Spring press-scale on tap; the ripple stays.
-    Pressable(onClick = onClick, modifier = modifier) {
-        AISCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                GradientIconTile(icon = icon, tileSize = 48.dp, iconSize = 26.dp, corner = 15.dp, colors = colors)
-                Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(18.dp))
+        DrawerLabel("MORE TOOLS")
+        listOf(
+            "Trips & Gas" to "trips",
+            "Check a Car Before Buying" to "prepurchase",
+            "Emissions" to "emissions",
+            "Saved Keys" to "keyvault",
+            "Pay Per Key" to "payperkey"
+        ).forEach { (label, route) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CosmicTokens.SmokedGlass)
+                    .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+                    .clickable { onNavigate(route) }
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = CosmicColors.textPrimary,
-                    fontWeight = FontWeight.SemiBold
+                    label,
+                    color = CosmicTokens.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = CosmicTokens.TextTertiary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun DrawerLabel(text: String) {
+    Text(
+        text,
+        style = CosmicTokens.TelemetryLabel,
+        color = CosmicTokens.TextTertiary,
+        modifier = Modifier.padding(bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun DrawerEmpty(text: String) {
+    Text(
+        text,
+        color = CosmicTokens.TextSecondary,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    )
+}
+
+@Composable
+private fun RadarRings(active: Boolean, motionOn: Boolean, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "radar")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (motionOn && active) 1f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radar_phase"
+    )
+    Canvas(modifier = modifier) {
+        val colour = if (active) CosmicTokens.Amber else CosmicTokens.Green
+        for (i in 0..2) {
+            val f = if (active && motionOn) ((phase + i / 3f) % 1f) else (i + 1) / 3f
+            drawCircle(
+                color = colour.copy(alpha = (1f - f) * 0.55f),
+                radius = size.minDimension / 2f * f,
+                center = center,
+                style = Stroke(width = 2f)
+            )
+        }
+        drawCircle(colour, 5f, center)
     }
 }

@@ -36,7 +36,11 @@ data class DashboardUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val activeProfile: VehicleProfile? = null,
-    val profiles: List<VehicleProfile> = emptyList()
+    val profiles: List<VehicleProfile> = emptyList(),
+    /** Keys the user saved in the vault — real count, for the key HUD. */
+    val savedKeyCount: Int = 0,
+    /** Name of the last adapter that connected, if any (auto-connect). */
+    val lastAdapterName: String = 
 ) {
     /** Health score from the real scan + readings; null until a scan runs. */
     val healthScore: HealthScore
@@ -65,7 +69,10 @@ class DashboardViewModel @Inject constructor(
             PID.CONTROL_MODULE_VOLTAGE,
             PID.FUEL_LEVEL,
             PID.COOLANT_TEMP,
-            PID.ENGINE_LOAD
+            PID.ENGINE_LOAD,
+            // Cover-flow HUD readouts (Liv's design): Live Data arc.
+            PID.ENGINE_RPM,
+            PID.O2_VOLTAGE_B1S2
         )
     }
 
@@ -73,7 +80,9 @@ class DashboardViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 activeProfile = localStore.getActiveProfile(),
-                profiles = localStore.getProfiles()
+                profiles = localStore.getProfiles(),
+                savedKeyCount = localStore.getSavedKeys().size,
+                lastAdapterName = localStore.getLastAdapter()?.name ?: ""
             )
         }
         // Real connection state — the old dashboard showed "Connected" and a
@@ -163,9 +172,17 @@ class DashboardViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 activeProfile = localStore.getActiveProfile(),
-                profiles = localStore.getProfiles()
+                profiles = localStore.getProfiles(),
+                savedKeyCount = localStore.getSavedKeys().size,
+                lastAdapterName = localStore.getLastAdapter()?.name ?: ""
             )
         }
+    }
+
+    /** Switch the active garage vehicle (cover-flow drawer). */
+    fun setActiveProfile(id: String) {
+        localStore.setActiveProfileId(id)
+        refreshActiveProfile()
     }
 
     private fun readLiveValues() {
