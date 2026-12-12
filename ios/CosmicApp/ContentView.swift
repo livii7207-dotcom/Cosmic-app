@@ -28,6 +28,7 @@ struct ContentView: View {
     @EnvironmentObject private var theme: ThemeManager
     @StateObject private var legalAcceptance = LegalAcceptance.shared
     @State private var showConnection = false
+    @State private var showSplash = true
 
     var body: some View {
         ZStack {
@@ -56,6 +57,11 @@ struct ContentView: View {
                             }
                         }
                 }
+            }
+            // Launch logo, once per launch, above everything.
+            if showSplash {
+                SplashLogoView { showSplash = false }
+                    .zIndex(1)
             }
         }
         .preferredColorScheme(theme.appearance == .dark ? .dark : .light)

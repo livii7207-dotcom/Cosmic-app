@@ -3,7 +3,7 @@ import SwiftUI
 struct SecurityView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
     @StateObject private var vm = SecurityViewModel()
-    @State private var showBypassConfirm = false
+    @State private var showClearSecurityConfirm = false
     @State private var showClearConfirm = false
     @State private var showKeyVault = false
     @State private var showSettings = false
@@ -27,6 +27,7 @@ struct SecurityView: View {
                             securityDTCsCard
                             actionsCard
                             keyCoverageCard
+                            if isHonda { hondaKeyCard }
                             keyCodeCard
                             keyVaultCard
                             legalCard
@@ -61,9 +62,9 @@ struct SecurityView: View {
                     .disabled(vm.isLoading)
                 }
             }
-            .alert("Bypass Immobilizer?", isPresented: $showBypassConfirm) {
+            .alert("Clear Security Codes?", isPresented: $showClearSecurityConfirm) {
                 Button("Clear Security Codes", role: .destructive) {
-                    Task { await vm.bypassImmobilizer() }
+                    Task { await vm.clearSecurityCodes() }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -242,11 +243,11 @@ struct SecurityView: View {
 
             VStack(spacing: 10) {
                 CosmicButton(
-                    title: "Bypass Immobilizer (Clear Security Codes)",
-                    icon: "lock.open.fill",
-                    isLoading: vm.isBypassing
+                    title: "Clear Security Codes",
+                    icon: "lock.shield.fill",
+                    isLoading: vm.isClearingSecurity
                 ) {
-                    showBypassConfirm = true
+                    showClearSecurityConfirm = true
                 }
 
                 CosmicButton(
@@ -282,9 +283,72 @@ struct SecurityView: View {
             Text("Diagnostics work on any 1996+ car (OBD-II). Key programming works on older cars — mostly pre-2018 — for GM, Ford, Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, VW / Audi, and BMW / Mini.")
                 .font(.system(size: 13))
                 .foregroundColor(AppTheme.textSecondary)
-            Text("For 2020+ cars, and for brands like Honda, Nissan, Hyundai / Kia, Mercedes, and Tesla: check by VIN — you may need a locksmith or dealer.")
+            Text("Mazda support is coming. Honda needs a credentialed locksmith (Cosmic identifies your key type below), and Mercedes keys use specialist infrared hardware. For 2020+ cars and other brands, check by VIN — you may need a locksmith or dealer.")
                 .font(.system(size: 13))
                 .foregroundColor(AppTheme.textSecondary)
+        }
+        .padding()
+        .cosmicCard()
+        .padding(.horizontal)
+    }
+
+// MARK: - Your Honda key (identification + guidance)
+    //
+    // Cosmic cannot program Honda keys yet: Honda's immobilizer
+    // algorithm is not publicly documented and Honda codes require
+    // NASTF Security Professional registration. What it can do is
+    // identify the key system and prepare the owner for a
+    // credentialed locksmith. Mirrors Android HondaKeyGuide.
+
+    private var isHonda: Bool {
+        let info = obdManager.session.vehicleInfo
+        let make = info.make.lowercased()
+        if make.contains("honda") || make.contains("acura") { return true }
+        let wmi = String(info.vin.prefix(3)).uppercased()
+        return ["1HG", "2HG", "3HG", "JHM", "SHH", "19X", "5J6", "5FN", "2HK", "19U"].contains(wmi)
+    }
+
+    private var hondaModelYear: Int? {
+        let info = obdManager.session.vehicleInfo
+        if info.year > 0 { return info.year }
+        return VinValidator.modelYear(vin: info.vin)
+    }
+
+    private var hondaChipEra: String {
+        guard let year = hondaModelYear else {
+            return "Scan the VIN so Cosmic can read the model year."
+        }
+        switch year {
+        case ...2002:
+            return "Early Honda immobilizer (ID13-era, red learning key on many models)."
+        case 2003...2006:
+            return "Honda Immobilizer Type 3: ID13 \u{201C}F\u{201D} chip, HO01/HON66 blank on Civic. No red learning key."
+        case 2007...2013:
+            return "ID46 transponder era (smart key on some Acura trims from ~2009)."
+        case 2014...2017:
+            return "G-chip (ID47) turn-key on base trims, smart key on higher trims \u{2014} check which yours has."
+        default:
+            return "Smart key on most trims; newer cars use server-authenticated programming."
+        }
+    }
+
+    private var hondaKeyCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your Honda key")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text(hondaChipEra)
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            Text("Match the blank to the chip era and blade type (V vs G stamp on the blade). A wrong-chip blank can be cut but will never start the car.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            Text("Adding a spare while you still have a working key is the cheap, easy case for a locksmith \u{2014} do it before you lose the last key.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            Text("All keys lost is the expensive case: existing keys are bumped out and every key you keep must be present and re-registered. Bring ID and proof of ownership; a credentialed locksmith will ask.")
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textDim)
         }
         .padding()
         .cosmicCard()

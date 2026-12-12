@@ -13,7 +13,6 @@ struct AssistantView: View {
     @State private var scrollProxy: ScrollViewProxy? = nil
     @State private var showMechanic = false
     @State private var showConnection = false
-    @State private var showBypassConfirm = false
     @State private var showSecurity = false
 
     /// No real conversation yet: either nothing at all, or just the
@@ -38,8 +37,8 @@ struct AssistantView: View {
                                 switch suggestion {
                                 case "PROGRAM KEY":
                                     showSecurity = true
-                                case "BYPASS":
-                                    showBypassConfirm = true
+                                case "DASH CLEAR":
+                                    vm.sendSuggestion(.dashClear)
                                 default:
                                     vm.sendSuggestion(.healthScan)
                                 }
@@ -134,14 +133,6 @@ struct AssistantView: View {
         .sheet(isPresented: $showConnection) { ConnectionView(showAsSheet: true) }
         .navigationDestination(isPresented: $showSecurity) {
             SecurityView()
-        }
-        .alert("Run immobilizer bypass?", isPresented: $showBypassConfirm) {
-            Button("Proceed") {
-                vm.sendSuggestion(.bypass)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This runs the seed-key bypass and holds the immobilizer open. The adapter must stay connected. Only do this on your own vehicle.")
         }
     }
 

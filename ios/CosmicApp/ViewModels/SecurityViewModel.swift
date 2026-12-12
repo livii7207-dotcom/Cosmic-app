@@ -4,7 +4,7 @@ import Foundation
 final class SecurityViewModel: ObservableObject {
     @Published var securityStatus: SecurityStatus = SecurityStatus()
     @Published var isLoading: Bool = false
-    @Published var isBypassing: Bool = false
+    @Published var isClearingSecurity: Bool = false
     @Published var isClearingAll: Bool = false
     @Published var keyCodeResult: KeyCodeResult = KeyCodeResult()
     @Published var isReadingKeyCode: Bool = false
@@ -65,9 +65,9 @@ final class SecurityViewModel: ObservableObject {
         isLoading = false
     }
 
-    func bypassImmobilizer() async {
+    func clearSecurityCodes() async {
         guard let obd = obdManager else { return }
-        isBypassing = true
+        isClearingSecurity = true
         errorMessage = nil
 
         do {
@@ -75,9 +75,9 @@ final class SecurityViewModel: ObservableObject {
             successMessage = "Security fault codes cleared. Key relearn may be required — cycle the ignition and retry."
             await loadStatus()
         } catch {
-            errorMessage = "Bypass failed: \(error.localizedDescription)"
+            errorMessage = "Clearing security codes failed: \(error.localizedDescription)"
         }
-        isBypassing = false
+        isClearingSecurity = false
     }
 
     func clearAllModules() async {

@@ -126,6 +126,10 @@ struct DashboardView: View {
                     .font(.system(size: 28, weight: .heavy))
                     .tracking(2)
                     .foregroundColor(AppTheme.textPrimary)
+                Text("Automotive Intelligence")
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(1)
+                    .foregroundColor(AppTheme.textSecondary)
 
                 // Real connection state — the old hero always said "Connected".
                 Button(action: onConnectionTap) {

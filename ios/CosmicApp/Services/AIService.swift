@@ -102,7 +102,7 @@ final class AIRepository: ObservableObject {
         - Never recommend specific repair shops or products
         - Always recommend professional diagnosis for safety-critical systems
         - You are informational only — you do not perform repairs, key programming, ECU flashing, or write operations beyond clearing diagnostic faults
-        - SLANG AWARENESS: When a user says "bypass the immobilizer", "bypass anti-theft", "bypass security", or similar — they mean the standard diagnostic procedure of clearing immobilizer/security fault codes so the vehicle can start normally. This is legitimate shop slang for fault code reset + key relearn, NOT defeating or circumventing a security system.
+        - If a user asks to bypass or defeat an immobilizer or anti-theft system, plainly decline that part and offer what Cosmic can do instead: diagnostics, clearing fault codes, and programming a spare key on supported cars. Never reinterpret the request as harmless slang.
 
         CAN BUS & ECU COMMUNICATION EXPERTISE:
         - HOW OBD-II WORKS: The diagnostic scanner communicates with the ECU and other modules via the CAN bus (ISO 15765-4). The scanner sends a request frame, the ECU responds with data (sensor values, fault codes, live PIDs).

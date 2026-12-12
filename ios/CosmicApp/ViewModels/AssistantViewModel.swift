@@ -11,14 +11,12 @@ enum OrbState: String {
 }
 
 enum FloatingSuggestion: String, CaseIterable {
-    case bypass    = "BYPASS"
     case dashClear = "DASH CLEAR"
     case programKey = "PROGRAM KEY"
     case healthScan = "HEALTH SCAN"
 
     var prompt: String {
         switch self {
-        case .bypass:    return "Help me bypass the immobilizer — clear the security fault codes"
         case .dashClear: return "Clear all dashboard warning lights and reset the fault codes"
         case .programKey: return "Guide me through programming a new key to this vehicle"
         case .healthScan: return "Run a full health scan and tell me what's wrong with this vehicle"
@@ -40,7 +38,7 @@ final class AssistantViewModel: ObservableObject {
 
     /// The three first-open chips, in one row. PROGRAM KEY opens the
     /// Security screen; the other two send their prompt.
-    static let suggestionChips = ["HEALTH SCAN", "PROGRAM KEY", "BYPASS"]
+    static let suggestionChips = ["HEALTH SCAN", "PROGRAM KEY", "DASH CLEAR"]
 
     /// Mute is the same switch as Auto-Speak: when muted, ORION never
     /// speaks a reply out loud.
