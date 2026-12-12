@@ -4,6 +4,7 @@ import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.local.TripRecord
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.power.CosmicWakeLock
 import com.ais.vehiclediagnostics.domain.model.PID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,14 +27,18 @@ import javax.inject.Singleton
  * doesn't report fuel rate, the trip is still saved, but MPG is shown
  * as "not available" instead of guessed.
  *
- * Trips only exist while the app is open. Short drives under 0.2 miles
- * are dropped — they are usually just moving the car in a driveway.
+ * Trips record while Cosmic is connected — including with the screen
+ * locked, via ConnectionForegroundService plus a partial wake lock
+ * held only while a trip is actually recording (released when the
+ * trip ends). Short drives under 0.2 miles are dropped — they are
+ * usually just moving the car in a driveway.
  */
 @Singleton
 class TripTracker @Inject constructor(
     private val obdRepository: OBDRepository,
     private val activeOBDManager: ActiveOBDManager,
-    private val localStore: LocalStore
+    private val localStore: LocalStore,
+    private val wakeLock: CosmicWakeLock
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -83,6 +88,18 @@ class TripTracker @Inject constructor(
             lastEngineOffAt = 0L
             if (currentTrip == null) {
                 currentTrip = MutableTrip(startTime = now)
+                // Recording: keep polling with the screen locked.
+                // Released in endTripIfAny; timeout is a safeguard and
+                // refreshIfNeeded re-takes it on long trips.
+                wakeLock.acquire(
+                    CosmicWakeLock.HOLDER_TRIP,
+                    CosmicWakeLock.TIMEOUT_TRIP_MS
+                )
+            } else {
+                wakeLock.refreshIfNeeded(
+                    CosmicWakeLock.HOLDER_TRIP,
+                    CosmicWakeLock.TIMEOUT_TRIP_MS
+                )
             }
             val trip = currentTrip ?: return
             if (dtHours > 0.0) {
@@ -107,6 +124,7 @@ class TripTracker @Inject constructor(
     private fun endTripIfAny(reason: String) {
         val trip = currentTrip ?: return
         currentTrip = null
+        wakeLock.release(CosmicWakeLock.HOLDER_TRIP)
         lastEngineOffAt = 0L
         lastPollAt = 0L
         if (trip.distanceMiles >= MIN_TRIP_MILES) {

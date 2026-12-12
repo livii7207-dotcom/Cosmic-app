@@ -1,5 +1,9 @@
 package com.ais.vehiclediagnostics.presentation.screen.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,6 +44,15 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Turning notifications on asks for the Android 13+ permission if
+    // it is not granted yet. If the user denies it, the toggle stays
+    // on but nothing posts until they allow it in system settings —
+    // CosmicNotifications checks the permission at post time.
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* granted or not, the toggle state already reflects the user's choice */ }
 
     Column(
         modifier = Modifier
@@ -125,6 +140,104 @@ fun SettingsScreen(
                     ) {
                         Text("Light", fontWeight = FontWeight.SemiBold)
                     }
+                }
+            }
+
+            // Notifications + background connection. Both on by default.
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Notifications & background",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Notifications",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Scan finished, key programmed, or connection lost.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = state.notificationsEnabled,
+                        onCheckedChange = { enabled ->
+                            viewModel.setNotificationsEnabled(enabled)
+                            if (enabled &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Keep connection in background",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "While connected to your car, Cosmic shows a small " +
+                                "ongoing notification so Android doesn't drop the " +
+                                "adapter connection when you switch apps. Tap Stop " +
+                                "on it to disconnect.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = state.backgroundConnectionEnabled,
+                        onCheckedChange = { viewModel.setBackgroundConnectionEnabled(it) }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Locking your phone is fine — scans, key programming and " +
+                        "trips keep running. For long sessions, exempt Cosmic " +
+                        "from battery optimization so Battery Saver doesn't " +
+                        "throttle the Bluetooth connection: Android Settings → " +
+                        "Apps → Cosmic → Battery → Unrestricted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = {
+                    // General battery-optimization list; no special
+                    // permission needed (unlike the direct exemption
+                    // request, which Play restricts).
+                    try {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                            )
+                        )
+                    } catch (_: Exception) {
+                        // Some OEMs hide this screen; the text above
+                        // still tells the user where to go.
+                    }
+                }) {
+                    Text("Open battery settings", color = AISBlue)
                 }
             }
 

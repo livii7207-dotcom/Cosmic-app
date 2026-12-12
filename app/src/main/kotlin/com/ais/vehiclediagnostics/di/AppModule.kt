@@ -8,6 +8,7 @@ import com.ais.vehiclediagnostics.data.ai.GeminiApiService
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.power.CosmicWakeLock
 import com.ais.vehiclediagnostics.data.security.OBDConnection
 import com.ais.vehiclediagnostics.data.trips.TripTracker
 import com.ais.vehiclediagnostics.data.voice.VoiceManager
@@ -94,9 +95,10 @@ abstract class AppModule {
     fun provideTripTracker(
         obdRepository: OBDRepository,
         activeOBDManager: ActiveOBDManager,
-        localStore: LocalStore
+        localStore: LocalStore,
+        wakeLock: CosmicWakeLock
     ): TripTracker {
-        return TripTracker(obdRepository, activeOBDManager, localStore)
+        return TripTracker(obdRepository, activeOBDManager, localStore, wakeLock)
     }
     }
 }

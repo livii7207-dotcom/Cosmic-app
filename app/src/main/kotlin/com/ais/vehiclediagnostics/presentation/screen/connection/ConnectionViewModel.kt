@@ -1,10 +1,15 @@
 package com.ais.vehiclediagnostics.presentation.screen.connection
 
 import android.bluetooth.BluetoothDevice
+import android.content.Context
 import android.hardware.usb.UsbDevice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.data.notifications.ConnectionForegroundService
+import com.ais.vehiclediagnostics.data.notifications.CosmicNotifications
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.ais.vehiclediagnostics.data.obd.BleOBDManager
 import com.ais.vehiclediagnostics.data.obd.BluetoothOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
@@ -50,11 +55,14 @@ data class ConnectionScreenState(
 
 @HiltViewModel
 class ConnectionViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val bluetoothOBDManager: BluetoothOBDManager,
     private val bleOBDManager: BleOBDManager,
     private val wifiOBDManager: WifiOBDManager,
     private val usbOBDManager: UsbOBDManager,
-    private val activeOBDManager: ActiveOBDManager
+    private val activeOBDManager: ActiveOBDManager,
+    private val localStore: LocalStore,
+    private val notifications: CosmicNotifications
 ) : ViewModel() {
 
     private val _screenState = MutableStateFlow(
@@ -67,6 +75,9 @@ class ConnectionViewModel @Inject constructor(
 
     // Tracks which physical connection the user is currently attempting
     private var currentSource = ActiveOBDManager.ConnectionType.NONE
+
+    // Previous transport state, for Connected edge detection below.
+    private var previousState: ConnectionState = ConnectionState.Disconnected
 
     init {
         observeBluetoothState()
@@ -169,6 +180,26 @@ class ConnectionViewModel @Inject constructor(
         }
 
         activeOBDManager.updateState(state)
+
+        // Background service + lost-connection notification edges.
+        // Connected edge: start the foreground service (no-op if the
+        // Settings background toggle is off). While it runs, the
+        // service itself watches for Connected -> Disconnected/Error,
+        // posts "connection lost" and stops — it outlives this
+        // ViewModel, so it is the primary observer. Only when the
+        // background toggle is OFF (service never started) does this
+        // ViewModel post the lost notification itself.
+        val wasConnected = previousState is ConnectionState.Connected
+        val isConnected = state is ConnectionState.Connected
+        if (isConnected && !wasConnected) {
+            ConnectionForegroundService.start(context, localStore)
+        } else if (wasConnected &&
+            (state is ConnectionState.Disconnected || state is ConnectionState.Error) &&
+            !localStore.backgroundConnectionEnabled()
+        ) {
+            notifications.connectionLost()
+        }
+        previousState = state
 
         val resolvedCapability: AdapterCapability? = when (state) {
             is ConnectionState.Connected    -> state.capability
@@ -342,6 +373,10 @@ class ConnectionViewModel @Inject constructor(
     // -------------------------------------------------------------------------
 
     fun disconnect() {
+        // User-initiated: stop the service first so this is not
+        // reported as a lost connection.
+        ConnectionForegroundService.stop(context)
+        previousState = ConnectionState.Disconnected
         bluetoothOBDManager.disconnect()
         bleOBDManager.disconnect()
         wifiOBDManager.disconnect()
@@ -359,6 +394,8 @@ class ConnectionViewModel @Inject constructor(
 
     fun clearError() {
         if (_screenState.value.connectionState is ConnectionState.Error) {
+            ConnectionForegroundService.stop(context)
+            previousState = ConnectionState.Disconnected
             bluetoothOBDManager.disconnect()
             bleOBDManager.disconnect()
             wifiOBDManager.disconnect()

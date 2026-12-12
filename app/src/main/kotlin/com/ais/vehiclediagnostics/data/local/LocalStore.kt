@@ -87,6 +87,8 @@ class LocalStore @Inject constructor(
         private const val KEY_GAS_PRICE = "gas_price_per_gallon"
         private const val KEY_LEGAL_VERSION = "legal_accepted_version"
         private const val KEY_THEME_DARK = "theme_dark"
+        private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+        private const val KEY_BACKGROUND_CONNECTION_ENABLED = "background_connection_enabled"
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
         const val CURRENT_LEGAL_VERSION = 1
@@ -106,6 +108,39 @@ class LocalStore @Inject constructor(
     fun setDarkTheme(dark: Boolean) {
         prefs.edit().putBoolean(KEY_THEME_DARK, dark).apply()
         themeFlowState.value = dark
+    }
+
+    // ── Notifications & background connection ──
+    // Both default ON. notificationsEnabled only gates whether Cosmic
+    // posts result/alert notifications; the system POST_NOTIFICATIONS
+    // permission must also be granted (checked at post time).
+    // backgroundConnectionEnabled gates the foreground service that
+    // keeps the adapter connection alive while the app is backgrounded;
+    // its persistent notification is not gated by notificationsEnabled.
+
+    private val notificationsFlowState = MutableStateFlow(notificationsEnabled())
+    private val backgroundConnectionFlowState =
+        MutableStateFlow(backgroundConnectionEnabled())
+
+    fun notificationsEnabled(): Boolean =
+        prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+
+    fun notificationsFlow(): StateFlow<Boolean> = notificationsFlowState.asStateFlow()
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ENABLED, enabled).apply()
+        notificationsFlowState.value = enabled
+    }
+
+    fun backgroundConnectionEnabled(): Boolean =
+        prefs.getBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, true)
+
+    fun backgroundConnectionFlow(): StateFlow<Boolean> =
+        backgroundConnectionFlowState.asStateFlow()
+
+    fun setBackgroundConnectionEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, enabled).apply()
+        backgroundConnectionFlowState.value = enabled
     }
 
     // ── Legal acceptance (first-run screen, stored on this phone) ──

@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
 import com.ais.vehiclediagnostics.data.billing.PaymentStatus
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
+import com.ais.vehiclediagnostics.data.notifications.CosmicNotifications
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.power.CosmicWakeLock
 import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
 import com.ais.vehiclediagnostics.data.security.KeyCoverage
 import com.ais.vehiclediagnostics.data.security.KeyCoverageChecker
@@ -63,7 +65,9 @@ class PayPerKeyViewModel @Inject constructor(
     private val payPerKeyManager: PayPerKeyManager,
     private val workflows: ImmobilizerWorkflows,
     private val voltageWatchdog: VoltageWatchdog,
-    private val activeOBDManager: ActiveOBDManager
+    private val activeOBDManager: ActiveOBDManager,
+    private val notifications: CosmicNotifications,
+    private val wakeLock: CosmicWakeLock
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PayPerKeyUiState())
@@ -211,6 +215,12 @@ class PayPerKeyViewModel @Inject constructor(
                     securityWaitExplanation = SecurityWaitPolicy.explanationForVin(context.vehicle.vin)
                 )
             }
+            // A locked phone must not stall enrollment or the GM/Ford
+            // security wait; released in finally below.
+            wakeLock.acquire(
+                CosmicWakeLock.HOLDER_KEY_PROGRAMMING,
+                CosmicWakeLock.TIMEOUT_KEY_PROGRAMMING_MS
+            )
             try {
                 val result = workflows.runKeyProgrammingWorkflow(
                     context.copy(technicianConfirmed = true),
@@ -221,35 +231,44 @@ class PayPerKeyViewModel @Inject constructor(
                 })
                 if (result.success) {
                     payPerKeyManager.consumeCredit()
+                    val message = "Key programmed. 1 credit used — " +
+                        "${_uiState.value.keyCredits} left."
                     _uiState.update {
                         it.copy(
                             isWorking = false,
                             pendingContext = null,
                             securityWaitRemainingSeconds = 0,
-                            resultMessage = "Key programmed. 1 credit used — " +
-                                "${_uiState.value.keyCredits} left."
+                            resultMessage = message
                         )
                     }
+                    notifications.keyProgrammingResult(success = true, message = message)
                 } else {
+                    val message = "Key programming failed: ${result.message}. " +
+                        "No credit was used — try again."
                     _uiState.update {
                         it.copy(
                             isWorking = false,
                             pendingContext = null,
                             securityWaitRemainingSeconds = 0,
-                            errorMessage = "Key programming failed: ${result.message}. " +
-                                "No credit was used — try again."
+                            errorMessage = message
                         )
                     }
+                    notifications.keyProgrammingResult(success = false, message = message)
                 }
             } catch (e: Exception) {
+                val message =
+                    "Key programming failed: ${e.message}. No credit was used."
                 _uiState.update {
                     it.copy(
                         isWorking = false,
                         pendingContext = null,
                         securityWaitRemainingSeconds = 0,
-                        errorMessage = "Key programming failed: ${e.message}. No credit was used."
+                        errorMessage = message
                     )
                 }
+                notifications.keyProgrammingResult(success = false, message = message)
+            } finally {
+                wakeLock.release(CosmicWakeLock.HOLDER_KEY_PROGRAMMING)
             }
         }
     }

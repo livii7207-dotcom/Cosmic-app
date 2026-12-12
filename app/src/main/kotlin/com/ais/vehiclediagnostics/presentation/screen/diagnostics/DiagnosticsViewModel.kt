@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIInsight
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
+import com.ais.vehiclediagnostics.data.notifications.CosmicNotifications
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.power.CosmicWakeLock
 import com.ais.vehiclediagnostics.data.obd.VehicleDiscovery
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,7 +40,9 @@ class DiagnosticsViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
     private val aiRepository: AIRepository,
     private val autonomousEngine: AutonomousAIEngine,
-    private val vehicleDiscovery: VehicleDiscovery
+    private val vehicleDiscovery: VehicleDiscovery,
+    private val notifications: CosmicNotifications,
+    private val wakeLock: CosmicWakeLock
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiagnosticsUiState())
@@ -64,6 +68,9 @@ class DiagnosticsViewModel @Inject constructor(
     fun performScan() {
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, error = null, clearSuccess = null) }
+            // Keep scanning if the phone locks mid-scan; released in
+            // finally, timeout is only a safeguard.
+            wakeLock.acquire(CosmicWakeLock.HOLDER_SCAN, CosmicWakeLock.TIMEOUT_SCAN_MS)
             try {
                 val result = obdRepository.performFullScan()
                 // VIN for the mechanic summary / share text; a failure here
@@ -77,10 +84,15 @@ class DiagnosticsViewModel @Inject constructor(
                     )
                 }
                 autonomousEngine.analyzeScanResult(viewModelScope, result)
+                // Scan completion point: result is in state above.
+                // Fail-silent if notifications are off / not permitted.
+                notifications.scanComplete(result.totalDTCs)
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(isScanning = false, error = "Scan failed: ${e.message}")
                 }
+            } finally {
+                wakeLock.release(CosmicWakeLock.HOLDER_SCAN)
             }
         }
     }
