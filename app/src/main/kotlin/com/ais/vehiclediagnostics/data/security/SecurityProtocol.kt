@@ -1,8 +1,6 @@
 package com.ais.vehiclediagnostics.data.security
 
 import com.ais.vehiclediagnostics.data.obd.OBDResponseParser
-import com.ais.vehiclediagnostics.domain.model.IgnitionState
-import com.ais.vehiclediagnostics.domain.model.KeyPinState
 import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,6 +24,11 @@ import javax.inject.Singleton
  * read and enrollment all refuse with an honest message until a
  * profile is proven on a real car. The onboard "Add a Key Yourself"
  * procedures remain available — there the car does the learning.
+ *
+ * Response parsing: ELM noise is stripped and payloads are located
+ * by their UDS response header at the payload start, never by
+ * treating every hex-looking pair in the reply as data. See
+ * docs/security-protocol-merge.md for what was merged/rejected.
  */
 @Singleton
 class SecurityProtocol @Inject constructor(
@@ -100,12 +103,15 @@ class SecurityProtocol @Inject constructor(
                 delay(100) // Brief delay between module clears
             }
 
-            // Restore the default OBD-II functional request header.
-            try { obdConnection.sendCommand("AT SH 18DB33F1") } catch (_: Exception) {}
-
             Result.success(results.joinToString("\n"))
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            // Always restore the default OBD-II functional request
+            // header, even if a module clear threw — leaving a
+            // per-module AT SH in place would misaddress every
+            // later command.
+            try { obdConnection.sendCommand("AT SH 18DB33F1") } catch (_: Exception) {}
         }
     }
 
@@ -206,6 +212,16 @@ class SecurityProtocol @Inject constructor(
         }
     }
 
+    /** Reads the VIN as a string (logging/UI). Empty if unreadable. */
+    suspend fun readVin(): String {
+        return try {
+            val vinResponse = obdConnection.sendCommand("09 02")
+            OemSeedKeyCalculator.parseVinFromRawResponse(vinResponse)
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
     /**
      * Extract PIN from BCM memory (UDS 0x23 ReadMemoryByAddress),
      * ONLY at a validated profile's documented address. The old
@@ -244,18 +260,20 @@ class SecurityProtocol @Inject constructor(
 
     /**
      * Parses the PIN out of a ReadMemoryByAddress positive response
-     * ("63 <pin bytes...>"). Returns null when there is no 0x63 response.
-     * Visible for unit tests.
+     * ("63 <pin bytes...>"). Returns null when there is no 0x63
+     * response at the payload start. Visible for unit tests.
      */
     fun parsePinFromReadMemoryResponse(response: String): Int? {
-        val clean = response.replace(Regex("[^0-9A-Fa-f]"), "").uppercase()
-        val idx = clean.indexOf("63")
-        if (idx < 0) return null
-        val dataHex = clean.substring(idx + 2)
-        val bytes = dataHex.chunked(2).mapNotNull { it.toIntOrNull(16) }.take(4)
-        if (bytes.isEmpty()) return null
+        // The 0x63 header must be at the START of the cleaned
+        // payload — an indexOf("63") search can match a coincidental
+        // 63 inside data bytes, a CAN ID, or adapter noise, and a
+        // negative response (7F 23 ...) must never yield a PIN.
+        val bytes = payloadBytes(response)
+        if (bytes.isEmpty() || bytes[0] != 0x63) return null
+        val pinBytes = bytes.drop(1).take(4)
+        if (pinBytes.isEmpty()) return null
         var value = 0
-        for (b in bytes) value = (value shl 8) or b
+        for (b in pinBytes) value = (value shl 8) or b
         return value
     }
 
@@ -499,16 +517,78 @@ class SecurityProtocol @Inject constructor(
     // Helper Functions
     // ──────────────────────────────────────────────────────────────────────────
 
+    /**
+     * ELM327 adapters interleave plain-text status with data
+     * ("SEARCHING...", "NO DATA", "STOPPED", ">" prompts, "OK").
+     * Hex-looking letters inside those words (the A/D in "DATA",
+     * the E in "SEARCHING") poison a raw hex-pair parse, so every
+     * parser here strips this noise first. Longest phrases first
+     * so "BUS ERROR" is removed whole, not as fragments.
+     */
+    private val elmNoise = listOf(
+        "UNABLE TO CONNECT", "SEARCHING", "BUS INIT", "BUSINIT",
+        "BUS START", "BUSSTART", "BUS ERROR", "BUSERROR",
+        "CAN ERROR", "CANERROR", "FB ERROR", "DATA ERROR",
+        "NO DATA", "NODATA", "STOPPED", "LV RESET", "ERR",
+        "FULL", "MULT", "OK", "AT"
+    )
+
+    private fun stripElmNoise(response: String): String {
+        var r = response.uppercase()
+        for (noise in elmNoise) r = r.replace(noise, " ")
+        return r
+    }
+
+    /**
+     * Data bytes of an ELM reply: noise stripped, CAN header IDs
+     * (3-char 11-bit / 8-char 29-bit tokens) and ISO-TP single-frame
+     * PCI dropped, spaceless blobs chunked into byte pairs. Mirrors
+     * OBDResponseParser's byte rules so parsers here agree with
+     * hasPositiveResponsePrefix about where the payload starts.
+     */
+    private fun payloadBytes(response: String): List<Int> {
+        val bytes = mutableListOf<Int>()
+        for (token in stripElmNoise(response).split(Regex("\\s+"))) {
+            if (token.isEmpty()) continue
+            when {
+                token.length == 2 && token.all { it.isHexChar() } ->
+                    bytes.add(token.toInt(16))
+                token.length == 3 || token.length == 8 -> Unit // CAN header ID
+                token.length > 2 && token.all { it.isHexChar() } -> {
+                    var hex = token
+                    if (hex.length >= 10 && hex.startsWith("18DA")) hex = hex.drop(8)
+                    if (hex.length % 2 == 1) hex = hex.drop(3)
+                    hex.chunked(2).forEach { pair ->
+                        if (pair.length == 2) bytes.add(pair.toInt(16))
+                    }
+                }
+                else -> Unit // prompt / leftover status text
+            }
+        }
+        // Drop ISO-TP framing: first-frame 0x10 + length, or
+        // single-frame PCI 0x01-0x07. (A payload never legitimately
+        // starts with those bytes for the services parsed here:
+        // 0x63 PIN, 0x41 voltage.)
+        return when {
+            bytes.size >= 2 && bytes[0] == 0x10 -> bytes.drop(2)
+            bytes.isNotEmpty() && bytes[0] in 1..7 -> bytes.drop(1)
+            else -> bytes
+        }
+    }
+
+    private fun Char.isHexChar(): Boolean = this in '0'..'9' || this in 'A'..'F'
+
     private fun parseVoltageFromResponse(response: String): Double {
         // Reply is 41 42 A B; voltage = (A * 256 + B) / 1000.
         // The 41 42 header must be skipped — decoding it as data
         // produced a nonsense voltage that always passed the gate.
-        val clean = response.replace(" ", "").uppercase()
-        val idx = clean.indexOf("4142")
-        if (idx < 0 || idx + 8 > clean.length) return 0.0
-        val a = clean.substring(idx + 4, idx + 6).toIntOrNull(16) ?: return 0.0
-        val b = clean.substring(idx + 6, idx + 8).toIntOrNull(16) ?: return 0.0
-        return ((a * 256) + b) / 1000.0
+        // Byte-aligned search after noise/header stripping, so a
+        // "4142" straddling nibble boundaries can't match.
+        val bytes = payloadBytes(response)
+        val idx = (0 until bytes.size - 3).firstOrNull {
+            bytes[it] == 0x41 && bytes[it + 1] == 0x42
+        } ?: return 0.0
+        return ((bytes[idx + 2] * 256) + bytes[idx + 3]) / 1000.0
     }
 }
 
