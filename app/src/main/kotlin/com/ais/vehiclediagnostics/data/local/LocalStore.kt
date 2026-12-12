@@ -70,6 +70,18 @@ data class SavedKey(
     val photoFileName: String? = null
 )
 
+/** A saved scan/VIN snapshot for the garage drawer. Real data only. */
+data class SavedReport(
+    val id: String,
+    val createdAt: Long,
+    val vin: String = "",
+    val vehicleLabel: String = "",
+    /** Fault codes found; empty only when codes were actually read. */
+    val codes: List<String> = emptyList(),
+    val codesRead: Boolean = true,
+    val summary: String = ""
+)
+
 /** Last adapter that connected successfully, for auto-connect. */
 data class LastAdapter(
     /** CLASSIC, BLE, WIFI or USB. */
@@ -105,6 +117,8 @@ class LocalStore @Inject constructor(
         private const val KEY_VIN_DECODE_PREFIX = "vin_decode_"
         private const val KEY_AUTO_CONNECT_ENABLED = "auto_connect_enabled"
         private const val KEY_LAST_ADAPTER = "last_adapter"
+        private const val KEY_REPORTS = "saved_reports"
+        const val MAX_REPORTS = 50
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
         const val CURRENT_LEGAL_VERSION = 1
@@ -274,6 +288,15 @@ class LocalStore @Inject constructor(
 
     fun deleteKey(id: String) {
         writeList(KEY_KEYS, getSavedKeys().filter { it.id != id })
+    }
+
+    // ── Saved scan / VIN reports (garage drawer) ──
+
+    fun getReports(): List<SavedReport> =
+        readList(KEY_REPORTS, object : TypeToken<List<SavedReport>>() {}.type)
+
+    fun addReport(report: SavedReport) {
+        writeList(KEY_REPORTS, (listOf(report) + getReports()).take(MAX_REPORTS))
     }
 
     // ── Gas price (blank = not set; never invented) ──

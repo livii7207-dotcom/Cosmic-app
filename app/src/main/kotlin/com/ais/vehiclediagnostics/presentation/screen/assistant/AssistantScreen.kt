@@ -40,8 +40,13 @@ import com.google.accompanist.permissions.rememberPermissionState
 @Composable
 fun AssistantScreen(
     navController: NavController? = null,
+    initialQuery: String? = null,
     viewModel: AssistantViewModel = hiltViewModel()
 ) {
+    // A query handed over from the home ORION sheet is sent once.
+    LaunchedEffect(initialQuery) {
+        if (!initialQuery.isNullOrBlank()) viewModel.sendMessage(initialQuery)
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
     val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)

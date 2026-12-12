@@ -51,7 +51,13 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,9 +83,11 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -89,7 +97,12 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.local.SavedReport
+import com.ais.vehiclediagnostics.data.report.ShareHelper
 import com.ais.vehiclediagnostics.domain.model.PID
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.components.staggeredEntrance
@@ -145,6 +158,7 @@ fun DashboardScreen(
 
     var entered by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
+    var orionSheetOpen by remember { mutableStateOf(false) }
     // Continuous cover-flow position; starts centred on Scan My Car.
     val activeIndex = remember { Animatable(HomeModule.SCAN.ordinal.toFloat()) }
     val settledIndex = activeIndex.value.roundToInt()
@@ -283,7 +297,7 @@ fun DashboardScreen(
             ) {
                 AskOrionCapsule(
                     centered = centered,
-                    onClick = { navController.navigate("assistant") }
+                    onClick = { orionSheetOpen = true }
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -331,6 +345,53 @@ fun DashboardScreen(
                     drawerOpen = false
                     navController.navigate(route)
                 }
+            )
+        }
+
+        // ── ORION utility sheet (swipe up) ──────────────────────────────
+        // Fully usable with no adapter: search, prompts and the service
+        // list work offline; only clearing codes needs a connection,
+        // and the sheet says so instead of faking it.
+        AnimatedVisibility(
+            visible = orionSheetOpen,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { orionSheetOpen = false }
+            )
+        }
+        AnimatedVisibility(
+            visible = orionSheetOpen,
+            enter = slideInVertically(
+                animationSpec = if (motionOn) spring(dampingRatio = 0.85f, stiffness = 380f)
+                else tween(0),
+                initialOffsetY = { it }
+            ) + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+        ) {
+            OrionUtilitySheet(
+                uiState = uiState,
+                onClose = { orionSheetOpen = false },
+                onAskOrion = { query ->
+                    orionSheetOpen = false
+                    navController.navigate(
+                        "assistant?query=" + android.net.Uri.encode(query)
+                    )
+                },
+                onClearCodes = { viewModel.clearCodesAfterConfirmation() },
+                onDismissClearMessage = { viewModel.dismissClearMessage() },
+                onPair = { orionSheetOpen = false; navController.navigate("connection") }
             )
         }
     }
@@ -1299,6 +1360,11 @@ private fun GarageDrawer(
             .background(Color(0xF20B0D16))
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
             .statusBarsPadding()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { _, dragAmount ->
+                    if (dragAmount < -32f) onClose()
+                }
+            }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 14.dp)
     ) {
@@ -1426,44 +1492,55 @@ private fun GarageDrawer(
 
         Spacer(Modifier.height(18.dp))
         DrawerLabel("SAVED REPORTS")
-        val scan = uiState.scanResult
-        if (scan == null) {
+        // Real stored snapshots — available offline, no adapter needed.
+        val context = LocalContext.current
+        if (uiState.reports.isEmpty()) {
             DrawerEmpty("No saved reports yet — run a scan and the snapshot lands here.")
         } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(CosmicTokens.SmokedGlass)
-                    .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
-                    .clickable { onNavigate("diagnostics") }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            uiState.reports.take(10).forEach { report ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CosmicTokens.SmokedGlass)
+                        .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            report.vehicleLabel.ifBlank { "Scan report" },
+                            color = CosmicTokens.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            reportDate(report.createdAt) + " · " + report.summary,
+                            color = if (report.codes.isEmpty()) CosmicTokens.Green
+                            else CosmicTokens.Amber,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
-                        "Latest scan",
-                        color = CosmicTokens.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        when {
-                            !scan.dtcsRead -> "Fault codes couldn't be read"
-                            scan.totalDTCs == 0 -> "No fault codes"
-                            else -> "${scan.totalDTCs} fault code" +
-                                if (scan.totalDTCs != 1) "s" else ""
-                        },
-                        color = CosmicTokens.TextSecondary,
-                        fontSize = 12.sp
+                        "Share",
+                        color = CosmicTokens.AccentCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                ShareHelper.shareText(
+                                    context, "Share scan report", reportText(report)
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = CosmicTokens.TextTertiary,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
 
@@ -1555,5 +1632,401 @@ private fun RadarRings(active: Boolean, motionOn: Boolean, modifier: Modifier = 
             )
         }
         drawCircle(colour, 5f, center)
+    }
+}
+
+// ── ORION utility & service sheet (swipe up) ────────────────────────────────
+// Present and usable with NO adapter connected: instant search and
+// suggested prompts route to ORION chat, service resets are shown
+// honestly as not available yet (enhanced make-specific functions
+// Cosmic doesn't implement — never a faked reset), and clearing
+// codes requires the emissions confirmation and a connection.
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OrionUtilitySheet(
+    uiState: DashboardUiState,
+    onClose: () -> Unit,
+    onAskOrion: (String) -> Unit,
+    onClearCodes: () -> Unit,
+    onDismissClearMessage: () -> Unit,
+    onPair: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    val scan = uiState.scanResult
+    val dtcInQuery = remember(query) {
+        Regex("""\b[PCBU][0-9]{4}\b""", RegexOption.IGNORE_CASE)
+            .find(query)?.value?.uppercase()
+    }
+    val firstDtc = scan?.allDTCs?.firstOrNull()?.code
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.86f)
+            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .background(Color(0xF20B0D16))
+            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 12.dp)
+    ) {
+        // Grab handle — drag down to dismiss (interruptible sheet).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount > 32f) onClose()
+                    }
+                }
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.25f))
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = CosmicTokens.AccentTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "ORION",
+                color = CosmicTokens.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "Close",
+                color = CosmicTokens.AccentCyan,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onClose)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+        Text(
+            if (uiState.isConnected) "Connected · ask anything about your car"
+            else "No adapter connected — search and questions still work",
+            color = if (uiState.isConnected) CosmicTokens.Green else CosmicTokens.Amber,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(14.dp))
+
+        // Instant search: codes, tools, or ask ORION.
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = {
+                Text("Search codes, tools, or ask ORION…", color = CosmicTokens.TextTertiary)
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                if (query.isNotBlank()) onAskOrion(query.trim())
+            }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = CosmicTokens.TextPrimary,
+                unfocusedTextColor = CosmicTokens.TextPrimary,
+                focusedBorderColor = CosmicTokens.AccentViolet,
+                unfocusedBorderColor = CosmicTokens.CardBorder,
+                focusedContainerColor = CosmicTokens.SmokedGlass,
+                unfocusedContainerColor = CosmicTokens.SmokedGlass,
+                cursorColor = CosmicTokens.AccentCyan
+            ),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (dtcInQuery != null) {
+            Spacer(Modifier.height(10.dp))
+            SheetActionRow(
+                title = "Look up code $dtcInQuery",
+                subtitle = "What it means, likely causes, what to check",
+                accent = CosmicTokens.Amber,
+                onClick = { onAskOrion("Explain code $dtcInQuery") }
+            )
+        } else if (query.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            SheetActionRow(
+                title = "Ask ORION: ${query.trim()}",
+                subtitle = "Instant answer in chat",
+                accent = CosmicTokens.AccentCyan,
+                onClick = { onAskOrion(query.trim()) }
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+        DrawerLabel("SUGGESTED")
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val prompts = buildList {
+                if (firstDtc != null) add("Explain active $firstDtc fault")
+                add("Why is my check engine light on?")
+                add("Check my battery health")
+                add("What should I check before a long trip?")
+            }
+            prompts.forEach { prompt ->
+                Text(
+                    prompt,
+                    color = CosmicTokens.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(CosmicTokens.SmokedGlass)
+                        .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+                        .clickable { onAskOrion(prompt) }
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        DrawerLabel("SERVICE & MAINTENANCE RESETS")
+        // Honest entries: these are manufacturer-specific enhanced
+        // functions Cosmic does not implement yet. Shown so the sheet
+        // is complete; never faked, per make when real.
+        listOf(
+            "Oil Life Reset" to "After an oil change",
+            "Electronic Parking Brake (EPB) Service Mode" to "For rear brake work",
+            "Battery Registration / BMS Reset" to "After replacing the battery",
+            "Steering Angle Calibration" to "After alignment or suspension work"
+        ).forEach { (title, subtitle) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CosmicTokens.SmokedGlass)
+                    .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(subtitle, color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+                }
+                Text(
+                    "Not available yet",
+                    color = CosmicTokens.Amber,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        Text(
+            "Service resets are make-specific and aren't in Cosmic yet — " +
+                "they'll appear here per vehicle once they're real and tested.",
+            color = CosmicTokens.TextTertiary,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+
+        Spacer(Modifier.height(18.dp))
+        DrawerLabel("CLEAR FAULT CODES")
+        uiState.clearMessage?.let { message ->
+            Text(
+                message,
+                color = CosmicTokens.TextPrimary,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CosmicTokens.SmokedGlass)
+                    .border(1.dp, CosmicTokens.Green.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                    .clickable(onClick = onDismissClearMessage)
+                    .padding(14.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        when {
+            !uiState.isConnected -> SheetActionRow(
+                title = "Connect an adapter to clear codes",
+                subtitle = "Clearing needs the car — everything else here works offline",
+                accent = CosmicTokens.Amber,
+                onClick = onPair
+            )
+            scan == null || !scan.dtcsRead -> SheetActionRow(
+                title = "Scan first",
+                subtitle = "Codes haven't been read yet, so there's nothing to clear",
+                accent = CosmicTokens.TextSecondary,
+                onClick = { onAskOrion("Scan my car for fault codes") }
+            )
+            scan.totalDTCs == 0 -> DrawerEmpty("No fault codes to clear — last scan was clean.")
+            else -> SheetActionRow(
+                title = if (uiState.isClearing) "Clearing…" else
+                    "Clear ${scan.totalDTCs} fault code${if (scan.totalDTCs != 1) "s" else ""}" +
+                        (firstDtc?.let { " ($it…)" } ?: ""),
+                subtitle = "You'll confirm first — this resets emissions readiness",
+                accent = CosmicTokens.Red,
+                onClick = { if (!uiState.isClearing) showClearConfirm = true }
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+
+    // Emissions readiness confirmation — never clear on the first tap.
+    if (showClearConfirm) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.6f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { showClearConfirm = false },
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .background(Color(0xF20B0D16))
+                    .border(1.dp, CosmicTokens.Amber.copy(alpha = 0.45f),
+                        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .navigationBarsPadding()
+                    .padding(CosmicTokens.ScreenPadding)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.WarningAmber,
+                        contentDescription = null,
+                        tint = CosmicTokens.Amber,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Clear fault codes?",
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "This clears ${firstDtc ?: "the stored codes"} and resets " +
+                        "emissions readiness monitors. The car then needs normal " +
+                        "driving (a drive cycle) before the monitors finish — " +
+                        "clearing right before an emissions inspection can fail it. " +
+                        "Permanent codes stay until the car passes its own checks. " +
+                        "Cosmic will rescan after and show you what the car says.",
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Cancel",
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(CosmicTokens.SmokedGlass)
+                            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+                            .clickable { showClearConfirm = false }
+                            .padding(vertical = 13.dp)
+                    )
+                    Text(
+                        "Clear codes",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(CosmicTokens.AccentGradient)
+                            .clickable {
+                                showClearConfirm = false
+                                onClearCodes()
+                            }
+                            .padding(vertical = 13.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetActionRow(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CosmicTokens.SmokedGlass)
+            .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                color = CosmicTokens.TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(subtitle, color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+        }
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = CosmicTokens.TextTertiary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+private fun reportDate(createdAt: Long): String =
+    SimpleDateFormat("MMM d, h:mm a", Locale.US).format(Date(createdAt))
+
+private fun reportText(report: SavedReport): String = buildString {
+    appendLine("Cosmic scan report")
+    appendLine(reportDate(report.createdAt))
+    if (report.vehicleLabel.isNotBlank()) appendLine(report.vehicleLabel)
+    if (report.vin.isNotBlank()) appendLine("VIN: ${report.vin}")
+    if (report.codes.isEmpty()) appendLine("No fault codes found.")
+    else {
+        appendLine("Fault codes:")
+        report.codes.forEach { appendLine("- $it") }
     }
 }

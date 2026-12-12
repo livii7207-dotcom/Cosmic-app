@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -140,10 +142,16 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { EmissionsScreen(navController) }
 
-        composable(Routes.ASSISTANT,
+        composable(
+            Routes.ASSISTANT + "?query={query}",
+            arguments = listOf(navArgument("query") {
+                type = NavType.StringType; nullable = true; defaultValue = null
+            }),
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
-        ) { AssistantScreen(navController) }
+        ) { entry ->
+            AssistantScreen(navController, initialQuery = entry.arguments?.getString("query"))
+        }
 
         composable(Routes.VIN_SCAN,
             enterTransition = { navEnter }, exitTransition = { navExit },

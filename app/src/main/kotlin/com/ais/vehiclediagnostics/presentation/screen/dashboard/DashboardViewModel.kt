@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.data.local.SavedReport
 import com.ais.vehiclediagnostics.data.local.VehicleProfile
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
@@ -40,7 +41,10 @@ data class DashboardUiState(
     /** Keys the user saved in the vault — real count, for the key HUD. */
     val savedKeyCount: Int = 0,
     /** Name of the last adapter that connected, if any (auto-connect). */
-    val lastAdapterName: String = ""
+    val lastAdapterName: String = "",
+    val reports: List<SavedReport> = emptyList(),
+    val isClearing: Boolean = false,
+    val clearMessage: String? = null
 ) {
     /** Health score from the real scan + readings; null until a scan runs. */
     val healthScore: HealthScore
@@ -82,7 +86,8 @@ class DashboardViewModel @Inject constructor(
                 activeProfile = localStore.getActiveProfile(),
                 profiles = localStore.getProfiles(),
                 savedKeyCount = localStore.getSavedKeys().size,
-                lastAdapterName = localStore.getLastAdapter()?.name ?: ""
+                lastAdapterName = localStore.getLastAdapter()?.name ?: "",
+                reports = localStore.getReports()
             )
         }
         // Real connection state — the old dashboard showed "Connected" and a
@@ -165,6 +170,93 @@ class DashboardViewModel @Inject constructor(
                 else emissions.incompleteMonitors.size
         )
         _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
+        saveReportSnapshot(scanResult)
+    }
+
+    /** Persist a real scan snapshot for the drawer; deduped within 6h. */
+    private fun saveReportSnapshot(scanResult: ScanResult) {
+        if (!scanResult.dtcsRead) return
+        val vin = _uiState.value.vehicleInfo.vin
+        val codes = scanResult.allDTCs.map { it.code }
+        val latest = localStore.getReports().firstOrNull()
+        val now = System.currentTimeMillis()
+        if (latest != null && latest.vin == vin && latest.codes == codes &&
+            now - latest.createdAt < 6 * 60 * 60 * 1000L
+        ) return
+        val label = _uiState.value.vehicleInfo.displayName
+        localStore.addReport(
+            SavedReport(
+                id = now.toString(),
+                createdAt = now,
+                vin = vin,
+                vehicleLabel = label,
+                codes = codes,
+                codesRead = true,
+                summary = if (codes.isEmpty()) "No fault codes found"
+                else codes.joinToString(", ")
+            )
+        )
+        _uiState.update { it.copy(reports = localStore.getReports()) }
+    }
+
+    /**
+     * Clear codes ONLY after the sheet's emissions confirmation, then
+     * rescan and report what the car actually says now.
+     */
+    fun clearCodesAfterConfirmation() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isClearing = true, clearMessage = null) }
+            try {
+                val cleared = obdRepository.clearDTCs()
+                if (!cleared) {
+                    _uiState.update {
+                        it.copy(
+                            isClearing = false,
+                            clearMessage = "The car didn't confirm the clear. " +
+                                "Adapter connected, ignition on, then try again."
+                        )
+                    }
+                    return@launch
+                }
+                val rescan = runCatching { obdRepository.performFullScan() }.getOrNull()
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        scanResult = rescan ?: it.scanResult,
+                        clearMessage = when {
+                            rescan == null ->
+                                "Clear confirmed, but the rescan couldn't be read. " +
+                                    "Emissions readiness has reset."
+                            !rescan.dtcsRead ->
+                                "Clear confirmed; rescan couldn't read codes. " +
+                                    "Emissions readiness has reset."
+                            rescan.totalDTCs == 0 ->
+                                "Codes cleared and rescan shows none. Emissions " +
+                                    "readiness reset — drive normally before an inspection."
+                            else ->
+                                "Clear confirmed, but rescan still shows " +
+                                    "${rescan.totalDTCs} code(s) — permanent codes stay " +
+                                    "until the car passes its own checks. Readiness reset."
+                        }
+                    )
+                }
+                if (rescan != null) {
+                    val emissions = runCatching { obdRepository.getEmissionsStatus() }.getOrNull()
+                    rememberHealth(rescan, emissions)
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isClearing = false,
+                        clearMessage = "Couldn't clear codes: ${e.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissClearMessage() {
+        _uiState.update { it.copy(clearMessage = null) }
     }
 
     /** Re-read the active car when coming back from My cars. */
@@ -174,7 +266,8 @@ class DashboardViewModel @Inject constructor(
                 activeProfile = localStore.getActiveProfile(),
                 profiles = localStore.getProfiles(),
                 savedKeyCount = localStore.getSavedKeys().size,
-                lastAdapterName = localStore.getLastAdapter()?.name ?: ""
+                lastAdapterName = localStore.getLastAdapter()?.name ?: "",
+                reports = localStore.getReports()
             )
         }
     }
