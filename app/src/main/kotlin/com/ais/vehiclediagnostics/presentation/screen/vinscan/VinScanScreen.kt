@@ -397,7 +397,11 @@ fun VinScanScreen(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(8.dp)
-                                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                                    .background(
+                                        if (torchOn) Color(0xFF7C6CFF)
+                                        else Color.Black.copy(alpha = 0.45f),
+                                        CircleShape
+                                    )
                             ) {
                                 Icon(
                                     if (torchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
@@ -405,6 +409,17 @@ fun VinScanScreen(
                                     tint = Color.White
                                 )
                             }
+                            Text(
+                                if (torchOn) "Light on" else "Light",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 58.dp, end = 14.dp)
+                                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
                         }
                         // Live status overlaid on the preview itself: the
                         // result/candidate cards sit below this tall
