@@ -423,7 +423,8 @@ fun VinScanScreen(
                 state = state,
                 onUseVin = { viewModel.confirmVin() },
                 onContinue = {
-                    navController.navigate("security") {
+                    // Return to wherever the user came from.
+                    if (!navController.popBackStack()) navController.navigate("security") {
                         popUpTo("vinscan") { inclusive = true }
                     }
                 },

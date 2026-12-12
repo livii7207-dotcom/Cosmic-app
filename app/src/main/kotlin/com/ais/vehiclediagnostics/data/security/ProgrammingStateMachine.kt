@@ -155,6 +155,14 @@ object KeyCoverageChecker {
         )
     }
 
-    fun coverageForVin(vin: String): KeyCoverage =
-        coverageForOem(OemSeedKeyCalculator.detectFromVin(vin))
+    fun coverageForVin(vin: String): KeyCoverage {
+        val year = com.ais.vehiclediagnostics.data.vin.VinValidator.modelYear(vin)
+        if (year != null && year >= 2020) {
+            return KeyCoverage.NotSupported(
+                "This $year car is outside Cosmic's current key coverage — " +
+                    "a locksmith or dealer can program this key."
+            )
+        }
+        return coverageForOem(OemSeedKeyCalculator.detectFromVin(vin))
+    }
 }

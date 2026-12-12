@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
 import com.ais.vehiclediagnostics.data.security.KeyType
@@ -60,7 +61,8 @@ class SecurityViewModel @Inject constructor(
     private val aiRepository: AIRepository,
     private val autonomousEngine: AutonomousAIEngine,
     private val vehicleIdentity: VehicleIdentityRepository,
-    private val workflows: ImmobilizerWorkflows
+    private val workflows: ImmobilizerWorkflows,
+    private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SecurityUiState())
@@ -81,6 +83,11 @@ class SecurityViewModel @Inject constructor(
                         state.copy(vehicleInfo = base.mergedWith(decoded))
                     }
                 }
+            }
+        }
+        viewModelScope.launch {
+            activeOBDManager.adapterCapability.collect { capability ->
+                _uiState.update { it.copy(adapterCapability = capability) }
             }
         }
         loadSecurityStatus()

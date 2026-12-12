@@ -58,7 +58,7 @@ object LegalContent {
                 "Programming can fail, and there is no guarantee a key will " +
                 "program. In rare cases it can affect whether the vehicle " +
                 "starts or the state of the immobilizer. Key programming " +
-                "works on older cars — mostly pre-2018 — for GM, Ford, " +
+                "is in development for older cars — mostly pre-2018 — for GM, Ford, " +
                 "Stellantis, Toyota / Lexus, VW / Audi, and BMW / Mini. " +
                 "2020+ cars and other brands may need a locksmith or dealer. " +
                 "Keep the adapter plugged in and the ignition on while " +

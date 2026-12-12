@@ -111,7 +111,7 @@ fun PayPerKeyScreen(
                     Text(
                         "Programs one blank key for your vehicle " +
                             "using the OBD adapter. Needs a Full-tier adapter and a " +
-                            "readable security PIN. Key programming works on older cars — " +
+                            "readable security PIN. Key programming is in development for older cars — " +
                             "mostly pre-2018 — for GM, Ford, Stellantis, Toyota / Lexus, " +
                             "VW / Audi, and BMW / Mini. 2020+ cars and other brands: " +
                             "check by VIN — you may need a locksmith or dealer.",
@@ -236,10 +236,10 @@ fun PayPerKeyScreen(
             ReadinessChecklist(
                 items = listOf(
                     ChecklistItem(
-                        label = "Vehicle Supported",
+                        label = "Vehicle coverage",
                         status = when (val coverage = state.vehicleCoverage) {
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Supported ->
-                                "Supported for key programming"
+                                "Coverage listed — unvalidated on real cars yet"
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial ->
                                 coverage.reason
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
@@ -248,7 +248,7 @@ fun PayPerKeyScreen(
                         },
                         state = when (state.vehicleCoverage) {
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Supported ->
-                                CheckState.OK
+                                CheckState.PENDING
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial,
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
                                 CheckState.BLOCKED

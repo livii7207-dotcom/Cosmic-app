@@ -144,7 +144,7 @@ private enum class HomeModule(
     LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "livedata"),
     SCAN("Scan My Car", "Read DTCs · Live Diagnostics", "diagnostics"),
     PROGRAM_KEY("Program a Key", "Add · Pair · Manage Keys", "security"),
-    VIN_SEARCH("VIN Search", "VIN lookup · Pre-purchase", "vinscan")
+    VIN_SEARCH("VIN Search", "VIN lookup · Camera scan", "vinscan")
 }
 
 private data class HudReadout(val value: String, val label: String, val color: Color)
@@ -153,7 +153,10 @@ private data class StatusRowData(val text: String, val color: Color, val route: 
 @Composable
 fun DashboardScreen(
     navController: NavController,
-    viewModel: DashboardViewModel = hiltViewModel()
+    viewModel: DashboardViewModel = hiltViewModel(),
+    // Instantiated for its init: one auto-reconnect attempt to the
+    // last adapter when home opens (was pairing-screen only).
+    connectionViewModel: com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val motionOn = motionEnabled()
@@ -242,8 +245,12 @@ fun DashboardScreen(
                     .fillMaxWidth()
                     .staggeredEntrance(entered, 1, motionOn)
                     .pointerInput(Unit) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            if (dragAmount > 24f) drawerOpen = true
+                        var total = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { total = 0f }
+                        ) { _, dragAmount ->
+                            total += dragAmount
+                            if (total > 48f) drawerOpen = true
                         }
                     }
             ) {
@@ -576,7 +583,7 @@ private fun TelemetryHud(
         }
         if (!isConnected) {
             Text(
-                text = "Searching for OBD-II…",
+                text = "Not connected yet",
                 color = CosmicTokens.Amber,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -644,11 +651,11 @@ private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadou
                 "KEYS IN VAULT", CosmicTokens.TextPrimary
             ),
             HudReadout(
-                if (s.isConnected) "READY" else dash,
-                "IMMOBILIZER",
-                if (s.isConnected) CosmicTokens.AccentCyan else CosmicTokens.TextTertiary
+                if (s.isConnected) "CHECK" else dash,
+                "COVERAGE",
+                if (s.isConnected) CosmicTokens.Amber else CosmicTokens.TextTertiary
             ),
-            HudReadout("$19.99", "PER KEY", CosmicTokens.AccentTint)
+            HudReadout("$19.99", "PER KEY · SOON", CosmicTokens.AccentTint)
         )
         HomeModule.VIN_SEARCH -> listOf(
             HudReadout(
@@ -746,11 +753,11 @@ private fun CoverFlow(
                 .pointerInput(heroWidthPx) {
                     val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
-                        onDragStart = { offset ->
+                        onDragStart = {
+                            // VelocityTracker times must share one clock:
+                            // change.uptimeMillis during the drag. Seeding
+                            // with epoch millis corrupted fling velocity.
                             tracker.resetTracking()
-                            tracker.addPosition(
-                                System.currentTimeMillis(), offset
-                            )
                             onDragStart()
                         },
                         onDragEnd = {
@@ -1213,12 +1220,14 @@ private fun statusRows(module: HomeModule, s: DashboardUiState): List<StatusRowD
     val second = when (module) {
         HomeModule.SCAN -> StatusRowData(
             when {
+                s.healthScore.score != null ->
+                    "Health ${s.healthScore.score} · ${s.healthScore.verdict}"
                 s.liveValues.isNotEmpty() ->
                     "Jump to Live Data · ${s.liveValues.size} sensors online"
                 s.isConnected -> "Jump to Live Data"
-                else -> "Health: not checked yet"
+                else -> "Live Data needs an adapter — tap to pair"
             },
-            CosmicTokens.AccentCyan, "livedata"
+            CosmicTokens.AccentCyan, if (s.isConnected) "livedata" else "connection"
         )
         HomeModule.LIVE_DATA -> StatusRowData(
             s.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value?.let {
@@ -1228,8 +1237,9 @@ private fun statusRows(module: HomeModule, s: DashboardUiState): List<StatusRowD
         )
         HomeModule.PROGRAM_KEY -> StatusRowData(
             if (s.savedKeyCount > 0) "${s.savedKeyCount} keys in your vault"
-            else "Pair a new key fob",
-            CosmicTokens.AccentTint, "keyvault"
+            else "Program a key — check coverage first",
+            CosmicTokens.AccentTint,
+            if (s.savedKeyCount > 0) "keyvault" else "security"
         )
         HomeModule.VIN_SEARCH -> StatusRowData(
             if (s.vehicleInfo.hasVin) s.vehicleInfo.displayName
@@ -1314,8 +1324,12 @@ private fun AskOrionCapsule(centered: HomeModule, onClick: () -> Unit) {
                 .background(CosmicTokens.SmokedGlass)
                 .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
                 .pointerInput(Unit) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        if (dragAmount < -24f) onClick()
+                    var total = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { total = 0f }
+                    ) { _, dragAmount ->
+                        total += dragAmount
+                        if (total < -48f) onClick()
                     }
                 }
                 .clickable(onClick = onClick)
@@ -1378,8 +1392,12 @@ private fun GarageDrawer(
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
             .statusBarsPadding()
             .pointerInput(Unit) {
-                detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount < -32f) onClose()
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f }
+                ) { _, dragAmount ->
+                    total += dragAmount
+                    if (total < -64f) onClose()
                 }
             }
             .verticalScroll(rememberScrollState())
@@ -1424,7 +1442,7 @@ private fun GarageDrawer(
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    if (uiState.isConnected) "OBD-II Connected" else "Searching for OBD-II…",
+                    if (uiState.isConnected) "OBD-II Connected" else "Not connected yet — tap Pair to search",
                     color = if (uiState.isConnected) CosmicTokens.Green else CosmicTokens.Amber,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
@@ -1694,8 +1712,12 @@ private fun OrionUtilitySheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(Unit) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        if (dragAmount > 32f) onClose()
+                    var total = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { total = 0f }
+                    ) { _, dragAmount ->
+                        total += dragAmount
+                        if (total > 64f) onClose()
                     }
                 }
                 .padding(vertical = 6.dp),

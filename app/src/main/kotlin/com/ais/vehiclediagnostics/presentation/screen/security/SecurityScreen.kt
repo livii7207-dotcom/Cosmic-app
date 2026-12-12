@@ -121,10 +121,10 @@ fun SecurityScreen(
     val coverageLine = when {
         modelYear != null && modelYear >= 2020 ->
             "This $modelYear: check by VIN — may need a locksmith/dealer"
-        coverageSupported -> "Supported for this brand (mostly pre-2018)"
+        coverageSupported -> "Coverage listed for this brand — not yet proven on a real car"
         else -> "Check by VIN — may need a locksmith/dealer"
     }
-    val coverageColor = if (coverageSupported) CosmicTokens.Green else CosmicTokens.Amber
+    val coverageColor = CosmicTokens.Amber
 
     // Immobilizer handshake — short detail, semantic colour.
     val (handshakeDetail, handshakeColor) = when {
@@ -637,7 +637,7 @@ private fun KeyInfoDialog(
             ) {
                 InfoText(
                     "Diagnostics work on any 1996+ car (OBD-II). Key programming " +
-                        "works on older cars — mostly pre-2018 — for GM, Ford, " +
+                        "is in development for older cars — mostly pre-2018 — for GM, Ford, " +
                         "Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, " +
                         "VW / Audi, and BMW / Mini."
                 )

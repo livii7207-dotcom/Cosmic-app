@@ -136,11 +136,13 @@ class OBDRepository @Inject constructor(
 
     suspend fun getEmissionsStatus(): EmissionsStatus {
         requireConnected()
-        val readinessResponse = obdManager.sendCommand(OBDCommand.ReadinessMoniorsStatus, 2000)
+        // One PID 01 01 reply carries MIL, DTC count AND readiness
+        // since codes were cleared (the inspection source). PID 01 41
+        // is this-drive-cycle only and must not label inspection ready.
         val milResponse = obdManager.sendCommand(OBDCommand.MonitorStatus, 2000)
 
         val milData = OBDResponseParser.parseMILAndDTCCount(milResponse)
-        val readinessMap = OBDResponseParser.parseReadinessMonitors(readinessResponse)
+        val readinessMap = OBDResponseParser.parseReadinessMonitors(milResponse)
 
         val monitors = readinessMap?.map { (name, complete) ->
             ReadinessMonitor(name = name, isComplete = complete, isSupported = true)
@@ -429,7 +431,7 @@ class OBDRepository @Inject constructor(
             PID.LONG_FUEL_TRIM_1 -> OBDResponseParser.parseFuelTrim(response, "07")
             PID.SHORT_FUEL_TRIM_2 -> OBDResponseParser.parseFuelTrim(response, "08")
             PID.LONG_FUEL_TRIM_2 -> OBDResponseParser.parseFuelTrim(response, "09")
-            else -> null
+            else -> OBDResponseParser.parseGenericPid(response, pid.code)
         }
     }
 

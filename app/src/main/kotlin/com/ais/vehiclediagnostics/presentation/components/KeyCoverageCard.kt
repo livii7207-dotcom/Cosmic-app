@@ -36,9 +36,17 @@ fun KeyCoverageCard(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         Text(
             "Diagnostics work on any 1996+ car (OBD-II). Key programming " +
-                "works on older cars — mostly pre-2018 — for GM, Ford, " +
+                "is in development for older cars — mostly pre-2018 — for GM, Ford, " +
                 "Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, " +
                 "VW / Audi, and BMW / Mini.",
+            style = MaterialTheme.typography.bodySmall,
+            color = CosmicColors.textSecondary
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Honest status: the per-make routines are not yet validated " +
+                "on a real car, so programming may fail — no credit is " +
+                "used unless it succeeds.",
             style = MaterialTheme.typography.bodySmall,
             color = CosmicColors.textSecondary
         )

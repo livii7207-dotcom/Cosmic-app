@@ -212,6 +212,23 @@ object OBDResponseParser {
         return (bytes[0].toIntOrNull(16) ?: return null) / 2.0 - 64.0
     }
 
+    /** Generic SAE J1979 formula for the remaining Mode 01 PIDs. */
+    fun parseGenericPid(response: OBDResponse, pidCode: String): Double? {
+        val bytes = extractDataBytes(response, "41$pidCode") ?: return null
+        if (bytes.isEmpty()) return null
+        val a = bytes[0].toIntOrNull(16) ?: return null
+        val b = if (bytes.size > 1) bytes[1].toIntOrNull(16) ?: return null else 0
+        return when (pidCode) {
+            "0A" -> a * 3.0                       // fuel pressure, kPa
+            "0B" -> a.toDouble()                  // manifold pressure, kPa
+            "14", "15" -> a / 200.0               // O2 voltage, V
+            "2C" -> a * 100.0 / 255.0             // commanded EGR, %
+            "3C" -> ((a * 256) + b) / 10.0 - 40.0 // catalyst temp, C
+            "43" -> ((a * 256) + b) * 100.0 / 255.0 // absolute load, %
+            else -> null
+        }
+    }
+
     fun parseBarometricPressure(response: OBDResponse): Double? {
         val bytes = extractDataBytes(response, "4133") ?: return null
         if (bytes.isEmpty()) return null
@@ -227,26 +244,34 @@ object OBDResponseParser {
         return Pair(milOn, dtcCount)
     }
 
+    /**
+     * PID 01 01 readiness (since DTCs cleared — the inspection source).
+     * Byte B: bits 0-2 continuous-monitor availability, bits 4-6 their
+     * incomplete flags. Byte C: non-continuous availability, byte D:
+     * their incomplete flags. Complete = available AND not incomplete.
+     * Only available monitors are returned, so unsupported monitors are
+     * never displayed or counted as ready.
+     */
     fun parseReadinessMonitors(response: OBDResponse): Map<String, Boolean>? {
-        val bytes = extractDataBytes(response, "4141") ?: return null
+        val bytes = extractDataBytes(response, "4101") ?: return null
         if (bytes.size < 4) return null
         val b = bytes[1].toIntOrNull(16) ?: return null
         val c = bytes[2].toIntOrNull(16) ?: return null
         val d = bytes[3].toIntOrNull(16) ?: return null
-
-        return mapOf(
-            "Misfire" to ((b and 0x01) == 0),
-            "Fuel System" to ((b and 0x02) == 0),
-            "Components" to ((b and 0x04) == 0),
-            "Catalyst" to ((c and 0x01) == 0 && (d and 0x01) != 0),
-            "Heated Catalyst" to ((c and 0x02) == 0 && (d and 0x02) != 0),
-            "Evap System" to ((c and 0x04) == 0 && (d and 0x04) != 0),
-            "Secondary Air" to ((c and 0x08) == 0 && (d and 0x08) != 0),
-            "A/C Refrigerant" to ((c and 0x10) == 0 && (d and 0x10) != 0),
-            "O2 Sensor" to ((c and 0x20) == 0 && (d and 0x20) != 0),
-            "O2 Sensor Heater" to ((c and 0x40) == 0 && (d and 0x40) != 0),
-            "EGR/VVT" to ((c and 0x80) == 0 && (d and 0x80) != 0)
-        )
+        val out = linkedMapOf<String, Boolean>()
+        listOf("Misfire" to 0x01, "Fuel System" to 0x02, "Components" to 0x04)
+            .forEach { (name, bit) ->
+                if ((b and bit) != 0) out[name] = (b and (bit shl 4)) == 0
+            }
+        listOf(
+            "Catalyst" to 0x01, "Heated Catalyst" to 0x02,
+            "Evap System" to 0x04, "Secondary Air" to 0x08,
+            "A/C Refrigerant" to 0x10, "O2 Sensor" to 0x20,
+            "O2 Sensor Heater" to 0x40, "EGR/VVT" to 0x80
+        ).forEach { (name, bit) ->
+            if ((c and bit) != 0) out[name] = (d and bit) == 0
+        }
+        return out
     }
 
     /**
@@ -386,11 +411,19 @@ object OBDResponseParser {
     }
 
     private fun decodeDtcPayload(payloadBytes: List<Int>): List<String> {
+        // CAN (ISO 15765) Mode 03/07/0A replies carry a DTC-count byte
+        // right after 43/47/4A, then 2 bytes per code (odd payload
+        // length). Non-CAN replies are bare code pairs, zero-padded
+        // (even length). Strip the count only when it matches the
+        // pair count, so 43 01 03 01 decodes P0301, not P0103.
+        val bytes = if (payloadBytes.size % 2 == 1 && payloadBytes.isNotEmpty() &&
+            payloadBytes[0] == (payloadBytes.size - 1) / 2
+        ) payloadBytes.drop(1) else payloadBytes
         val codes = mutableListOf<String>()
         var i = 0
-        while (i + 1 < payloadBytes.size) {
-            val first = payloadBytes[i]
-            val second = payloadBytes[i + 1]
+        while (i + 1 < bytes.size) {
+            val first = bytes[i]
+            val second = bytes[i + 1]
             if (first != 0 || second != 0) {
                 val hex = "%02X%02X".format(first, second)
                 decodeDTCBytes(hex)?.let { codes.add(it) }

@@ -159,6 +159,8 @@ class DashboardViewModel @Inject constructor(
 
     /** Remember this car's health on its profile, so My cars can warn later. */
     private fun rememberHealth(scanResult: ScanResult, emissions: EmissionsStatus?) {
+        // Report snapshot saves even without a VIN — drawer promises it.
+        saveReportSnapshot(scanResult)
         val vin = _uiState.value.vehicleInfo.vin
         if (vin.isBlank()) return
         // -1 means "not read" — never store a 0 for a read that failed.
@@ -170,7 +172,6 @@ class DashboardViewModel @Inject constructor(
                 else emissions.incompleteMonitors.size
         )
         _uiState.update { it.copy(activeProfile = localStore.getActiveProfile()) }
-        saveReportSnapshot(scanResult)
     }
 
     /** Persist a real scan snapshot for the drawer; deduped within 6h. */
@@ -276,6 +277,17 @@ class DashboardViewModel @Inject constructor(
     fun setActiveProfile(id: String) {
         localStore.setActiveProfileId(id)
         refreshActiveProfile()
+        // HUD must follow the switch: seed identity from the profile.
+        val profile = localStore.getActiveProfile() ?: return
+        if (profile.vin.isNotBlank()) {
+            _uiState.update {
+                it.copy(vehicleInfo = VehicleInfo(
+                    vin = profile.vin,
+                    year = profile.year.toIntOrNull() ?: 0
+                ))
+            }
+            vehicleIdentity.decodeInBackground(profile.vin)
+        }
     }
 
     private fun readLiveValues() {

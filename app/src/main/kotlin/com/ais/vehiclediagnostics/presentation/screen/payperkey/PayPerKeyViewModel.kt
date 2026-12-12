@@ -167,12 +167,17 @@ class PayPerKeyViewModel @Inject constructor(
                 // Honest coverage gate: never take a credit for a car
                 // the app cannot program (Honda, Mercedes, etc.).
                 when (val coverage = KeyCoverageChecker.coverageForVin(vehicle.vin)) {
-                    is KeyCoverage.NotSupported -> {
+                    is KeyCoverage.NotSupported, is KeyCoverage.Partial -> {
+                        val reason = when (coverage) {
+                            is KeyCoverage.NotSupported -> coverage.reason
+                            is KeyCoverage.Partial -> coverage.reason
+                            else -> ""
+                        }
                         _uiState.update {
                             it.copy(
                                 isWorking = false,
                                 vehicleCoverage = coverage,
-                                errorMessage = ProgrammingFailure.CoverageNotSupported(coverage.reason).userMessage
+                                errorMessage = ProgrammingFailure.CoverageNotSupported(reason).userMessage
                             )
                         }
                         return@launch

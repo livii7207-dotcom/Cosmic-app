@@ -3,6 +3,8 @@ package com.ais.vehiclediagnostics.presentation.screen.diagnostics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIInsight
+import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.data.local.SavedReport
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.notifications.CosmicNotifications
@@ -42,7 +44,8 @@ class DiagnosticsViewModel @Inject constructor(
     private val autonomousEngine: AutonomousAIEngine,
     private val vehicleDiscovery: VehicleDiscovery,
     private val notifications: CosmicNotifications,
-    private val wakeLock: CosmicWakeLock
+    private val wakeLock: CosmicWakeLock,
+    private val localStore: LocalStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiagnosticsUiState())
@@ -65,9 +68,10 @@ class DiagnosticsViewModel @Inject constructor(
         }
     }
 
-    fun performScan() {
+    fun performScan(keepClearSuccess: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, error = null, clearSuccess = null) }
+            _uiState.update { it.copy(isScanning = true, error = null,
+                clearSuccess = if (keepClearSuccess) it.clearSuccess else null) }
             // Keep scanning if the phone locks mid-scan; released in
             // finally, timeout is only a safeguard.
             wakeLock.acquire(CosmicWakeLock.HOLDER_SCAN, CosmicWakeLock.TIMEOUT_SCAN_MS)
@@ -87,6 +91,24 @@ class DiagnosticsViewModel @Inject constructor(
                 // Scan completion point: result is in state above.
                 // Fail-silent if notifications are off / not permitted.
                 notifications.scanComplete(result.totalDTCs)
+                // Saved report for the garage drawer — main Scan flow too.
+                if (result.dtcsRead) {
+                    val codes = result.allDTCs.map { it.code }.distinct()
+                    val vin = vehicle?.vin ?: ""
+                    val latest = localStore.getReports().firstOrNull()
+                    val now = System.currentTimeMillis()
+                    if (latest == null || latest.vin != vin || latest.codes != codes ||
+                        now - latest.createdAt >= 6 * 60 * 60 * 1000L
+                    ) {
+                        localStore.addReport(SavedReport(
+                            id = now.toString(), createdAt = now, vin = vin,
+                            vehicleLabel = vehicle?.displayName ?: "Vehicle",
+                            codes = codes, codesRead = true,
+                            summary = if (codes.isEmpty()) "No fault codes found"
+                                else codes.joinToString(", ")
+                        ))
+                    }
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(isScanning = false, error = "Scan failed: ${e.message}")
@@ -104,7 +126,7 @@ class DiagnosticsViewModel @Inject constructor(
                 val success = obdRepository.clearDTCs()
                 _uiState.update { it.copy(isClearing = false, clearSuccess = success) }
                 if (success) {
-                    performScan()
+                    performScan(keepClearSuccess = true)
                 }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isClearing = false, clearSuccess = false) }

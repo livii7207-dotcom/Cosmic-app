@@ -8,7 +8,9 @@ import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.notifications.ConnectionForegroundService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.BleOBDManager
 import com.ais.vehiclediagnostics.data.obd.BluetoothOBDManager
+import com.ais.vehiclediagnostics.data.obd.WifiOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.obd.UsbOBDManager
@@ -51,6 +53,8 @@ class SettingsViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
     private val activeOBDManager: ActiveOBDManager,
     private val bluetoothOBDManager: BluetoothOBDManager,
+    private val bleOBDManager: BleOBDManager,
+    private val wifiOBDManager: WifiOBDManager,
     private val usbOBDManager: UsbOBDManager,
     private val localStore: LocalStore
 ) : ViewModel() {
@@ -120,7 +124,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setGasPrice(text: String) {
         // Only digits and one decimal point — a price, not a guess.
-        val cleaned = text.filter { it.isDigit() || it == '.' }
+        var seenDot = false
+        val cleaned = text.filter { ch ->
+            when {
+                ch.isDigit() -> true
+                ch == '.' && !seenDot -> { seenDot = true; true }
+                else -> false
+            }
+        }
         localStore.setGasPrice(cleaned)
         _uiState.update { it.copy(gasPriceText = cleaned) }
     }
@@ -159,6 +170,8 @@ class SettingsViewModel @Inject constructor(
         // not reported as a lost connection.
         ConnectionForegroundService.stop(context)
         bluetoothOBDManager.disconnect()
+        bleOBDManager.disconnect()
+        wifiOBDManager.disconnect()
         usbOBDManager.disconnect()
         activeOBDManager.deactivate()
     }
