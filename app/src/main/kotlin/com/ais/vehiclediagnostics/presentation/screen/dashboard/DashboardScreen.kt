@@ -67,6 +67,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -144,6 +146,12 @@ import kotlinx.coroutines.launch
 // are discoverable. Every value is real or an honest dash — nothing
 // from the mockups that the app can't back (no freeze frame, clean
 // title, market value, module counts, or clone claims).
+
+// Survives leaving/returning home so the carousel restores the card
+// the user came from (e.g. Settings) instead of resetting to Scan.
+private object HomeCarouselState { var position: Float = HomeModule.SCAN.ordinal.toFloat() }
+
+private object HomeCarouselState { var position: Float = HomeModule.SCAN.ordinal.toFloat() }
 
 private enum class HomeModule(
     val title: String,
@@ -227,7 +235,8 @@ fun DashboardScreen(
     // Plain float state updated directly by the drag gesture (no queued
     // snapTo coroutines lagging behind the finger); settle animation is
     // a cancellable job so a new grab always wins immediately.
-    var activePosition by remember { mutableFloatStateOf(HomeModule.SCAN.ordinal.toFloat()) }
+    var activePosition by rememberSaveable { mutableFloatStateOf(HomeCarouselState.position) }
+    LaunchedEffect(activePosition) { HomeCarouselState.position = activePosition }
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var lastLaunchAt by remember { mutableStateOf(0L) }
     // Bounds-safe by construction: floor-modulo, never a raw index.
