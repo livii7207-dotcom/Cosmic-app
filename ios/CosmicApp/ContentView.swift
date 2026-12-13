@@ -29,6 +29,7 @@ struct ContentView: View {
     @StateObject private var legalAcceptance = LegalAcceptance.shared
     @State private var showConnection = false
     @State private var showSplash = true
+    @State private var path: [HomeDestination] = []
 
     var body: some View {
         ZStack {
@@ -37,11 +38,13 @@ struct ContentView: View {
                 // First run only: legal screen before the app can be used.
                 // Returning users who already accepted skip straight past.
                 LegalOnboardingView()
-            } else if obdManager.connectionState == .disconnected && !obdManager.isDemoMode {
-                ConnectionView(showAsSheet: false)
             } else {
-                NavigationStack {
-                    DashboardView(onConnectionTap: { showConnection = true })
+                // Home opens straight to the Cover Flow, connected or
+                // not (Android parity, Dec 12, 2026) — pairing lives
+                // in the swipe-down drawer / Pair flow, never as a
+                // connect-first gate page.
+                NavigationStack(path: $path) {
+                    DashboardView(path: $path, onConnectionTap: { showConnection = true })
                         .navigationDestination(for: HomeDestination.self) { destination in
                             switch destination {
                             case .assistant: AssistantView()
