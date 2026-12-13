@@ -174,7 +174,8 @@ class VoiceManager @Inject constructor(
                 inputState = VoiceInputState.PROCESSING, rmsLevel = 0f
             )
         }
-        override fun onError(error: Int) {             if (intentionalStop) {                 intentionalStop = false                 _voiceState.value = _voiceState.value.copy(inputState = VoiceInputState.IDLE, rmsLevel = 0f, errorMessage = "")                 return             }
+        override fun onError(error: Int) {
+            if (intentionalStop) { intentionalStop = false; _voiceState.value = _voiceState.value.copy(inputState = VoiceInputState.IDLE, rmsLevel = 0f, errorMessage = ""); return }
             val msg = when (error) {
                 SpeechRecognizer.ERROR_AUDIO -> "Microphone error — tap the mic to try again"
                 SpeechRecognizer.ERROR_CLIENT -> "Speech service hiccup — tap the mic to try again"
@@ -227,7 +228,8 @@ class VoiceManager @Inject constructor(
      * of the old silent no-op.
      */
     fun startListening() {
-        if (_voiceState.value.inputState == VoiceInputState.LISTENING) return        intentionalStop = false
+        if (_voiceState.value.inputState == VoiceInputState.LISTENING) return
+        intentionalStop = false
         stopSpeaking()
         val recognizer = ensureRecognizer()
         if (recognizer == null) {
@@ -263,7 +265,8 @@ class VoiceManager @Inject constructor(
             }
     }
 
-    fun stopListening() {        intentionalStop = true
+    fun stopListening() {
+        intentionalStop = true
         runCatching { speechRecognizer?.cancel() }
         _voiceState.value = _voiceState.value.copy(
             inputState = VoiceInputState.IDLE, rmsLevel = 0f
