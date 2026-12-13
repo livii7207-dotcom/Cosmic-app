@@ -14,10 +14,13 @@ android {
 
     defaultConfig {
         applicationId = "com.orion.vehiclediagnostics"
-        minSdk = 33
+        minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 91
+        versionName = "1.0.91"
+ndk{
+abiFilters+="arm64-v8a"
+}
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -54,7 +57,7 @@ android {
         }
         debug {
             isDebuggable = true
-            applicationIdSuffix = ".debug"
+            //applicationIdSuffix = ".debug"
             buildConfigField("Boolean", "MOCK_AI", "false")
         }
     }
