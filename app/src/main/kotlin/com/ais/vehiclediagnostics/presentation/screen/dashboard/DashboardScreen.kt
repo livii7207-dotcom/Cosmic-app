@@ -428,7 +428,15 @@ fun DashboardScreen(
             ) {
                 AskOrionCapsule(
                     centered = centered,
-                    onClick = { orionSheetOpen = true }
+                    onClick = { orionSheetOpen = true },
+                    onMicClick = {
+                        // One tap on the mic = voice chat, listening.
+                        runCatching {
+                            navController.navigate("assistant?voice=true") {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -467,14 +475,21 @@ fun DashboardScreen(
                 uiState = uiState,
                 motionOn = motionOn,
                 onClose = { drawerOpen = false },
-                onPair = { drawerOpen = false; navController.navigate("connection") },
+                onPair = {
+                    drawerOpen = false
+                    runCatching {
+                        navController.navigate("connection") { launchSingleTop = true }
+                    }
+                },
                 onSelectProfile = { id ->
                     viewModel.setActiveProfile(id)
                     drawerOpen = false
                 },
                 onNavigate = { route ->
                     drawerOpen = false
-                    navController.navigate(route)
+                    runCatching {
+                        navController.navigate(route) { launchSingleTop = true }
+                    }
                 }
             )
         }
@@ -516,13 +531,23 @@ fun DashboardScreen(
                 onClose = { orionSheetOpen = false },
                 onAskOrion = { query ->
                     orionSheetOpen = false
-                    navController.navigate(
-                        "assistant?query=" + android.net.Uri.encode(query)
-                    )
+                    runCatching {
+                        navController.navigate(
+                            "assistant?query=" + android.net.Uri.encode(query)
+                        ) { launchSingleTop = true }
+                    }
                 },
                 onClearCodes = { viewModel.clearCodesAfterConfirmation() },
                 onDismissClearMessage = { viewModel.dismissClearMessage() },
-                onPair = { orionSheetOpen = false; navController.navigate("connection") }
+                onPair = { orionSheetOpen = false; navController.navigate("connection") },
+                onTalk = {
+                    orionSheetOpen = false
+                    runCatching {
+                        navController.navigate("assistant?voice=true") {
+                            launchSingleTop = true
+                        }
+                    }
+                }
             )
         }
     }
@@ -1701,7 +1726,11 @@ private fun StatusRow(row: StatusRowData, onClick: () -> Unit) {
 // ── Ask ORION capsule ────────────────────────────────────────────────────────
 
 @Composable
-private fun AskOrionCapsule(centered: HomeModule, onClick: () -> Unit) {
+private fun AskOrionCapsule(
+    centered: HomeModule,
+    onClick: () -> Unit,
+    onMicClick: () -> Unit
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // Grab handle — the swipe-up affordance.
         Box(
@@ -1754,12 +1783,21 @@ private fun AskOrionCapsule(centered: HomeModule, onClick: () -> Unit) {
                 fontSize = 15.sp,
                 modifier = Modifier.weight(1f)
             )
-            Icon(
-                Icons.Default.Mic,
-                contentDescription = "Voice input",
-                tint = CosmicTokens.TextSecondary,
-                modifier = Modifier.size(20.dp)
-            )
+            // The mic is its own button: tap = talk to ORION now.
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onMicClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Mic,
+                    contentDescription = "Talk to ORION",
+                    tint = CosmicTokens.AccentCyan,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
             Spacer(Modifier.width(10.dp))
             Box(
                 modifier = Modifier
@@ -2087,7 +2125,8 @@ private fun OrionUtilitySheet(
     onAskOrion: (String) -> Unit,
     onClearCodes: () -> Unit,
     onDismissClearMessage: () -> Unit,
-    onPair: () -> Unit
+    onPair: () -> Unit,
+    onTalk: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -2208,6 +2247,14 @@ private fun OrionUtilitySheet(
                 onClick = { onAskOrion(query.trim()) }
             )
         }
+
+        Spacer(Modifier.height(14.dp))
+        SheetActionRow(
+            title = "Talk to ORION",
+            subtitle = "Voice chat — just talk, ORION talks back",
+            accent = CosmicTokens.AccentCyan,
+            onClick = onTalk
+        )
 
         Spacer(Modifier.height(18.dp))
         DrawerLabel("SUGGESTED")

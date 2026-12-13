@@ -1365,16 +1365,23 @@ private class VinAnalyzer(
     // QR-style scanning: Code 39 is the standard door-jamb VIN barcode;
     // QR Code and Data Matrix cover newer labels. Restricting formats
     // keeps detection fast and avoids unrelated barcodes.
-    private val barcodeScanner = BarcodeScanning.getClient(
-        BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(
-                Barcode.FORMAT_CODE_39,
-                Barcode.FORMAT_QR_CODE,
-                Barcode.FORMAT_DATA_MATRIX
-            )
-            .build()
-    )
-    private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    // Nullable + guarded: ML Kit native libraries can fail to load
+    // (emulator ABI, stripped APK). That must degrade to manual VIN
+    // entry, never crash the VIN screen on tap.
+    private val barcodeScanner = runCatching {
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(
+                    Barcode.FORMAT_CODE_39,
+                    Barcode.FORMAT_QR_CODE,
+                    Barcode.FORMAT_DATA_MATRIX
+                )
+                .build()
+        )
+    }.getOrNull()
+    private val textRecognizer = runCatching {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }.getOrNull()
     private var lastOcrMs = 0L
 
     @Volatile
@@ -1410,7 +1417,12 @@ private class VinAnalyzer(
         }
         inFlight = true
         val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-        barcodeScanner.process(inputImage)
+        val scanner = barcodeScanner
+        if (scanner == null) {
+            maybeRunTextRecognition(inputImage, imageProxy)
+            return
+        }
+        scanner.process(inputImage)
             .addOnSuccessListener(callbackExecutor) { barcodes ->
                 var uncheckedVin: String? = null
                 var uncheckedRaw = ""
@@ -1459,7 +1471,13 @@ private class VinAnalyzer(
     }
 
     private fun runTextRecognition(image: InputImage, imageProxy: ImageProxy) {
-        textRecognizer.process(image)
+        val recognizer = textRecognizer
+        if (recognizer == null) {
+            inFlight = false
+            imageProxy.close()
+            return
+        }
+        recognizer.process(image)
             .addOnSuccessListener(callbackExecutor) { visionText ->
                 VinValidator.extractVin(visionText.text)?.let { vin ->
                     if (VinValidator.hasValidCheckDigit(vin)) {

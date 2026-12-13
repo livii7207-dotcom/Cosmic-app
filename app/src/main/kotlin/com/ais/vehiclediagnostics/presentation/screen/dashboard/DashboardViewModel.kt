@@ -97,8 +97,20 @@ class DashboardViewModel @Inject constructor(
         // Real connection state — the old dashboard showed "Connected" and a
         // tier badge from default values even with no adapter at all.
         viewModelScope.launch {
+            var wasConnected = false
             activeOBDManager.connectionState.collect { state ->
-                _uiState.update { it.copy(isConnected = state is ConnectionState.Connected) }
+                val connected = state is ConnectionState.Connected
+                _uiState.update { it.copy(isConnected = connected) }
+                // Read the car once when an adapter connects. The old
+                // init scanned unconditionally: disconnected it threw
+                // "No OBD adapter connected" on every launch and put
+                // a scan-failed banner on the home screen.
+                if (connected && !wasConnected) {
+                    fetchVehicleInfo()
+                    performFullScan()
+                    readLiveValues()
+                }
+                wasConnected = connected
             }
         }
         viewModelScope.launch {
@@ -120,9 +132,6 @@ class DashboardViewModel @Inject constructor(
                 }
             }
         }
-        fetchVehicleInfo()
-        performFullScan()
-        readLiveValues()
     }
 
     private fun fetchVehicleInfo() {

@@ -29,6 +29,12 @@ data class AssistantUiState(
     val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "LIVE DATA"),
     val liveMetrics: Map<String, String> = emptyMap(),
     val voiceState: VoiceState = VoiceState(),
+    /** Full-screen voice chat (ChatGPT-style) is open. */
+    val voiceChatActive: Boolean = false,
+    /** Live caption: what Liv just said (partial while listening). */
+    val voiceCaption: String = "",
+    /** Live caption: ORION's latest reply, shown while it speaks. */
+    val voiceReply: String = "",
     /** A mechanic summary built from the latest scan; the screen shares it once. */
     val mechanicSummary: String? = null,
     val isBuildingSummary: Boolean = false
@@ -68,8 +74,18 @@ class AssistantViewModel @Inject constructor(
     init {
         // Wire voice recognition → sendMessage
         voiceManager.onSpeechResult = { recognized ->
-            _uiState.update { it.copy(inputText = recognized) }
+            _uiState.update {
+                it.copy(inputText = recognized, voiceCaption = recognized)
+            }
             sendMessage()
+        }
+        // Two-way voice chat: when ORION finishes speaking and the
+        // voice screen is still open, listen again automatically —
+        // Liv just keeps talking, no hunting for the mic button.
+        voiceManager.onSpeakingComplete = {
+            if (_uiState.value.voiceChatActive && !_uiState.value.isMuted) {
+                voiceManager.startListening()
+            }
         }
 
         // Observe voice state
@@ -146,8 +162,13 @@ class AssistantViewModel @Inject constructor(
                             )
                         )
                     }
+                    _uiState.update { it.copy(voiceReply = response.text) }
                     _orbState.value = OrbState.SPEAKING
                     if (!_uiState.value.isMuted) voiceManager.speak(response.text)
+                    else if (_uiState.value.voiceChatActive) {
+                        // Muted: no speech to wait for, listen again.
+                        voiceManager.startListening()
+                    }
                     _orbState.value = OrbState.IDLE
                 }.onFailure {
                     // Show the failure in chat — the old code only flipped
@@ -187,6 +208,8 @@ class AssistantViewModel @Inject constructor(
     private fun postExchange(userText: String, reply: String) {
         _uiState.update { state ->
             state.copy(
+                voiceCaption = userText,
+                voiceReply = reply,
                 isTyping = false,
                 messages = state.messages + listOf(
                     ChatMessage(MessageRole.USER, userText),
@@ -196,6 +219,7 @@ class AssistantViewModel @Inject constructor(
         }
         _orbState.value = OrbState.IDLE
         if (!_uiState.value.isMuted) voiceManager.speak(reply)
+        else if (_uiState.value.voiceChatActive) voiceManager.startListening()
     }
 
     /**
@@ -401,6 +425,35 @@ class AssistantViewModel @Inject constructor(
 
     fun toggleListening() {
         voiceManager.toggleListening()
+    }
+
+    /** Open full-screen voice chat and start listening right away. */
+    fun startVoiceChat() {
+        _uiState.update {
+            it.copy(voiceChatActive = true, isMuted = false, voiceCaption = "")
+        }
+        voiceManager.startListening()
+    }
+
+    /** Close voice chat: stop listening and speaking. */
+    fun endVoiceChat() {
+        _uiState.update { it.copy(voiceChatActive = false) }
+        voiceManager.stopListening()
+        voiceManager.stopSpeaking()
+    }
+
+    /** Tap while ORION talks = interrupt and talk; tap while
+     *  listening = stop; tap when idle = listen again. */
+    fun voiceChatTap() {
+        when {
+            _uiState.value.voiceState.isSpeaking -> {
+                voiceManager.stopSpeaking()
+                voiceManager.startListening()
+            }
+            _uiState.value.voiceState.inputState == VoiceInputState.LISTENING ->
+                voiceManager.stopListening()
+            else -> voiceManager.startListening()
+        }
     }
 
     fun toggleMute() {

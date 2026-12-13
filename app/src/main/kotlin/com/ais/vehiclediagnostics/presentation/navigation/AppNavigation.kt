@@ -149,14 +149,23 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
         ) { EmissionsScreen(navController) }
 
         composable(
-            Routes.ASSISTANT + "?query={query}",
-            arguments = listOf(navArgument("query") {
-                type = NavType.StringType; nullable = true; defaultValue = null
-            }),
+            Routes.ASSISTANT + "?query={query}&voice={voice}",
+            arguments = listOf(
+                navArgument("query") {
+                    type = NavType.StringType; nullable = true; defaultValue = null
+                },
+                navArgument("voice") {
+                    type = NavType.BoolType; defaultValue = false
+                }
+            ),
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { entry ->
-            AssistantScreen(navController, initialQuery = entry.arguments?.getString("query"))
+            AssistantScreen(
+                navController,
+                initialQuery = entry.arguments?.getString("query"),
+                startInVoiceChat = entry.arguments?.getBoolean("voice") == true
+            )
         }
 
         composable(Routes.VIN_SCAN,

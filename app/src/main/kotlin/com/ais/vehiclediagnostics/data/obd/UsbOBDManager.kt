@@ -42,7 +42,10 @@ private val KNOWN_OBD_DEVICES = mapOf(
 class UsbOBDManager @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
+    // Nullable: some emulators/devices have no USB host service;
+    // a hard cast here crashed home (ConnectionViewModel init).
+    private val usbManager =
+        context.getSystemService(Context.USB_SERVICE) as? UsbManager
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -73,13 +76,13 @@ class UsbOBDManager @Inject constructor(
     }
 
     fun getAvailableOBDDevices(): List<UsbDevice> {
-        return usbManager.deviceList.values.filter { device ->
+        return usbManager?.deviceList?.values?.filter { device ->
             KNOWN_OBD_DEVICES[device.vendorId]?.contains(device.productId) == true
-        }
+        } ?: emptyList()
     }
 
     fun hasPermission(device: UsbDevice): Boolean = try {
-        usbManager.hasPermission(device)
+        usbManager?.hasPermission(device) == true
     } catch (_: Exception) {
         false
     }
@@ -95,14 +98,14 @@ class UsbOBDManager @Inject constructor(
             Intent(ACTION_USB_PERMISSION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        usbManager.requestPermission(device, permissionIntent)
+        usbManager?.requestPermission(device, permissionIntent)
     }
 
     private fun connectToDevice(device: UsbDevice) {
         _connectionState.value = ConnectionState.Connecting(device.productName ?: "USB OBD Adapter")
         try {
             val intf = device.getInterface(0)
-            val connection = usbManager.openDevice(device) ?: run {
+            val connection = usbManager?.openDevice(device) ?: run {
                 _connectionState.value = ConnectionState.Error("Cannot open USB device")
                 return
             }

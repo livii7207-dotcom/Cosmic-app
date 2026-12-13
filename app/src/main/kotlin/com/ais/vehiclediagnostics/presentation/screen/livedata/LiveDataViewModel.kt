@@ -55,11 +55,17 @@ class LiveDataViewModel @Inject constructor(
         _uiState.update { it.copy(isStreaming = true) }
 
         streamJob = viewModelScope.launch {
-            obdRepository.getLiveDataStream(_uiState.value.selectedPIDs.toList())
-                .collect { params ->
-                    _uiState.update { it.copy(activeParameters = params) }
-                    autonomousEngine.monitorLiveData(viewModelScope, params)
-                }
+            // A transport throw mid-stream must end the stream, not
+            // crash the app (uncaught collect exception).
+            try {
+                obdRepository.getLiveDataStream(_uiState.value.selectedPIDs.toList())
+                    .collect { params ->
+                        _uiState.update { it.copy(activeParameters = params) }
+                        autonomousEngine.monitorLiveData(viewModelScope, params)
+                    }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isStreaming = false) }
+            }
         }
     }
 

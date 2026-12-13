@@ -56,6 +56,19 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Package visibility (Android 11+): speech recognition and
+         text-to-speech services must be declared or
+         SpeechRecognizer.isRecognitionAvailable() can report false
+         and voice chat silently does nothing. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".AISApplication"
         android:allowBackup="true"

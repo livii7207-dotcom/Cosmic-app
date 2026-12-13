@@ -1,12 +1,9 @@
 package com.ais.vehiclediagnostics
 
-import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -28,18 +25,14 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var localStore: LocalStore
 
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        // Permissions handled - app continues regardless
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Request all required permissions immediately
-        requestAllPermissions()
+        // No permission barrage at launch. Each permission is asked
+        // just-in-time, on the screen that needs it: microphone in
+        // ORION voice chat, camera in VIN scan, Bluetooth on the
+        // connection screen, notifications in Settings.
 
         setContent {
             // The theme follows Settings → Appearance (dark by default).
@@ -59,32 +52,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestAllPermissions() {
-        val permissionsToRequest = mutableListOf<String>()
-
-        // Microphone for voice input
-        permissionsToRequest.add(Manifest.permission.RECORD_AUDIO)
-
-        // Camera for VIN scanning
-        permissionsToRequest.add(Manifest.permission.CAMERA)
-
-        // Notifications (Android 13+; minSdk is 33 so it always exists).
-        // Denying it is fine — CosmicNotifications checks at post time
-        // and Settings can ask again when the toggle is turned on.
-        permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-
-        // Bluetooth permissions (Android 12+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permissionsToRequest.add(Manifest.permission.BLUETOOTH_SCAN)
-            permissionsToRequest.add(Manifest.permission.BLUETOOTH_CONNECT)
-            permissionsToRequest.add(Manifest.permission.BLUETOOTH_ADVERTISE)
-        }
-
-        // Note: USB host access uses a custom broadcast action, not a system permission.
-        // INTERNET and ACCESS_NETWORK_STATE are install-time only, not runtime-requestable.
-
-        if (permissionsToRequest.isNotEmpty()) {
-            permissionLauncher.launch(permissionsToRequest.toTypedArray())
-        }
-    }
 }

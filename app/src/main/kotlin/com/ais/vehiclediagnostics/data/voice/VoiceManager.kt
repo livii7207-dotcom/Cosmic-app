@@ -29,6 +29,10 @@ data class VoiceState(
     val isSpeaking: Boolean = false,
     val recognizedText: String = "",
     val isAvailable: Boolean = false,
+    /** True when a speech-recognition service exists on this phone. */
+    val recognitionAvailable: Boolean = false,
+    /** Mic level 0..1 while listening, for the voice orb. */
+    val rmsLevel: Float = 0f,
     val errorMessage: String = ""
 )
 
@@ -46,7 +50,8 @@ class VoiceManager @Inject constructor(
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
 
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioManager =
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -58,12 +63,27 @@ class VoiceManager @Inject constructor(
         .build()
 
     init {
-        initTTS()
-        initSTT()
+        // Never let voice setup crash the screen that opened ORION:
+        // TTS/recognizer services are absent on some phones and
+        // emulators, and SpeechRecognizer must be created on the
+        // main thread. The recognizer is created lazily in
+        // startListening() (called from the UI); here we only probe
+        // availability so the UI can be honest about it.
+        runCatching { initTTS() }
+        val available = runCatching {
+            SpeechRecognizer.isRecognitionAvailable(context)
+        }.getOrDefault(false)
+        _voiceState.value = _voiceState.value.copy(recognitionAvailable = available)
     }
 
     private fun initTTS() {
         textToSpeech = TextToSpeech(context) { status ->
+            runCatching { onTtsInit(status) }
+        }
+    }
+
+    private fun onTtsInit(status: Int) {
+        run {
             if (status == TextToSpeech.SUCCESS) {
                 textToSpeech?.let { tts ->
                     tts.language = Locale.US
@@ -108,12 +128,12 @@ class VoiceManager @Inject constructor(
                         }
                         override fun onDone(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = false)
-                            audioManager.abandonAudioFocusRequest(audioFocusRequest)
+                            audioManager?.abandonAudioFocusRequest(audioFocusRequest)
                             onSpeakingComplete?.invoke()
                         }
                         override fun onError(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = false)
-                            audioManager.abandonAudioFocusRequest(audioFocusRequest)
+                            audioManager?.abandonAudioFocusRequest(audioFocusRequest)
                         }
                     })
                 }
@@ -121,85 +141,154 @@ class VoiceManager @Inject constructor(
         }
     }
 
-    private fun initSTT() {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle) {
-                        _voiceState.value = _voiceState.value.copy(
-                            inputState = VoiceInputState.LISTENING,
-                            errorMessage = ""
-                        )
-                    }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray) {}
-                    override fun onEndOfSpeech() {
-                        _voiceState.value = _voiceState.value.copy(inputState = VoiceInputState.PROCESSING)
-                    }
-                    override fun onError(error: Int) {
-                        val msg = when (error) {
-                            SpeechRecognizer.ERROR_AUDIO -> "Audio error"
-                            SpeechRecognizer.ERROR_CLIENT -> "Client error"
-                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected"
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out"
-                            SpeechRecognizer.ERROR_NETWORK -> "Network required for speech"
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed"
-                            else -> "Speech recognition error"
-                        }
-                        _voiceState.value = _voiceState.value.copy(
-                            inputState = VoiceInputState.IDLE,
-                            errorMessage = msg
-                        )
-                    }
-                    override fun onResults(results: Bundle) {
-                        val matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = matches?.firstOrNull() ?: ""
-                        _voiceState.value = _voiceState.value.copy(
-                            inputState = VoiceInputState.IDLE,
-                            recognizedText = text
-                        )
-                        if (text.isNotBlank()) {
-                            onSpeechResult?.invoke(text)
-                        }
-                    }
-                    override fun onPartialResults(partialResults: Bundle) {
-                        val partial = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        _voiceState.value = _voiceState.value.copy(
-                            recognizedText = partial?.firstOrNull() ?: ""
-                        )
-                    }
-                    override fun onEvent(eventType: Int, params: Bundle) {}
-                })
+    private fun ensureRecognizer(): SpeechRecognizer? {
+        speechRecognizer?.let { return it }
+        val available = runCatching {
+            SpeechRecognizer.isRecognitionAvailable(context)
+        }.getOrDefault(false)
+        _voiceState.value = _voiceState.value.copy(recognitionAvailable = available)
+        if (!available) return null
+        return runCatching {
+            SpeechRecognizer.createSpeechRecognizer(context).apply {
+                setRecognitionListener(recognitionListener)
             }
-        }
+        }.getOrNull()?.also { speechRecognizer = it }
     }
 
-    fun startListening() {
-        if (_voiceState.value.inputState != VoiceInputState.IDLE) return
-        stopSpeaking()
+    private val recognitionListener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            _voiceState.value = _voiceState.value.copy(
+                inputState = VoiceInputState.LISTENING, errorMessage = ""
+            )
+        }
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {
+            // rmsdB is roughly -2..10; fold to 0..1 for the orb.
+            val level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            _voiceState.value = _voiceState.value.copy(rmsLevel = level)
+        }
+        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onEndOfSpeech() {
+            _voiceState.value = _voiceState.value.copy(
+                inputState = VoiceInputState.PROCESSING, rmsLevel = 0f
+            )
+        }
+        override fun onError(error: Int) {
+            val msg = when (error) {
+                SpeechRecognizer.ERROR_AUDIO -> "Microphone error — tap the mic to try again"
+                SpeechRecognizer.ERROR_CLIENT -> "Speech service hiccup — tap the mic to try again"
+                SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that — tap the mic and try again"
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't hear anything — tap the mic to talk"
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                    "Speech needs a network connection on this phone"
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                    "Microphone permission needed"
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                    "Speech service busy — tap the mic in a second"
+                SpeechRecognizer.ERROR_SERVER -> "Speech service error — tap the mic to try again"
+                else -> "Speech recognition error — tap the mic to try again"
+            }
+            // A dead recognizer (ERROR_CLIENT especially) often stays
+            // dead; drop it so the next tap builds a fresh one.
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+            _voiceState.value = _voiceState.value.copy(
+                inputState = VoiceInputState.IDLE, rmsLevel = 0f, errorMessage = msg
+            )
+        }
+        override fun onResults(results: Bundle?) {
+            val text = results
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull() ?: ""
+            _voiceState.value = _voiceState.value.copy(
+                inputState = VoiceInputState.IDLE, rmsLevel = 0f,
+                recognizedText = text, errorMessage = ""
+            )
+            if (text.isNotBlank()) onSpeechResult?.invoke(text)
+        }
+        override fun onPartialResults(partialResults: Bundle?) {
+            val partial = partialResults
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull() ?: return
+            if (partial.isNotBlank()) {
+                _voiceState.value = _voiceState.value.copy(recognizedText = partial)
+            }
+        }
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
 
+    /**
+     * Start listening NOW. State flips to LISTENING immediately so
+     * the voice screen reacts on the tap, not whenever the speech
+     * service gets around to onReadyForSpeech. If there is no
+     * recognition service on this phone, say so honestly instead
+     * of the old silent no-op.
+     */
+    fun startListening() {
+        if (_voiceState.value.inputState == VoiceInputState.LISTENING) return
+        stopSpeaking()
+        val recognizer = ensureRecognizer()
+        if (recognizer == null) {
+            _voiceState.value = _voiceState.value.copy(
+                inputState = VoiceInputState.IDLE,
+                errorMessage = "Voice input isn't available on this phone — " +
+                    "no speech recognition service. You can still type."
+            )
+            return
+        }
+        _voiceState.value = _voiceState.value.copy(
+            inputState = VoiceInputState.LISTENING,
+            recognizedText = "", errorMessage = ""
+        )
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask ORION...")
         }
-        speechRecognizer?.startListening(intent)
+        runCatching { recognizer.startListening(intent) }
+            .onFailure {
+                runCatching { speechRecognizer?.destroy() }
+                speechRecognizer = null
+                _voiceState.value = _voiceState.value.copy(
+                    inputState = VoiceInputState.IDLE,
+                    errorMessage = "Couldn't start the microphone — tap the mic to try again"
+                )
+            }
     }
 
     fun stopListening() {
-        speechRecognizer?.stopListening()
-        _voiceState.value = _voiceState.value.copy(inputState = VoiceInputState.IDLE)
+        runCatching { speechRecognizer?.cancel() }
+        _voiceState.value = _voiceState.value.copy(
+            inputState = VoiceInputState.IDLE, rmsLevel = 0f
+        )
     }
 
     fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
-        if (!ttsReady) return
-        audioManager.requestAudioFocus(audioFocusRequest)
+        if (!ttsReady) {
+            // TTS absent/not ready: still fire completion so voice
+            // chat can return to listening instead of hanging.
+            onSpeakingComplete?.invoke()
+            return
+        }
+        runCatching { audioManager?.requestAudioFocus(audioFocusRequest) }
         val spoken = text.toSpeakable()
-        if (spoken.isBlank()) return
-        textToSpeech?.speak(spoken, queueMode, null, UUID.randomUUID().toString())
+        if (spoken.isBlank()) {
+            onSpeakingComplete?.invoke()
+            return
+        }
+        val result = runCatching {
+            textToSpeech?.speak(spoken, queueMode, null, UUID.randomUUID().toString())
+        }.getOrNull()
+        if (result != TextToSpeech.SUCCESS) {
+            _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+            onSpeakingComplete?.invoke()
+        }
     }
 
     private fun String.toSpeakable(): String {
@@ -224,9 +313,9 @@ class VoiceManager @Inject constructor(
     }
 
     fun stopSpeaking() {
-        textToSpeech?.stop()
+        runCatching { textToSpeech?.stop() }
         _voiceState.value = _voiceState.value.copy(isSpeaking = false)
-        audioManager.abandonAudioFocusRequest(audioFocusRequest)
+        runCatching { audioManager?.abandonAudioFocusRequest(audioFocusRequest) }
     }
 
     fun toggleListening() {

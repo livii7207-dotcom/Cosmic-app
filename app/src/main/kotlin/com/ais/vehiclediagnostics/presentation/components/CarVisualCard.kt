@@ -63,9 +63,38 @@ object CarVisualDetector {
 private val VisualViolet = Color(0xFF7C6CFF)
 private val VisualCyan = Color(0xFF4DD8FF)
 
+/**
+ * [big] is the voice-chat picture: one large, easy-to-understand
+ * diagram filling the center of the screen, title + caption under
+ * it. Same drawings as the chat card, just big.
+ */
 @Composable
-fun CarVisualCard(visual: CarVisual, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(16.dp)
+fun CarVisualCard(visual: CarVisual, modifier: Modifier = Modifier, big: Boolean = false) {
+    val shape = RoundedCornerShape(if (big) 28.dp else 16.dp)
+    if (big) {
+        Column(
+            modifier = modifier
+                .clip(shape)
+                .background(CosmicColors.cardElevated.copy(alpha = 0.92f))
+                .border(1.5.dp, Brush.linearGradient(listOf(VisualViolet, VisualCyan)), shape)
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CarVisualDrawing(visual, Modifier.size(220.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                visual.title, color = CosmicColors.textPrimary,
+                fontSize = 24.sp, fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                visual.caption, color = CosmicColors.textSecondary,
+                fontSize = 16.sp, lineHeight = 22.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        return
+    }
     Row(
         modifier = modifier
             .widthIn(max = 300.dp)
@@ -76,7 +105,28 @@ fun CarVisualCard(visual: CarVisual, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Canvas(modifier = Modifier.size(72.dp)) {
+        CarVisualDrawing(visual, Modifier.size(72.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                visual.title,
+                color = CosmicColors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                visual.caption,
+                color = CosmicColors.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun CarVisualDrawing(visual: CarVisual, modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier) {
             val w = size.width
             val h = size.height
             val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
@@ -161,20 +211,4 @@ fun CarVisualCard(visual: CarVisual, modifier: Modifier = Modifier) {
                 }
             }
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                visual.title,
-                color = CosmicColors.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                visual.caption,
-                color = CosmicColors.textSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
-        }
-    }
 }

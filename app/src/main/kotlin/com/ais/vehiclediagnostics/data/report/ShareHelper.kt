@@ -24,11 +24,16 @@ object ShareHelper {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        ContextCompat.startActivity(
-            context,
-            Intent.createChooser(intent, title),
-            null
-        )
+        // Guarded: no share target / non-activity context must not
+        // crash the tap that asked to share.
+        runCatching {
+            val chooser = Intent.createChooser(intent, title).apply {
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            ContextCompat.startActivity(context, chooser, null)
+        }
     }
 
     /**
@@ -40,15 +45,17 @@ object ShareHelper {
         val mapsIntent = Intent(Intent.ACTION_VIEW, mapsUri)
         val resolved = mapsIntent.resolveActivity(context.packageManager) != null
         if (resolved) {
-            context.startActivity(mapsIntent)
+            runCatching { context.startActivity(mapsIntent) }
         } else {
             // No Maps app — fall back to the browser search.
-            context.startActivity(
-                Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://www.google.com/maps/search/?api=1&query=auto+repair+near+me")
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/maps/search/?api=1&query=auto+repair+near+me")
+                    )
                 )
-            )
+            }
         }
     }
 

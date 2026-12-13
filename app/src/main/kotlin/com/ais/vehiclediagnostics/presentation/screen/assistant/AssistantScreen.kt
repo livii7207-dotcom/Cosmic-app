@@ -41,6 +41,7 @@ import com.google.accompanist.permissions.rememberPermissionState
 fun AssistantScreen(
     navController: NavController? = null,
     initialQuery: String? = null,
+    startInVoiceChat: Boolean = false,
     viewModel: AssistantViewModel = hiltViewModel()
 ) {
     // A query handed over from the home ORION sheet is sent once.
@@ -49,7 +50,29 @@ fun AssistantScreen(
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
-    val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO)
+    // Just-in-time mic permission: ask on the mic tap, and when the
+    // user grants it, start listening immediately (the old flow
+    // asked and then did nothing, so the mic looked broken).
+    var pendingVoiceStart by remember { mutableStateOf(false) }
+    val micPermission = rememberPermissionState(Manifest.permission.RECORD_AUDIO) { granted ->
+        if (granted && pendingVoiceStart) {
+            pendingVoiceStart = false
+            viewModel.startVoiceChat()
+        } else {
+            pendingVoiceStart = false
+        }
+    }
+    fun openVoiceChat() {
+        if (micPermission.status.isGranted) viewModel.startVoiceChat()
+        else {
+            pendingVoiceStart = true
+            micPermission.launchPermissionRequest()
+        }
+    }
+    // One tap on the home mic/speaker lands here already listening.
+    LaunchedEffect(startInVoiceChat) {
+        if (startInVoiceChat) openVoiceChat()
+    }
     val context = LocalContext.current
 
     // A mechanic summary, once built, goes straight to the share sheet.
@@ -64,10 +87,8 @@ fun AssistantScreen(
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
-    val onMicClick = {
-        if (micPermission.status.isGranted) viewModel.toggleListening()
-        else micPermission.launchPermissionRequest()
-    }
+    // Mic = voice chat, instantly. Never the typing keyboard.
+    val onMicClick = { openVoiceChat() }
 
     // The connect button opens the real connection screen. It used to fake
     // a connection with a local toggle and a "Vehicle diagnostics ready"
@@ -172,13 +193,34 @@ fun AssistantScreen(
                     isLoading = state.isTyping,
                     isMuted = state.isMuted,
                     onMicClick = onMicClick,
-                    onToggleMute = { viewModel.toggleMute() },
+                    onToggleMute = { openVoiceChat() },
                     isSpeaking = state.voiceState.isSpeaking,
                     onStopSpeaking = { viewModel.stopSpeaking() },
                     isListening = state.voiceState.inputState == VoiceInputState.LISTENING,
                     partialText = state.voiceState.recognizedText
                 )
             }
+        }
+
+        // Full-screen voice chat over the chat: picture center,
+        // captions, big mic. Keyboard only via its icon.
+        if (state.voiceChatActive) {
+            VoiceChatScreen(
+                state = state,
+                onClose = { viewModel.endVoiceChat() },
+                onMicTap = {
+                    if (micPermission.status.isGranted) viewModel.voiceChatTap()
+                    else {
+                        pendingVoiceStart = true
+                        micPermission.launchPermissionRequest()
+                    }
+                },
+                onToggleMute = {
+                    viewModel.toggleMute()
+                    if (!state.isMuted) viewModel.stopSpeaking()
+                },
+                onKeyboard = { viewModel.endVoiceChat() }
+            )
         }
 
         TopNotificationSystem(
@@ -284,6 +326,214 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
             fontSize = 10.sp,
             color = AISBlue,
             letterSpacing = 0.5.sp
+        )
+    }
+}
+
+// ── Full-screen voice chat ───────────────────────────────────────────────────
+// ChatGPT-voice-mode easy: one tap on mic/speaker and you're here,
+// already listening. The center is NOT an orb — ORION shows a big,
+// easy-to-understand picture of what you're talking about (the same
+// diagram cards as chat, big), changing with the topic. Captions of
+// what Liv said and ORION's reply underneath. Tap the mic (or the
+// picture) to interrupt/talk again, X closes back to chat/home,
+// keyboard icon is the only way to typing.
+
+@Composable
+private fun VoiceChatScreen(
+    state: AssistantUiState,
+    onClose: () -> Unit,
+    onMicTap: () -> Unit,
+    onToggleMute: () -> Unit,
+    onKeyboard: () -> Unit
+) {
+    val voice = state.voiceState
+    val listening = voice.inputState == VoiceInputState.LISTENING
+    val processing = voice.inputState == VoiceInputState.PROCESSING || state.isTyping
+    // Picture follows the topic: ORION's reply first, then what Liv
+    // asked, then a friendly default.
+    val visual = CarVisualDetector.detect(state.voiceReply)
+        ?: CarVisualDetector.detect(state.voiceCaption)
+        ?: CarVisual.ENGINE
+    val status = when {
+        voice.errorMessage.isNotBlank() -> voice.errorMessage
+        listening -> "Listening… just talk"
+        processing -> "ORION is thinking…"
+        voice.isSpeaking -> "ORION is talking — tap the mic to interrupt"
+        else -> "Tap the mic to talk"
+    }
+    val caption = when {
+        listening && voice.recognizedText.isNotBlank() -> voice.recognizedText
+        state.voiceCaption.isNotBlank() -> state.voiceCaption
+        else -> ""
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CosmicColors.background)
+    ) {
+        CosmicBackdrop(motionOn = true)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Top row: X close · ORION · keyboard
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VoiceRoundButton(
+                    icon = androidx.compose.material.icons.Icons.Default.Close,
+                    label = "Close voice chat",
+                    onClick = onClose
+                )
+                Text(
+                    "ORION",
+                    color = CosmicColors.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    letterSpacing = 4.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+                VoiceRoundButton(
+                    icon = androidx.compose.material.icons.Icons.Default.Keyboard,
+                    label = "Type instead",
+                    onClick = onKeyboard
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                status,
+                color = if (listening) AISBlue else CosmicColors.textSecondary,
+                fontSize = 16.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // The picture — big, labeled, changes with the topic.
+            // Tapping it interrupts / talks again, same as the mic.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onMicTap
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                CarVisualCard(visual = visual, big = true)
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Captions: what Liv said, then ORION's reply.
+            if (caption.isNotBlank()) {
+                Text(
+                    "“$caption”",
+                    color = CosmicColors.textPrimary,
+                    fontSize = 19.sp,
+                    lineHeight = 26.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+            if (state.voiceReply.isNotBlank()) {
+                Text(
+                    state.voiceReply,
+                    color = CosmicColors.textSecondary,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                )
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Bottom controls: speaker (mute) · BIG mic · spacer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                VoiceRoundButton(
+                    icon = if (state.isMuted)
+                        androidx.compose.material.icons.Icons.Default.VolumeOff
+                    else
+                        androidx.compose.material.icons.Icons.Default.VolumeUp,
+                    label = if (state.isMuted) "Unmute ORION" else "Mute ORION",
+                    onClick = onToggleMute
+                )
+                // The one obvious button.
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(
+                            if (listening) StatusCritical
+                            else AISBlue
+                        )
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = onMicTap
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = if (listening)
+                            androidx.compose.material.icons.Icons.Default.Stop
+                        else
+                            androidx.compose.material.icons.Icons.Default.Mic,
+                        contentDescription = if (listening) "Stop listening" else "Talk to ORION",
+                        tint = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+                // Balance the row so the mic stays centered.
+                Spacer(modifier = Modifier.size(52.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceRoundButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(CosmicColors.cardElevated.copy(alpha = 0.9f))
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.material3.Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = CosmicColors.textPrimary,
+            modifier = Modifier.size(24.dp)
         )
     }
 }
