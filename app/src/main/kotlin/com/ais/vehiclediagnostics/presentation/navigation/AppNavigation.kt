@@ -32,6 +32,7 @@ import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
 import com.ais.vehiclediagnostics.presentation.screen.onboardkey.OnboardKeyGuideScreen
 import com.ais.vehiclediagnostics.presentation.screen.payperkey.PayPerKeyScreen
 import com.ais.vehiclediagnostics.presentation.screen.prepurchase.PrePurchaseScreen
+import com.ais.vehiclediagnostics.presentation.screen.seedcracker.SeedCrackerScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
 import com.ais.vehiclediagnostics.presentation.screen.trips.TripsScreen
@@ -53,6 +54,7 @@ object Routes {
     const val KEY_VAULT = "keyvault"
     const val ONBOARD_KEY = "onboardkey"
     const val SMART_KEY  = "smart_key"
+    const val SEED_CRACKER = "seed_cracker"
     const val CHIP_CLONE = "chip_clone"
     const val LEGAL = "legal"
     const val LEGAL_FIRST_RUN = "legal_first_run"
@@ -204,6 +206,11 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { SmartKeyScreen(navController) }
+
+        composable(Routes.SEED_CRACKER,
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { SeedCrackerScreen(navController) }
 
         // Chip Kit: honest not-available screen until real cloner
         // hardware/protocol is validated. No cloning is claimed.

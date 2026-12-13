@@ -73,6 +73,7 @@ import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
 import com.ais.vehiclediagnostics.presentation.theme.StatusGood
@@ -119,6 +120,18 @@ fun SmartKeyScreen(
                     }
                 }
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { navController.navigate(Routes.SEED_CRACKER) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Teach app this car's seed-key math", color = TextPrimary)
+                }
+            }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(

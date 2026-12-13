@@ -1,0 +1,341 @@
+package com.ais.vehiclediagnostics.presentation.screen.seedcracker
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.material3.Button
+import androidx.compose.material3.Divider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
+import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.SeedKeyCracker
+import com.ais.vehiclediagnostics.data.security.SeedKeyLearningTool
+import com.ais.vehiclediagnostics.data.security.SeedKeyPair
+import com.ais.vehiclediagnostics.data.security.SeedKeyProfile
+import com.ais.vehiclediagnostics.data.security.SeedKeyRegistry
+import com.ais.vehiclediagnostics.data.security.SeedKeyTransform
+import com.ais.vehiclediagnostics.presentation.components.AISCard
+import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
+import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.presentation.theme.AISBlue
+import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
+import com.ais.vehiclediagnostics.presentation.theme.TextDim
+import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
+import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class SeedCrackerViewModel @Inject constructor(
+    private val registry: SeedKeyRegistry,
+    private val obdRepository: OBDRepository,
+    private val activeOBDManager: ActiveOBDManager,
+) : ViewModel() {
+
+    data class UiState(
+        val pairs: List<SeedKeyPair> = emptyList(),
+        val result: SeedKeyTransform? = null,
+        val saved: Boolean = false,
+        val onCarLog: List<String> = emptyList(),
+        val runningOnCar: Boolean = false,
+        val adapterConnected: Boolean = false,
+    )
+
+    private val _ui = MutableStateFlow(UiState())
+    val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    var onCarSend: (suspend (String) -> String)? = null
+    var startSession: (suspend () -> Unit)? = null
+    var endSession: (suspend () -> Unit)? = null
+
+    init {
+        viewModelScope.launch {
+            activeOBDManager.connectionState.collect { state ->
+                val connected = state is ConnectionState.Connected
+                _ui.update { it.copy(adapterConnected = connected) }
+                if (connected) {
+                    onCarSend = { cmd -> obdRepository.sendCommand(cmd) }
+                    startSession = { obdRepository.sendCommand("10 03") }
+                    endSession = { runCatching { obdRepository.sendCommand("10 01") } }
+                } else {
+                    onCarSend = null
+                    startSession = null
+                    endSession = null
+                }
+            }
+        }
+    }
+
+    fun addPair(seedHex: String, keyHex: String) {
+        val seed = seedHex.trim().uppercase().replace(" ", "")
+        val key = keyHex.trim().uppercase().replace(" ", "")
+        if (seed.isEmpty() || key.isEmpty()) return
+        if (seed.any { it !in '0'..'9' && it !in 'A'..'F' }) return
+        if (key.any { it !in '0'..'9' && it !in 'A'..'F' }) return
+        if (seed.length % 2 != 0 || key.length % 2 != 0) return
+        _ui.update {
+            it.copy(
+                pairs = it.pairs + SeedKeyPair(seed, key),
+                result = null,
+                saved = false,
+            )
+        }
+    }
+
+    fun removePair(index: Int) {
+        _ui.update { state ->
+            state.copy(
+                pairs = state.pairs.filterIndexed { i, _ -> i != index },
+                result = null,
+                saved = false,
+            )
+        }
+    }
+
+    fun crack() {
+        _ui.update { it.copy(result = SeedKeyCracker.crack(it.pairs), saved = false) }
+    }
+
+    fun saveProfile(oem: String, module: String, secLevel: Int) {
+        val transform = _ui.value.result ?: return
+        registry.save(
+            SeedKeyProfile(
+                oem = oem.uppercase(),
+                module = module.uppercase(),
+                secLevelHex = "%02X".format(secLevel),
+                transform = transform,
+                validatedPairCount = _ui.value.pairs.size,
+                capturedAtEpochMs = System.currentTimeMillis(),
+                source = "cracker",
+            )
+        )
+        _ui.update { it.copy(saved = true) }
+    }
+
+    fun runOnCar(oem: String, module: String, secLevel: Int) {
+        val send = onCarSend ?: return
+        if (_ui.value.runningOnCar) return
+        viewModelScope.launch {
+            _ui.update { it.copy(runningOnCar = true, onCarLog = listOf("Checking candidates on the car...")) }
+            val log = mutableListOf<String>()
+            val tool = SeedKeyLearningTool(
+                send = send,
+                registry = registry,
+                startSession = startSession,
+                endSession = endSession,
+            )
+            val found = tool.discoverOnCar(oem, module, secLevel) { desc, ok ->
+                log.add(0, (if (ok) "ACCEPTED " else "Rejected ") + desc)
+                _ui.update { state -> state.copy(onCarLog = log.toList()) }
+            }
+            _ui.update { state ->
+                state.copy(
+                    result = found ?: state.result,
+                    runningOnCar = false,
+                    onCarLog = log + listOf(
+                        if (found != null) {
+                            "Found and saved. This module can now use the learned math profile."
+                        } else {
+                            "No simple candidate accepted. Use pair mode with known seed/key pairs."
+                        }
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SeedCrackerScreen(
+    navController: NavController,
+    vm: SeedCrackerViewModel = hiltViewModel(),
+) {
+    val state by vm.ui.collectAsStateWithLifecycle()
+    var seedIn by rememberSaveable { mutableStateOf("") }
+    var keyIn by rememberSaveable { mutableStateOf("") }
+    var oemIn by rememberSaveable { mutableStateOf("GM") }
+    var moduleIn by rememberSaveable { mutableStateOf("24B") }
+    var secLevelIn by rememberSaveable { mutableStateOf("03") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundDark)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+    ) {
+        CosmicBackdrop(motionOn = motionEnabled())
+        AISTopBar(
+            title = "Seed Cracker",
+            subtitle = "Teach this module's key math once",
+            onBackClick = { navController.popBackStack() },
+        )
+
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Add at least two seed/key pairs, then crack and save.",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = seedIn,
+                    onValueChange = { seedIn = it.uppercase() },
+                    label = { Text("Seed hex") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = keyIn,
+                    onValueChange = { keyIn = it.uppercase() },
+                    label = { Text("Key hex") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Button(
+                onClick = {
+                    vm.addPair(seedIn, keyIn)
+                    seedIn = ""
+                    keyIn = ""
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val needed = (2 - state.pairs.size).coerceAtLeast(0)
+                Text(if (needed > 0) "Add Pair ($needed more to crack)" else "Add Pair")
+            }
+
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                if (state.pairs.isEmpty()) {
+                    Text("No pairs yet.", color = TextDim)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().height((state.pairs.size * 34).coerceAtMost(220).dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(state.pairs) { index, pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "${pair.seedHex} -> ${pair.keyHex}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                )
+                                OutlinedButton(onClick = { vm.removePair(index) }) {
+                                    Text("Remove")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = oemIn,
+                    onValueChange = { oemIn = it.uppercase() },
+                    label = { Text("OEM") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = moduleIn,
+                    onValueChange = { moduleIn = it.uppercase() },
+                    label = { Text("Module") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = secLevelIn,
+                    onValueChange = { secLevelIn = it.uppercase().take(2) },
+                    label = { Text("27 level") },
+                    modifier = Modifier.weight(0.7f),
+                )
+            }
+
+            Button(
+                onClick = vm::crack,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = state.pairs.size >= 2,
+            ) {
+                Text("Crack from pairs")
+            }
+
+            state.result?.let { result ->
+                Text(
+                    "${result.describe()} - reproduces all ${state.pairs.size} pairs",
+                    color = AISBlue,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            if (state.result != null) {
+                Button(
+                    onClick = { vm.saveProfile(oemIn, moduleIn, secLevelIn.toIntOrNull(16) ?: 3) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (state.saved) "Saved profile" else "Save validated profile")
+                }
+            }
+
+            Divider(color = Color.White.copy(alpha = 0.18f))
+
+            Button(
+                onClick = { vm.runOnCar(oemIn, moduleIn, secLevelIn.toIntOrNull(16) ?: 3) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = state.adapterConnected && !state.runningOnCar,
+            ) {
+                Text(if (state.runningOnCar) "Testing on the car..." else "Try on the car")
+            }
+            if (!state.adapterConnected) {
+                Text("Connect an OBD adapter to enable on-car mode.", color = TextDim)
+            }
+            state.onCarLog.forEach {
+                Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
