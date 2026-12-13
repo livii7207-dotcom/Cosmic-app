@@ -335,9 +335,13 @@ class LocalStore @Inject constructor(
     }
 
     private fun writeSavedKeys(keys: List<SavedKey>) {
-        prefs.edit()
-            .putString(KEY_KEYS, VaultCrypto.encryptText(gson.toJson(keys)))
-            .apply()
+        // Guarded: a Keystore failure must not crash save/delete,
+        // and cut codes are never written back as plaintext.
+        runCatching {
+            prefs.edit()
+                .putString(KEY_KEYS, VaultCrypto.encryptText(gson.toJson(keys)))
+                .apply()
+        }
     }
 
     fun saveKey(key: SavedKey) {
