@@ -38,6 +38,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.security.SimpleKeyGuide
+import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
@@ -75,6 +76,7 @@ fun SmartKeyScreen(
                     SmartKeyViewModel.Phase.FOUND -> FoundCarScreen(
                         state = state,
                         onSmartKeyChanged = viewModel::onSmartKeyChanged,
+                        onHasWorkingKeyChanged = viewModel::onHasWorkingKeyChanged,
                         onStart = viewModel::startPictures,
                         onRetry = viewModel::retry
                     )
@@ -153,6 +155,7 @@ private fun ReadingScreen() {
 private fun FoundCarScreen(
     state: SmartKeyViewModel.UiState,
     onSmartKeyChanged: (Boolean) -> Unit,
+    onHasWorkingKeyChanged: (Boolean) -> Unit,
     onStart: () -> Unit,
     onRetry: () -> Unit
 ) {
@@ -197,6 +200,30 @@ private fun FoundCarScreen(
                             onCheckedChange = onSmartKeyChanged,
                             colors = SwitchDefaults.colors(checkedTrackColor = AISBlue)
                         )
+                    }
+                }
+                if (state.oem == VehicleOem.GM) {
+                    Spacer(Modifier.height(12.dp))
+                    AISCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("I have my original key in, ON \u26A1", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "With a working key in the ignition, we can try the quick way first (~1 minute) before the full steps.",
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Switch(
+                                checked = state.hasWorkingKey,
+                                onCheckedChange = onHasWorkingKeyChanged,
+                                colors = SwitchDefaults.colors(checkedTrackColor = AISBlue)
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(20.dp))

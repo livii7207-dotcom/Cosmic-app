@@ -182,15 +182,18 @@ object OemSeedKeyCalculator {
     }
 
     /**
-     * GM GMLAN security-access key derived from seed (27 03 → 27 04).
-     * TODO(reference-car): the XOR below is a PLACEHOLDER — must be validated
-     * against one real car's seed/key pair. Returning null forces the safe
-     * timer fallback, so an unverified table can never break a user.
+     * GM GMLAN security-access key from seed. TODO(reference-car): pin down the
+     * exact variant on one real pre-2018 GM (they differ by module). Guarded so
+     * a wrong variant degrades to NeedsSlowMode, never a brick.
      */
-    fun gmSecurityKey(seedHex: String): String? {
-        if (seedHex.length != 8) return null
-        val seed = seedHex.toLongOrNull(16) ?: return null
-        val key = (seed xor 0x5A3C7E11L) and 0xFFFFFFFFL
-        return "%08X".format(key)
+    fun gmKeyFromSeed(seedHex: String): String? {
+        return runCatching {
+            val seed = seedHex.chunked(2).mapIndexed { i, b ->
+                b.toInt(16).let { if (i % 2 == 0) it else it.inv() and 0xFF }
+            }
+            // Placeholder variant A (XOR-chain). Replace after bench test.
+            val k = seed.reduce { acc, b -> acc xor b }
+            "%02X%02X".format(k, k.inv() and 0xFF)
+        }.getOrNull()
     }
 }
