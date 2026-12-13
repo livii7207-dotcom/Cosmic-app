@@ -24,10 +24,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ais.vehiclediagnostics.presentation.components.BottomNavBar
 import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
+import com.ais.vehiclediagnostics.presentation.screen.chipclone.ChipCloneScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
 import com.ais.vehiclediagnostics.presentation.screen.dashboard.DashboardScreen
 import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScreen
 import com.ais.vehiclediagnostics.presentation.screen.emissions.EmissionsScreen
+import com.ais.vehiclediagnostics.presentation.screen.keyprogramming.SmartKeyScreen
 import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
 import com.ais.vehiclediagnostics.presentation.screen.payperkey.PayPerKeyScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
@@ -44,6 +46,8 @@ object Routes {
     const val ASSISTANT  = "assistant"
     const val VIN_SCAN   = "vinscan"
     const val PAY_PER_KEY = "payperkey"
+    const val SMART_KEY  = "smart_key"
+    const val CHIP_CLONE = "chip_clone"
     const val SETTINGS   = "settings"
 }
 
@@ -62,6 +66,8 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
         && currentRoute != Routes.CONNECTION
         && currentRoute != Routes.VIN_SCAN
         && currentRoute != Routes.PAY_PER_KEY
+        && currentRoute != Routes.SMART_KEY
+        && currentRoute != Routes.CHIP_CLONE
         && currentRoute != Routes.SETTINGS
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -115,6 +121,16 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 enterTransition = { navEnter }, exitTransition = { navExit },
                 popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
             ) { PayPerKeyScreen(navController) }
+
+            composable(Routes.SMART_KEY,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { SmartKeyScreen(navController) }
+
+            composable(Routes.CHIP_CLONE,
+                enterTransition = { navEnter }, exitTransition = { navExit },
+                popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+            ) { ChipCloneScreen(navController) }
 
             composable(Routes.SETTINGS,
                 enterTransition = { navEnter }, exitTransition = { navExit },

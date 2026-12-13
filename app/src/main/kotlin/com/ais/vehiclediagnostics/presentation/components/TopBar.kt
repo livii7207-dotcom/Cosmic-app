@@ -301,6 +301,12 @@ fun SideMenu(
                     SideNavItem(Icons.Default.VpnKey, "PROGRAM A KEY · \$19.99", AISBlue) {
                         navController?.navigate("payperkey"); onClose()
                     }
+                    SideNavItem(Icons.Default.VpnKey, "🔑 PROGRAM A CAR KEY", AISViolet) {
+                        navController?.navigate("smart_key"); onClose()
+                    }
+                    SideNavItem(Icons.Default.VpnKey, "🧬 COPY A KEY WITH MY CHIP KIT", AISViolet) {
+                        navController?.navigate("chip_clone"); onClose()
+                    }
 
                     Spacer(Modifier.weight(1f))
 
