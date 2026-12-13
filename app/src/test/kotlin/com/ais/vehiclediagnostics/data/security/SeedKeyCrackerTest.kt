@@ -11,6 +11,7 @@ class SeedKeyCrackerTest {
     fun crackFindsXorTransform() {
         val truth = SeedKeyTransform(
             perm = Perm.IDENTITY,
+            invert = false,
             rotBits = 5,
             op = Op.XOR,
             constant = 0x5A3C7E11UL,
@@ -32,6 +33,7 @@ class SeedKeyCrackerTest {
     fun crackFindsAddTransformWithReversePerm() {
         val truth = SeedKeyTransform(
             perm = Perm.REVERSE,
+            invert = false,
             rotBits = 9,
             op = Op.ADD,
             constant = 0x1122UL,

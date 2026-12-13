@@ -37,6 +37,7 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.CrackOutcome
 import com.ais.vehiclediagnostics.data.security.SeedKeyCracker
 import com.ais.vehiclediagnostics.data.security.SeedKeyLearningTool
 import com.ais.vehiclediagnostics.data.security.SeedKeyPair
@@ -70,6 +71,7 @@ class SeedCrackerViewModel @Inject constructor(
     data class UiState(
         val pairs: List<SeedKeyPair> = emptyList(),
         val result: SeedKeyTransform? = null,
+        val resultError: Boolean = false,
         val saved: Boolean = false,
         val onCarLog: List<String> = emptyList(),
         val runningOnCar: Boolean = false,
@@ -112,6 +114,7 @@ class SeedCrackerViewModel @Inject constructor(
             it.copy(
                 pairs = it.pairs + SeedKeyPair(seed, key),
                 result = null,
+                resultError = false,
                 saved = false,
             )
         }
@@ -122,13 +125,21 @@ class SeedCrackerViewModel @Inject constructor(
             state.copy(
                 pairs = state.pairs.filterIndexed { i, _ -> i != index },
                 result = null,
+                resultError = false,
                 saved = false,
             )
         }
     }
 
     fun crack() {
-        _ui.update { it.copy(result = SeedKeyCracker.crack(it.pairs), saved = false) }
+        val found = SeedKeyCracker.crack(_ui.value.pairs)
+        _ui.update {
+            it.copy(
+                result = found,
+                resultError = found == null && _ui.value.pairs.size >= 2,
+                saved = false,
+            )
+        }
     }
 
     fun saveProfile(oem: String, module: String, secLevel: Int) {
@@ -151,7 +162,7 @@ class SeedCrackerViewModel @Inject constructor(
         val send = onCarSend ?: return
         if (_ui.value.runningOnCar) return
         viewModelScope.launch {
-            _ui.update { it.copy(runningOnCar = true, onCarLog = listOf("Checking candidates on the car...")) }
+            _ui.update { it.copy(runningOnCar = true, onCarLog = listOf("Asking the car...")) }
             val log = mutableListOf<String>()
             val tool = SeedKeyLearningTool(
                 send = send,
@@ -159,21 +170,34 @@ class SeedCrackerViewModel @Inject constructor(
                 startSession = startSession,
                 endSession = endSession,
             )
-            val found = tool.discoverOnCar(oem, module, secLevel) { desc, ok ->
-                log.add(0, (if (ok) "ACCEPTED " else "Rejected ") + desc)
-                _ui.update { state -> state.copy(onCarLog = log.toList()) }
-            }
+            val outcome = tool.discoverOnCar(
+                oem = oem,
+                module = module,
+                secLevel = secLevel,
+                onAttempt = { desc, ok ->
+                    log.add(0, (if (ok) "ACCEPTED " else "Rejected ") + desc)
+                    _ui.update { state -> state.copy(onCarLog = log.toList()) }
+                },
+                onEvent = { event ->
+                    log.add(0, event)
+                    _ui.update { state -> state.copy(onCarLog = log.toList()) }
+                },
+            )
             _ui.update { state ->
                 state.copy(
-                    result = found ?: state.result,
+                    result = (outcome as? CrackOutcome.Found)?.transform ?: state.result,
                     runningOnCar = false,
-                    onCarLog = log + listOf(
-                        if (found != null) {
+                    onCarLog = log + when (outcome) {
+                        is CrackOutcome.Found -> listOf(
                             "Found and saved. This module can now use the learned math profile."
-                        } else {
-                            "No simple candidate accepted. Use pair mode with known seed/key pairs."
-                        }
-                    ),
+                        )
+                        CrackOutcome.AlreadyUnlocked -> listOf(
+                            "Module already unlocked. It can accept any key at this level."
+                        )
+                        CrackOutcome.NotFound -> listOf(
+                            "No candidate was accepted. Enter known seed/key pairs below."
+                        )
+                    },
                 )
             }
         }
@@ -306,6 +330,13 @@ fun SeedCrackerScreen(
                 Text(
                     "${result.describe()} - reproduces all ${state.pairs.size} pairs",
                     color = AISBlue,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (state.resultError) {
+                Text(
+                    "No simple formula fits these pairs. Capture more true pairs from a working tool.",
+                    color = Color(0xFFFF7B7B),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
