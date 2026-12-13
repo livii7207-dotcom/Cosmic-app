@@ -664,7 +664,7 @@ private fun VoiceDiagramCard(visual: CarVisual) {
             Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF2DD4BF).copy(alpha = 0.16f)).border(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)) { Text(text = "Illustrated diagram", color = Color(0xFF2DD4BF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
         }
         Spacer(Modifier.height(10.dp))
-        CarVisualCard(visual = visual, modifier = Modifier.fillMaxWidth().height(190.dp))
+        CarVisualCard(visual = visual, modifier = Modifier.fillMaxWidth().height(212.dp), showCaption = false)
         Spacer(Modifier.height(8.dp))
         Text(text = visual.caption, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
     }
