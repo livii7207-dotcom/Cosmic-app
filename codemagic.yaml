@@ -6,8 +6,6 @@ workflows:
     environment:
       groups:
         - ai_credentials # Suggested group name for Codemagic UI
-      vars:
-        AI_API_KEY: "PLACEHOLDER_KEY" # Should be set in Codemagic environment variables
       java: 17
     triggering:
       events:
@@ -19,6 +17,7 @@ workflows:
       - name: Set up local.properties and AI key
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          echo "AI_API_KEY length: ${#AI_API_KEY}"
           # Inject the AI_API_KEY from environment variables into gradle.properties
           if [ ! -z "$AI_API_KEY" ] && [ "$AI_API_KEY" != "PLACEHOLDER_KEY" ]; then
             sed -i "s/AI_API_KEY=.*/AI_API_KEY=$AI_API_KEY/" gradle.properties
@@ -50,13 +49,12 @@ workflows:
     environment:
       groups:
         - ai_credentials
-      vars:
-        AI_API_KEY: "PLACEHOLDER_KEY" # Should be set in Codemagic environment variables
       java: 17
     scripts:
       - name: Set up local.properties and AI key
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          echo "AI_API_KEY length: ${#AI_API_KEY}"
           if [ ! -z "$AI_API_KEY" ] && [ "$AI_API_KEY" != "PLACEHOLDER_KEY" ]; then
             sed -i "s/AI_API_KEY=.*/AI_API_KEY=$AI_API_KEY/" gradle.properties
           fi
