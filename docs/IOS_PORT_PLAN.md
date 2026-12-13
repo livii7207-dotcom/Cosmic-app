@@ -1,6 +1,6 @@
 # ORION — iPhone (iOS) Port Plan
 
-**Status: Kickoff / blueprint. No iOS app exists yet. This document is the plan, not a finished build.**
+**Status: Active. A separate SwiftUI iOS clone now exists under `ios-app/`, while this document remains the longer-term parity/multiplatform roadmap.**
 
 Date started: 2026-06-15
 Target approach (approved): **Compose Multiplatform** (Kotlin Multiplatform), targeting **Android + iOS** from one codebase.
