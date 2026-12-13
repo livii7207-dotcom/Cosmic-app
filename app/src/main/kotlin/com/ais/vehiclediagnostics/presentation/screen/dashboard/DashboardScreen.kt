@@ -535,9 +535,15 @@ private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () 
     )
     Row(
         modifier = Modifier
+            .shadow(
+                elevation = 12.dp,
+                shape = RoundedCornerShape(50),
+                ambientColor = color.copy(alpha = 0.45f),
+                spotColor = color.copy(alpha = 0.65f)
+            )
             .clip(RoundedCornerShape(50))
             .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .border(1.dp, color.copy(alpha = 0.60f), RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -605,6 +611,13 @@ private fun TelemetryHud(
                 style = Stroke(width = 1.5f, cap = StrokeCap.Round)
             )
             val accent = if (isConnected) CosmicTokens.AccentCyan else CosmicTokens.Amber
+            // Glow pass under the main arc.
+            drawArc(
+                color = accent.copy(alpha = 0.18f),
+                startAngle = 195f, sweepAngle = 150f, useCenter = false,
+                topLeft = topLeft, size = arcSize,
+                style = Stroke(width = 7f, cap = StrokeCap.Round)
+            )
             drawArc(
                 brush = Brush.horizontalGradient(
                     listOf(CosmicTokens.AccentViolet, accent, CosmicTokens.Amber)
@@ -613,6 +626,39 @@ private fun TelemetryHud(
                 topLeft = topLeft, size = arcSize,
                 style = Stroke(width = 2.5f, cap = StrokeCap.Round)
             )
+            // Lower echo arc under the readouts — the mockup's twin
+            // orbital rings framing the telemetry.
+            val echoWidth = size.width * 0.80f
+            val echoHeight = size.height * 1.55f
+            val echoTopLeft = Offset(
+                (size.width - echoWidth) / 2f,
+                size.height - echoHeight + 34f
+            )
+            drawArc(
+                color = accent.copy(alpha = 0.30f),
+                startAngle = 205f, sweepAngle = 130f, useCenter = false,
+                topLeft = echoTopLeft, size = Size(echoWidth, echoHeight),
+                style = Stroke(width = 1.5f, cap = StrokeCap.Round)
+            )
+            for (i in 0..18) {
+                val angle = Math.toRadians(205.0 + i * (130.0 / 18))
+                val ecx = size.width / 2f
+                val ecy = echoTopLeft.y + echoHeight / 2f
+                val r1 = echoWidth / 2f - 5f
+                val r2 = echoWidth / 2f + if (i % 6 == 0) 4f else 0f
+                drawLine(
+                    color = Color.White.copy(alpha = 0.16f),
+                    start = Offset(
+                        ecx + (r1 * cos(angle)).toFloat(),
+                        ecy + (r1 * sin(angle) * (echoHeight / echoWidth)).toFloat()
+                    ),
+                    end = Offset(
+                        ecx + (r2 * cos(angle)).toFloat(),
+                        ecy + (r2 * sin(angle) * (echoHeight / echoWidth)).toFloat()
+                    ),
+                    strokeWidth = 1f
+                )
+            }
             val cx = size.width / 2f
             val cy = topLeft.y + arcHeight / 2f
             for (i in 0..24) {
@@ -985,30 +1031,38 @@ private fun CoverCard(
             // Coloured halo under the hero — premium, not neon: a
             // soft shadow tinted with the module colour.
             .shadow(
-                elevation = (6f + 26f * heroAmount).dp,
+                elevation = (6f + 34f * heroAmount).dp,
                 shape = cardShape,
-                ambientColor = glowColor.copy(alpha = 0.55f * heroAmount),
-                spotColor = glowColor.copy(alpha = 0.85f * heroAmount)
+                ambientColor = glowColor.copy(alpha = 0.65f * heroAmount),
+                spotColor = glowColor.copy(alpha = 0.95f * heroAmount)
             )
             .clip(cardShape)
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF1A2033).copy(alpha = 0.96f),
-                        Color(0xFF10141F).copy(alpha = 0.94f),
+                        Color(0xFF1D2133).copy(alpha = 0.96f),
+                        Color(0xFF12141F).copy(alpha = 0.95f),
                         CosmicTokens.SmokedGlass
                     )
                 )
             )
+            // Warm module tint washing the glass, strongest at centre
+            // (amber for Scan, like Liv's mockup).
+            .background(
+                Brush.radialGradient(
+                    listOf(
+                        glowColor.copy(alpha = 0.13f * heroAmount),
+                        Color.Transparent
+                    )
+                )
+            )
             .border(
-                width = if (isHero) 1.5.dp else 1.dp,
+                width = if (isHero) 2.dp else 1.dp,
                 brush = Brush.linearGradient(
                     listOf(
-                        glowColor.copy(alpha = 0.20f + glowAlpha),
-                        CosmicTokens.CardBorder,
-                        CosmicTokens.AccentCyan.copy(
-                            alpha = 0.10f + glowAlpha * 0.8f
-                        )
+                        glowColor.copy(alpha = 0.35f + glowAlpha * 1.4f),
+                        glowColor.copy(alpha = 0.18f + glowAlpha),
+                        glowColor.copy(alpha = 0.35f + glowAlpha * 1.4f)
                     )
                 ),
                 shape = cardShape
@@ -1176,13 +1230,30 @@ private fun DrawScope.drawEngineIcon() {
             startY = h * 0.14f, endY = h * 0.84f
         )
     )
-    drawPath(path, amber.copy(alpha = 0.25f), style = Stroke(width = w * 0.10f, join = StrokeJoin.Round))
+    // Neon tube glow: wide soft passes under a bright core, like
+    // the glowing dash lamp in Liv's mockup.
+    drawPath(path, amber.copy(alpha = 0.16f), style = Stroke(width = w * 0.16f, join = StrokeJoin.Round))
+    drawPath(path, amber.copy(alpha = 0.30f), style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
     drawPath(path, amber, style = Stroke(width = w * 0.045f, join = StrokeJoin.Round))
-    // Valve-cover line + bolt dots inside the block.
-    drawLine(amber.copy(alpha = 0.65f), Offset(w * 0.34f, h * 0.40f),
-        Offset(w * 0.68f, h * 0.40f), w * 0.022f, StrokeCap.Round)
-    listOf(0.38f, 0.51f, 0.64f).forEach { fx ->
-        drawCircle(amber.copy(alpha = 0.8f), w * 0.018f, Offset(w * fx, h * 0.58f))
+    drawPath(path, Color(0xFFFFE3B3), style = Stroke(width = w * 0.018f, join = StrokeJoin.Round))
+    // Circuit traces inside the block, with node dots.
+    val trace = Path().apply {
+        moveTo(w * 0.34f, h * 0.42f)
+        lineTo(w * 0.52f, h * 0.42f)
+        lineTo(w * 0.60f, h * 0.54f)
+        lineTo(w * 0.72f, h * 0.54f)
+        moveTo(w * 0.40f, h * 0.66f)
+        lineTo(w * 0.56f, h * 0.66f)
+        lineTo(w * 0.64f, h * 0.58f)
+    }
+    drawPath(trace, amber.copy(alpha = 0.75f),
+        style = Stroke(width = w * 0.02f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    listOf(
+        Offset(w * 0.34f, h * 0.42f), Offset(w * 0.72f, h * 0.54f),
+        Offset(w * 0.40f, h * 0.66f), Offset(w * 0.51f, h * 0.58f)
+    ).forEach { node ->
+        drawCircle(amber, w * 0.022f, node)
+        drawCircle(Color(0xFFFFE3B3), w * 0.010f, node)
     }
     // Intake stubs on the left, exhaust on the right.
     drawLine(amber, Offset(w * 0.02f, h * 0.44f), Offset(w * 0.10f, h * 0.44f), w * 0.045f, StrokeCap.Round)
@@ -1572,6 +1643,12 @@ private fun AskOrionCapsule(centered: HomeModule, onClick: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
+                .shadow(
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(50),
+                    ambientColor = CosmicTokens.AccentCyan.copy(alpha = 0.35f),
+                    spotColor = CosmicTokens.AccentViolet.copy(alpha = 0.55f)
+                )
                 .clip(RoundedCornerShape(50))
                 .background(CosmicTokens.SmokedGlass)
                 .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))

@@ -49,11 +49,12 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             val angle: Float, val color: Color, val alpha: Float
         )
         val wisps = listOf(
-            Wisp(0.22f, 0.18f, 0.85f, 0.42f, -24f, CosmicTokens.AccentViolet, 0.075f),
-            Wisp(0.85f, 0.34f, 0.70f, 0.38f, 18f, CosmicTokens.AccentCyan, 0.050f),
-            Wisp(0.55f, 0.58f, 0.95f, 0.34f, -12f, Color(0xFF5B4BC4), 0.060f),
-            Wisp(0.15f, 0.82f, 0.75f, 0.40f, 28f, CosmicTokens.AccentCyan, 0.038f),
-            Wisp(0.92f, 0.88f, 0.80f, 0.36f, -30f, CosmicTokens.AccentViolet, 0.055f)
+            Wisp(0.22f, 0.18f, 0.85f, 0.42f, -24f, CosmicTokens.AccentViolet, 0.11f),
+            Wisp(0.85f, 0.34f, 0.70f, 0.38f, 18f, Color(0xFF2E7FD9), 0.10f),
+            Wisp(0.55f, 0.58f, 0.95f, 0.34f, -12f, Color(0xFF5B4BC4), 0.10f),
+            Wisp(0.15f, 0.82f, 0.75f, 0.40f, 28f, Color(0xFF2E7FD9), 0.085f),
+            Wisp(0.92f, 0.88f, 0.80f, 0.36f, -30f, CosmicTokens.AccentViolet, 0.09f),
+            Wisp(0.68f, 0.12f, 0.60f, 0.36f, 10f, CosmicTokens.AccentCyan, 0.06f)
         )
         wisps.forEach { w ->
             val centre = Offset(size.width * w.cx + dx, size.height * w.cy + dy)
@@ -91,7 +92,13 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             val r = 0.45f + next() * 0.85f
             if (bright > 0.96f) {
                 drawCircle(Color.White.copy(alpha = 0.10f), r * 3.2f, Offset(x, y))
-                drawCircle(Color.White.copy(alpha = 0.75f), r, Offset(x, y))
+                drawCircle(Color.White.copy(alpha = 0.85f), r, Offset(x, y))
+                // Four-point sparkle, starlight-headliner style.
+                val arm = r * 5f
+                drawLine(Color.White.copy(alpha = 0.35f),
+                    Offset(x - arm, y), Offset(x + arm, y), 1f)
+                drawLine(Color.White.copy(alpha = 0.35f),
+                    Offset(x, y - arm), Offset(x, y + arm), 1f)
             } else {
                 drawCircle(
                     Color.White.copy(alpha = 0.07f + bright * 0.30f),
