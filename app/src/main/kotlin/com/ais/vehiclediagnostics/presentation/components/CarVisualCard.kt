@@ -100,7 +100,7 @@ private val Cyan = Color(0xFF4DD8FF)
 private val Teal = Color(0xFF2DD4BF)
 
 @Composable
-fun CarVisualCard(visual: CarVisual, modifier: Modifier = Modifier, big: Boolean = false) {
+fun CarVisualCard(visual: CarVisual, modifier: Modifier = Modifier, big: Boolean = false, showCaption: Boolean = true) {
     val shape = RoundedCornerShape(if (big) 28.dp else 22.dp)
     BoxWithConstraints(
         modifier = modifier
@@ -129,7 +129,7 @@ fun CarVisualCard(visual: CarVisual, modifier: Modifier = Modifier, big: Boolean
                 )
             }
         }
-        Column(
+if (showCaption) Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
