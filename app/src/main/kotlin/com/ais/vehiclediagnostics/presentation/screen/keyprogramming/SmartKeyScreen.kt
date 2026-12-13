@@ -1,12 +1,22 @@
 package com.ais.vehiclediagnostics.presentation.screen.keyprogramming
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,10 +35,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,38 +69,50 @@ fun SmartKeyScreen(
     viewModel: SmartKeyViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val header = smartKeyHeaderFor(state)
 
     Box(modifier = Modifier.fillMaxSize().background(BackgroundDark)) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AISTopBar(
-                title = "Program a car key",
-                subtitle = "Pre-2018 vehicles · no locksmith needed for most",
+                title = header.title,
+                subtitle = header.subtitle,
                 onBackClick = { navController.popBackStack() }
             )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (state.phase) {
-                    SmartKeyViewModel.Phase.PLUG_IN -> PlugInScreen(
-                        error = state.error,
-                        onConnect = { viewModel.onAdapterConnected() }
-                    )
-                    SmartKeyViewModel.Phase.READING -> ReadingScreen()
-                    SmartKeyViewModel.Phase.FOUND -> FoundCarScreen(
-                        state = state,
-                        onSmartKeyChanged = viewModel::onSmartKeyChanged,
-                        onHasWorkingKeyChanged = viewModel::onHasWorkingKeyChanged,
-                        onStart = viewModel::startPictures,
-                        onRetry = viewModel::retry
-                    )
-                    SmartKeyViewModel.Phase.PICTURES -> PicturesScreen(
-                        state = state,
-                        onNext = viewModel::onUserReady
-                    )
-                    SmartKeyViewModel.Phase.DONE -> DoneScreen(
-                        onDone = { navController.popBackStack() },
-                        onAnotherKey = viewModel::retry,
-                        message = state.doneMessage
-                    )
+                AnimatedContent(
+                    targetState = state.phase,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(280)) + slideInVertically(animationSpec = tween(300)) { it / 12 })
+                            .togetherWith(
+                                fadeOut(animationSpec = tween(220)) + slideOutVertically(animationSpec = tween(260)) { -it / 16 }
+                            )
+                    },
+                    label = "smart_key_phase_transition"
+                ) { phase ->
+                    when (phase) {
+                        SmartKeyViewModel.Phase.PLUG_IN -> PlugInScreen(
+                            error = state.error,
+                            onConnect = { viewModel.onAdapterConnected() }
+                        )
+                        SmartKeyViewModel.Phase.READING -> ReadingScreen()
+                        SmartKeyViewModel.Phase.FOUND -> FoundCarScreen(
+                            state = state,
+                            onSmartKeyChanged = viewModel::onSmartKeyChanged,
+                            onHasWorkingKeyChanged = viewModel::onHasWorkingKeyChanged,
+                            onStart = viewModel::startPictures,
+                            onRetry = viewModel::retry
+                        )
+                        SmartKeyViewModel.Phase.PICTURES -> PicturesScreen(
+                            state = state,
+                            onNext = viewModel::onUserReady
+                        )
+                        SmartKeyViewModel.Phase.DONE -> DoneScreen(
+                            onDone = { navController.popBackStack() },
+                            onAnotherKey = viewModel::retry,
+                            message = state.doneMessage
+                        )
+                    }
                 }
             }
         }
@@ -293,31 +317,13 @@ private fun PicturesScreen(
             style = MaterialTheme.typography.labelMedium,
             color = TextDim
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(18.dp))
 
         if (step != null) {
-            AISCard(modifier = Modifier.fillMaxWidth(), elevated = true) {
-                Text(
-                    step.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    step.instruction,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = TextSecondary
-                )
-                if (step.durationSeconds != null) {
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        formatCountdown(step.durationSeconds),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = AISBlue
-                    )
-                }
-            }
+            CoverFlowStepCarousel(
+                steps = state.steps,
+                currentStepIndex = state.currentStepIndex
+            )
         }
 
         Spacer(Modifier.weight(1f))
@@ -337,6 +343,82 @@ private fun PicturesScreen(
             LoadingSpinner(size = 28.dp)
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun CoverFlowStepCarousel(
+    steps: List<SimpleKeyGuide.Step>,
+    currentStepIndex: Int
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(currentStepIndex) {
+        if (steps.isNotEmpty()) listState.animateScrollToItem(currentStepIndex)
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val cardWidth = maxWidth * 0.78f
+        val sidePadding = (maxWidth - cardWidth) / 2
+        val viewportCenter = (listState.layoutInfo.viewportStartOffset + listState.layoutInfo.viewportEndOffset) / 2f
+
+        LazyRow(
+            state = listState,
+            userScrollEnabled = false,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = sidePadding),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(steps) { index, carouselStep ->
+                val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                val relativeDistance = itemInfo?.let {
+                    ((it.offset + (it.size / 2f)) - viewportCenter) / it.size
+                } ?: (index - currentStepIndex).toFloat()
+                val clamped = relativeDistance.coerceIn(-1.4f, 1.4f)
+                val emphasis = 1f - kotlin.math.abs(clamped).coerceIn(0f, 1f)
+
+                val targetScale = 0.84f + (0.16f * emphasis)
+                val targetAlpha = 0.42f + (0.58f * emphasis)
+                val targetRotation = -clamped * 16f
+
+                val scale by animateFloatAsState(targetValue = targetScale, animationSpec = tween(260), label = "cover_flow_scale_$index")
+                val alpha by animateFloatAsState(targetValue = targetAlpha, animationSpec = tween(260), label = "cover_flow_alpha_$index")
+                val rotation by animateFloatAsState(targetValue = targetRotation, animationSpec = tween(260), label = "cover_flow_rotation_$index")
+
+                AISCard(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .graphicsLayer {
+                            this.alpha = alpha
+                            scaleX = scale
+                            scaleY = scale
+                            rotationY = rotation
+                            cameraDistance = 32f * density
+                        },
+                    elevated = true
+                ) {
+                    Text(
+                        carouselStep.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        carouselStep.instruction,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextSecondary
+                    )
+                    if (carouselStep.durationSeconds != null) {
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            formatCountdown(carouselStep.durationSeconds),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AISBlue
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -436,3 +518,36 @@ private fun PulsingIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, c
 
 private fun formatCountdown(totalSeconds: Int): String =
     "Takes about $totalSeconds second${if (totalSeconds != 1) "s" else ""}…"
+
+private data class SmartKeyHeader(val title: String, val subtitle: String)
+
+private fun smartKeyHeaderFor(state: SmartKeyViewModel.UiState): SmartKeyHeader {
+    return when (state.phase) {
+        SmartKeyViewModel.Phase.PLUG_IN -> SmartKeyHeader(
+            title = "Program a car key",
+            subtitle = "Pre-2018 vehicles · no locksmith needed for most"
+        )
+        SmartKeyViewModel.Phase.READING -> SmartKeyHeader(
+            title = "Reading your car…",
+            subtitle = "Pulling VIN and system details"
+        )
+        SmartKeyViewModel.Phase.FOUND -> SmartKeyHeader(
+            title = state.vehicleName.ifBlank { "Car detected" },
+            subtitle = "Confirm options, then start"
+        )
+        SmartKeyViewModel.Phase.PICTURES -> {
+            val step = state.steps.getOrNull(state.currentStepIndex)
+            val title = step?.title?.ifBlank { null } ?: "Programming in progress"
+            val stepIndex = if (state.steps.isEmpty()) 0 else state.currentStepIndex + 1
+            val mode = if (state.quickModeActive) "Quick mode" else "Guided mode"
+            SmartKeyHeader(
+                title = title,
+                subtitle = "$mode · Step $stepIndex of ${state.steps.size}"
+            )
+        }
+        SmartKeyViewModel.Phase.DONE -> SmartKeyHeader(
+            title = "Finished",
+            subtitle = "Your key setup is complete"
+        )
+    }
+}
