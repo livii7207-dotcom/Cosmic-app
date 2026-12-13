@@ -151,8 +151,6 @@ import kotlinx.coroutines.launch
 // the user came from (e.g. Settings) instead of resetting to Scan.
 private object HomeCarouselState { var position: Float = HomeModule.SCAN.ordinal.toFloat() }
 
-private object HomeCarouselState { var position: Float = HomeModule.SCAN.ordinal.toFloat() }
-
 private enum class HomeModule(
     val title: String,
     val subtitle: String,
