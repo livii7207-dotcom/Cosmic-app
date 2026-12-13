@@ -81,14 +81,18 @@ class DashboardViewModel @Inject constructor(
     }
 
     init {
-        _uiState.update {
-            it.copy(
-                activeProfile = localStore.getActiveProfile(),
-                profiles = localStore.getProfiles(),
-                savedKeyCount = localStore.getSavedKeys().size,
-                lastAdapterName = localStore.getLastAdapter()?.name ?: "",
-                reports = localStore.getReports()
-            )
+        // Home must open even if stored data is unreadable: a throw
+        // in ViewModel init is an instant crash on launch.
+        runCatching {
+            _uiState.update {
+                it.copy(
+                    activeProfile = localStore.getActiveProfile(),
+                    profiles = localStore.getProfiles(),
+                    savedKeyCount = localStore.getSavedKeys().size,
+                    lastAdapterName = localStore.getLastAdapter()?.name ?: "",
+                    reports = localStore.getReports()
+                )
+            }
         }
         // Real connection state — the old dashboard showed "Connected" and a
         // tier badge from default values even with no adapter at all.
@@ -262,6 +266,7 @@ class DashboardViewModel @Inject constructor(
 
     /** Re-read the active car when coming back from My cars. */
     fun refreshActiveProfile() {
+        runCatching {
         _uiState.update {
             it.copy(
                 activeProfile = localStore.getActiveProfile(),
@@ -270,6 +275,7 @@ class DashboardViewModel @Inject constructor(
                 lastAdapterName = localStore.getLastAdapter()?.name ?: "",
                 reports = localStore.getReports()
             )
+        }
         }
     }
 

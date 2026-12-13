@@ -191,7 +191,17 @@ class LocalStore @Inject constructor(
 
     fun getLastAdapter(): LastAdapter? {
         val json = prefs.getString(KEY_LAST_ADAPTER, null) ?: return null
-        return try { gson.fromJson(json, LastAdapter::class.java) } catch (_: Exception) { null }
+        val parsed = try {
+            gson.fromJson(json, LastAdapter::class.java)
+        } catch (_: Exception) { null } ?: return null
+        // Gson leaves fields added in later builds null inside
+        // non-null Kotlin types; using one (name.ifBlank) NPEs.
+        return parsed.copy(
+            type = parsed.type ?: "",
+            name = parsed.name ?: "",
+            address = parsed.address ?: "",
+            host = parsed.host ?: ""
+        )
     }
 
     fun saveLastAdapter(adapter: LastAdapter) {
@@ -226,7 +236,16 @@ class LocalStore @Inject constructor(
     // ── Vehicle profiles (family / fleet) ──
 
     fun getProfiles(): List<VehicleProfile> =
-        readList(KEY_PROFILES, object : TypeToken<List<VehicleProfile>>() {}.type)
+        readList<VehicleProfile>(KEY_PROFILES, object : TypeToken<List<VehicleProfile>>() {}.type)
+            .map { profile ->
+                profile.copy(
+                    id = profile.id ?: "",
+                    nickname = profile.nickname ?: "",
+                    vin = profile.vin ?: "",
+                    year = profile.year ?: "",
+                    carDescription = profile.carDescription ?: ""
+                )
+            }
 
     fun saveProfile(profile: VehicleProfile) {
         val updated = getProfiles().filter { it.id != profile.id } + profile
@@ -271,7 +290,10 @@ class LocalStore @Inject constructor(
     // ── Trips ──
 
     fun getTrips(): List<TripRecord> =
-        readList(KEY_TRIPS, object : TypeToken<List<TripRecord>>() {}.type)
+        readList<TripRecord>(KEY_TRIPS, object : TypeToken<List<TripRecord>>() {}.type)
+            .map { trip ->
+                trip.copy(id = trip.id ?: "", vin = trip.vin ?: "")
+            }
 
     fun addTrip(trip: TripRecord) {
         val updated = (listOf(trip) + getTrips()).take(MAX_TRIPS)
@@ -293,9 +315,18 @@ class LocalStore @Inject constructor(
             raw // legacy plaintext, migrated below
         }
         val keys = try {
-            gson.fromJson<List<SavedKey>>(
+            (gson.fromJson<List<SavedKey>>(
                 json, object : TypeToken<List<SavedKey>>() {}.type
-            ) ?: emptyList()
+            ) as List<SavedKey?>?)?.filterNotNull()?.map { key ->
+                key.copy(
+                    id = key.id ?: "",
+                    nickname = key.nickname ?: "",
+                    carDescription = key.carDescription ?: "",
+                    vin = key.vin ?: "",
+                    keyType = key.keyType ?: "",
+                    cutCode = key.cutCode ?: ""
+                )
+            } ?: emptyList()
         } catch (_: Exception) {
             emptyList()
         }
@@ -320,7 +351,17 @@ class LocalStore @Inject constructor(
     // ── Saved scan / VIN reports (garage drawer) ──
 
     fun getReports(): List<SavedReport> =
-        readList(KEY_REPORTS, object : TypeToken<List<SavedReport>>() {}.type)
+        readList<SavedReport>(KEY_REPORTS, object : TypeToken<List<SavedReport>>() {}.type)
+            .map { report ->
+                report.copy(
+                    id = report.id ?: "",
+                    vin = report.vin ?: "",
+                    vehicleLabel = report.vehicleLabel ?: "",
+                    codes = (report.codes as List<String?>?)
+                        ?.filterNotNull() ?: emptyList(),
+                    summary = report.summary ?: ""
+                )
+            }
 
     fun addReport(report: SavedReport) {
         writeList(KEY_REPORTS, (listOf(report) + getReports()).take(MAX_REPORTS))
@@ -346,7 +387,10 @@ class LocalStore @Inject constructor(
     private fun <T> readList(key: String, type: java.lang.reflect.Type): List<T> {
         val json = prefs.getString(key, null) ?: return emptyList()
         return try {
-            gson.fromJson<List<T>>(json, type) ?: emptyList()
+            // Stored JSON from older builds can contain null
+            // elements; drop them instead of crashing on use.
+            (gson.fromJson<List<T>>(json, type) as List<T?>?)
+                ?.filterNotNull() ?: emptyList()
         } catch (_: Exception) {
             emptyList()
         }
