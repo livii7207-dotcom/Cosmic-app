@@ -24,6 +24,10 @@ import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 // Deep near-black, faint nebula wisps at very low opacity, tiny pinpoint
 // stars, orbital rings barely visible. Subtle is the whole point — the
 // cards and telemetry carry the screen, this just sets the tone.
+// Everything drifts very slowly on ONE shared clock (wisps fastest,
+// stars at parallax depth, rings still), with a whisper of star
+// twinkle derived from that same clock — no per-star animations.
+// Reduced motion (motionOn = false) freezes the whole sky.
 
 @Composable
 fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
@@ -32,7 +36,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
         initialValue = 0f,
         targetValue = if (motionOn) 1f else 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 48_000, easing = LinearEasing),
+            animation = tween(durationMillis = 72_000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "nebula_drift"
@@ -56,8 +60,13 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             Wisp(0.92f, 0.88f, 0.80f, 0.36f, -30f, CosmicTokens.AccentViolet, 0.09f),
             Wisp(0.68f, 0.12f, 0.60f, 0.36f, 10f, CosmicTokens.AccentCyan, 0.06f)
         )
-        wisps.forEach { w ->
-            val centre = Offset(size.width * w.cx + dx, size.height * w.cy + dy)
+        wisps.forEachIndexed { index, w ->
+            // Nearer wisps drift a touch more than farther ones.
+            val depth = 0.55f + (index % 3) * 0.30f
+            val centre = Offset(
+                size.width * w.cx + dx * depth,
+                size.height * w.cy + dy * depth
+            )
             val radius = size.width * w.rx
             rotate(degrees = w.angle, pivot = centre) {
                 scale(scaleX = 1f, scaleY = w.squash, pivot = centre) {
@@ -86,13 +95,21 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             return ((seed ushr 33) % 10000L) / 10000f
         }
         repeat(230) {
-            val x = next() * size.width
-            val y = next() * size.height
+            // Stars sit at parallax depth: they drift slower than the
+            // nebula and wrap around the edges so the sky never empties.
+            val rawX = next() * size.width + dx * 0.35f
+            val rawY = next() * size.height + dy * 0.20f
+            val x = ((rawX % size.width) + size.width) % size.width
+            val y = ((rawY % size.height) + size.height) % size.height
             val bright = next()
             val r = 0.45f + next() * 0.85f
+            // Subtle twinkle from the shared clock + per-star phase.
+            val phase = next()
+            val twinkle = 0.78f + 0.22f *
+                kotlin.math.sin(phase * 6.283f + drift * 12.566f)
             if (bright > 0.96f) {
                 drawCircle(Color.White.copy(alpha = 0.10f), r * 3.2f, Offset(x, y))
-                drawCircle(Color.White.copy(alpha = 0.85f), r, Offset(x, y))
+                drawCircle(Color.White.copy(alpha = 0.85f * twinkle), r, Offset(x, y))
                 // Four-point sparkle, starlight-headliner style.
                 val arm = r * 5f
                 drawLine(Color.White.copy(alpha = 0.35f),
@@ -101,7 +118,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                     Offset(x, y - arm), Offset(x, y + arm), 1f)
             } else {
                 drawCircle(
-                    Color.White.copy(alpha = 0.07f + bright * 0.30f),
+                    Color.White.copy(alpha = (0.07f + bright * 0.30f) * twinkle),
                     r, Offset(x, y)
                 )
             }
