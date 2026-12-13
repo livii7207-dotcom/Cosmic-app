@@ -146,6 +146,15 @@ struct ConnectionView: View {
             }
             .padding(.horizontal)
 
+            if vm.model.hasLastWiFiAdapter, !obdManager.connectionState.isConnected {
+                lastAdapterCard(
+                    name: vm.model.lastWiFiAdapterName ?? "WiFi adapter",
+                    detail: vm.model.autoConnectEnabled
+                        ? "Auto-connect is on (Settings). Cosmic reconnects to it on launch when your iPhone is on its WiFi network."
+                        : "Auto-connect is off (Settings). Join its WiFi network, then tap Reconnect."
+                )
+            }
+
             infoBox(
                 icon: "info.circle",
                 text: "Connect your iPhone to the OBD adapter's WiFi network first, then tap Connect. Most WiFi adapters use host 192.168.0.10 on port 35000."
@@ -175,31 +184,13 @@ struct ConnectionView: View {
                 text: "Bluetooth LE adapters only (OBDLink MX+, Viecar, OBDII BLE). Classic-Bluetooth-only adapters won't appear on iPhone — Apple requires MFi certification for those. WiFi adapters still work: use the WiFi tab."
             )
 
-            if vm.model.hasLastAdapter, !obdManager.connectionState.isConnected {
-                HStack(spacing: 12) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundColor(AppTheme.neonBlue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Last adapter: \(vm.model.lastAdapterName ?? "BLE adapter")")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(AppTheme.textPrimary)
-                        Text(vm.model.autoConnectEnabled
-                             ? "Auto-connect is on (Settings). Cosmic reconnects to it when it's in range."
-                             : "Auto-connect is off (Settings). Tap Reconnect to use it again.")
-                            .font(.system(size: 12))
-                            .foregroundColor(AppTheme.textSecondary)
-                    }
-                    Spacer()
-                    Button("Reconnect") {
-                        Task { await vm.model.reconnectLastAdapter() }
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(AppTheme.neonBlue)
-                    .disabled(isConnecting)
-                }
-                .padding()
-                .cosmicCard()
-                .padding(.horizontal)
+            if vm.model.hasLastBLEAdapter, !obdManager.connectionState.isConnected {
+                lastAdapterCard(
+                    name: vm.model.lastBLEAdapterName ?? "BLE adapter",
+                    detail: vm.model.autoConnectEnabled
+                        ? "Auto-connect is on (Settings). Cosmic reconnects to it when it's in range."
+                        : "Auto-connect is off (Settings). Tap Reconnect to use it again."
+                )
             }
 
             if vm.model.discoveredDevices.isEmpty {
@@ -281,8 +272,10 @@ struct ConnectionView: View {
 
     private var disconnectSection: some View {
         Group {
-            if obdManager.connectionState.isConnected || obdManager.isDemoMode {
-                CosmicButton(title: "Disconnect", icon: "xmark.circle", style: .destructive) {
+            // Also while connecting, so an auto-connect attempt can
+            // be cancelled instead of waited out.
+            if obdManager.connectionState.isConnected || obdManager.isDemoMode || isConnecting {
+                CosmicButton(title: isConnecting ? "Cancel / Disconnect" : "Disconnect", icon: "xmark.circle", style: .destructive) {
                     vm.model.disconnect()
                 }
                 .padding(.horizontal)
@@ -291,6 +284,31 @@ struct ConnectionView: View {
     }
 
     // MARK: - Helpers
+
+    private func lastAdapterCard(name: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "clock.arrow.circlepath")
+                .foregroundColor(AppTheme.neonBlue)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Last adapter: \(name)")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(AppTheme.textPrimary)
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.textSecondary)
+            }
+            Spacer()
+            Button("Reconnect") {
+                Task { await vm.model.reconnectLastAdapter() }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(AppTheme.neonBlue)
+            .disabled(isConnecting)
+        }
+        .padding()
+        .cosmicCard()
+        .padding(.horizontal)
+    }
 
     private func infoBox(icon: String, text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {

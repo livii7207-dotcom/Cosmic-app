@@ -2,10 +2,14 @@ import Foundation
 
 // MARK: - Health score (0-100, from real readings only)
 //
-// Start at 100 and take points off for things the car actually reported:
-// fault codes, battery voltage, coolant temperature, and unfinished
-// readiness monitors. Anything we could not read is shown as "Not read
-// yet" and costs nothing — never guessed.
+// Ported from Android HealthScoreCalculator: start at 100 and take
+// points off only for things the car actually reported — fault codes,
+// the check-engine light, unfinished readiness monitors, battery
+// voltage, overheating coolant. A score needs a real scan: fault
+// codes read, check-engine light read, and emissions checks read.
+// Anything missing means no score at all (scoreValue == nil) — never
+// a 100, or a capped guess, for a car that was never properly read.
+// Battery and coolant stay optional: not reading them costs nothing.
 
 struct HealthScoreRow {
     var label: String
@@ -14,23 +18,23 @@ struct HealthScoreRow {
 }
 
 struct HealthScore {
-    var score: Int
+    /// Nil when the scan didn't finish — the UI says so instead of scoring.
+    var scoreValue: Int?
     var verdict: String
     var rows: [HealthScoreRow]
-    /// True when a read failed, so the score is incomplete: it is capped
-    /// and never presented as clear, even if nothing bad was found.
-    var readFailed: Bool = false
+    /// What couldn't be read, when scoreValue is nil.
+    var missing: [String] = []
 
-    /// Rows that cost points — shown behind "See why" on the home feed.
+    /// Legacy non-optional accessor for callers that predate the
+    /// nullable score (home feed). 0 here means "no score" — new
+    /// code must use scoreValue and show the verdict, not this.
+    var score: Int { scoreValue ?? 0 }
+
+    /// True when a required read failed, so there is no score.
+    var readFailed: Bool { scoreValue == nil }
+
+    /// Rows that cost points — shown behind "See why".
     var deductions: [HealthScoreRow] { rows.filter { $0.pointsLost > 0 } }
-
-    /// Labels of things the car never reported — shown as "Couldn't read".
-    var missing: [String] {
-        rows.filter {
-            $0.text.contains("Not read") || $0.text.contains("Not checked")
-                || $0.text.contains("Couldn't read")
-        }.map { $0.label }
-    }
 
     static func compute(
         scan: ScanResult,
@@ -38,200 +42,167 @@ struct HealthScore {
         coolantTempC: Double?,
         incompleteMonitors: Int?
     ) -> HealthScore {
-        var score = 100
+        var missing: [String] = []
+        if !scan.dtcsRead { missing.append("Fault codes") }
+        if scan.milUnknown { missing.append("Check-engine light") }
+        if incompleteMonitors == nil { missing.append("Emissions checks") }
+        if !missing.isEmpty {
+            return HealthScore(
+                scoreValue: nil,
+                verdict: "Not read yet — the scan didn't finish.",
+                rows: missing.map {
+                    HealthScoreRow(label: $0, text: "Couldn't read", pointsLost: 0)
+                },
+                missing: missing
+            )
+        }
+
         var rows: [HealthScoreRow] = []
+        var score = 100
 
-        // Fault codes — but a failed read is "couldn't read", never "none".
-        var codePoints = 0
-        var faultCodesText: String
-        if scan.dtcReadFailed {
-            faultCodesText = "Couldn't read the fault codes — try the check again"
-        } else if scan.totalDTCs == 0 {
-            faultCodesText = "No fault codes"
-        } else {
-            faultCodesText = "\(scan.totalDTCs) code\(scan.totalDTCs == 1 ? "" : "s")"
-                + (scan.hasCritical ? " — one is critical" : "")
-        }
-        for dtc in scan.allDTCs {
-            switch dtc.severity {
-            case .critical: codePoints += 30
-            case .high:     codePoints += 20
-            case .medium:   codePoints += 10
-            case .low:      codePoints += 3
-            case .unknown:  codePoints += 5
+        // Fault codes, grouped by how urgent they are (cap 50 total).
+        var dtcLost = 0
+        for severity in DTCSeverity.allCases {
+            let dtcs = scan.allDTCs.filter { $0.severity == severity }
+            if dtcs.isEmpty { continue }
+            let each: Int
+            let word: String
+            switch severity {
+            case .critical: each = 25; word = "serious"
+            case .high:     each = 15; word = "needs attention soon"
+            case .medium:   each = 10; word = "worth checking"
+            case .low:      each = 5; word = "minor"
+            case .unknown:  each = 5; word = "unclear"
+            }
+            let lost = max(0, min(each * dtcs.count, 50 - dtcLost))
+            if lost > 0 {
+                dtcLost += lost
+                rows.append(HealthScoreRow(
+                    label: "Fault codes",
+                    text: "\(dtcs.count) \(word) fault code\(dtcs.count != 1 ? "s" : "")",
+                    pointsLost: lost
+                ))
             }
         }
-        // Pending codes count a little less (they may clear on their own).
-        if !scan.pendingDTCs.isEmpty {
-            codePoints = codePoints - scan.pendingDTCs.count * 5
-        }
-        codePoints = max(0, codePoints)
-        score -= codePoints
-        rows.append(HealthScoreRow(
-            label: "Fault codes",
-            text: faultCodesText,
-            pointsLost: codePoints
-        ))
+        score -= dtcLost
 
-        // Check-engine light on its own is a warning even with no codes read.
-        // A failed light read is unknown — it costs nothing, but the score
-        // is capped below (see readFailed) so it never reads as clear.
-        if scan.milUnknown {
-            rows.append(HealthScoreRow(label: "Check-engine light", text: "Couldn't read", pointsLost: 0))
-        } else if scan.milOn {
-            score -= 5
-            rows.append(HealthScoreRow(label: "Check-engine light", text: "On", pointsLost: 5))
-        }
-
-        // Battery voltage (control-module voltage from the car)
-        if batteryVoltage <= 0 {
-            rows.append(HealthScoreRow(label: "Battery", text: "Not read yet", pointsLost: 0))
-        } else if batteryVoltage < 11.5 {
-            score -= 15
-            rows.append(HealthScoreRow(label: "Battery", text: String(format: "%.1fV — low, may not start", batteryVoltage), pointsLost: 15))
-        } else if batteryVoltage < 12.2 {
-            score -= 5
-            rows.append(HealthScoreRow(label: "Battery", text: String(format: "%.1fV — a bit low", batteryVoltage), pointsLost: 5))
-        } else if batteryVoltage > 15.0 {
+        // Check-engine light.
+        if scan.milOn {
             score -= 10
-            rows.append(HealthScoreRow(label: "Battery", text: String(format: "%.1fV — too high", batteryVoltage), pointsLost: 10))
-        } else {
-            rows.append(HealthScoreRow(label: "Battery", text: String(format: "%.1fV — looks fine", batteryVoltage), pointsLost: 0))
+            rows.append(HealthScoreRow(
+                label: "Check-engine light", text: "On", pointsLost: 10))
         }
 
-        // Coolant temperature
-        if let temp = coolantTempC {
-            if temp < 70 {
-                score -= 3
-                rows.append(HealthScoreRow(label: "Coolant", text: String(format: "%.0f°C — running cool", temp), pointsLost: 3))
-            } else if temp > 110 {
-                score -= 10
-                rows.append(HealthScoreRow(label: "Coolant", text: String(format: "%.0f°C — running hot", temp), pointsLost: 10))
-            } else {
-                rows.append(HealthScoreRow(label: "Coolant", text: String(format: "%.0f°C — normal", temp), pointsLost: 0))
-            }
-        } else {
-            rows.append(HealthScoreRow(label: "Coolant", text: "Not read yet", pointsLost: 0))
-        }
-
-        // Readiness monitors
-        if let incomplete = incompleteMonitors {
-            let lost = min(15, incomplete * 5)
+        // Readiness monitors not finished yet.
+        let incomplete = incompleteMonitors ?? 0
+        if incomplete > 0 {
+            let lost = min(incomplete * 3, 15)
             score -= lost
             rows.append(HealthScoreRow(
                 label: "Emissions checks",
-                text: incomplete == 0 ? "All finished" : "\(incomplete) not finished yet",
+                text: "\(incomplete) emissions check\(incomplete != 1 ? "s" : "") not finished yet",
                 pointsLost: lost
             ))
-        } else {
-            rows.append(HealthScoreRow(label: "Emissions checks", text: "Not checked yet", pointsLost: 0))
+        }
+
+        // Battery. batteryVoltage <= 0 means not read — costs nothing.
+        if batteryVoltage > 0 {
+            if batteryVoltage < 11.8 {
+                score -= 15
+                rows.append(HealthScoreRow(
+                    label: "Battery",
+                    text: String(format: "Battery low (%.1f V)", batteryVoltage),
+                    pointsLost: 15))
+            } else if batteryVoltage < 12.4 {
+                score -= 8
+                rows.append(HealthScoreRow(
+                    label: "Battery",
+                    text: String(format: "Battery a bit low (%.1f V)", batteryVoltage),
+                    pointsLost: 8))
+            }
+        }
+
+        // Coolant: only overheating costs points. A cold engine is
+        // just warming up — normal, not a fault.
+        if let temp = coolantTempC, temp > 110.0 {
+            score -= 15
+            rows.append(HealthScoreRow(
+                label: "Coolant",
+                text: String(format: "Engine overheating (%.0f°C)", temp),
+                pointsLost: 15))
         }
 
         score = max(0, min(100, score))
-        let readFailed = scan.dtcReadFailed || scan.milUnknown
-        if readFailed {
-            // An incomplete check must not read as clear or 100.
-            score = min(score, 69)
-        }
         let verdict: String
-        if readFailed {
-            verdict = "Check incomplete — try again"
-        } else {
-            switch score {
-            case 90...100: verdict = "Looks good"
-            case 70..<90:  verdict = "Needs a look soon"
-            case 50..<70:  verdict = "Get it checked"
-            default:        verdict = "Get help soon — don't ignore this"
-            }
+        switch score {
+        case 90...100: verdict = "Great shape"
+        case 75..<90:  verdict = "Good — a few things to watch"
+        case 50..<75:  verdict = "Needs attention"
+        default:       verdict = "Get it checked soon"
         }
-        return HealthScore(score: score, verdict: verdict, rows: rows, readFailed: readFailed)
+        return HealthScore(scoreValue: score, verdict: verdict, rows: rows)
     }
 }
 
-// MARK: - Plain-English DTC info + rough shop-cost estimate
+// MARK: - Plain-English DTC guide (ported from Android DtcGuide)
 //
-// Costs are wide ranges, always labelled "estimate". They are not quotes:
-// the real price depends on the car, the part, and the shop.
+// From DtcDatabase (generic SAE definitions + generic common
+// causes). Unknown or manufacturer-specific codes are labelled as
+// such — never guessed. No cost estimate: a code alone cannot
+// price a repair.
 
 struct DTCInfo {
+    var title: String
     var plainEnglish: String
     var urgency: String
+    var possibleCauses: [String]
+    /// Honest non-estimate, kept under the old name for callers.
     var costRange: String
 
-    static let estimateNote = "Estimate — the real price depends on the car and the shop."
+    static let estimateNote = "No estimate from the code alone — get a quote after diagnosis."
 
     static func info(for dtc: DTC) -> DTCInfo {
-        let plain = plainText(for: dtc)
+        let definition = DtcDatabase.lookup(dtc.code)
+        let plain: String
+        if let definition {
+            plain = "\(definition.title). \(definition.plainEnglish) "
+                + "The code alone doesn't say which part failed — "
+                + "a mechanic needs to check it to know the exact cause."
+        } else if !dtc.description.isEmpty {
+            plain = dtc.description
+        } else if dtc.isManufacturerSpecific {
+            plain = "This is a manufacturer-specific code — only your car's "
+                + "maker defines it, so Cosmic doesn't guess at its "
+                + "meaning. A shop with the maker's service information "
+                + "can identify it."
+        } else {
+            plain = "Cosmic doesn't have a definition for this code yet, so "
+                + "it won't guess. The code alone doesn't say which "
+                + "part failed — a mechanic needs to check it."
+        }
+
         let urgency: String
         switch dtc.severity {
-        case .critical: urgency = "Stop driving — get help now."
-        case .high:     urgency = "Book a shop visit soon — within days."
-        case .medium:   urgency = "Get it checked in the next couple of weeks."
-        case .low:      urgency = "Not urgent — mention it at your next service."
-        case .unknown:  urgency = "Ask a mechanic — the code alone doesn't say enough."
+        case .critical, .high:
+            urgency = "High — get it checked soon"
+        case .medium:
+            urgency = "Medium — book a visit when you can"
+        case .low:
+            urgency = "Low — keep an eye on it"
+        case .unknown:
+            urgency = "Not sure — ask a mechanic"
         }
-        let cost: String
-        switch dtc.severity {
-        case .critical: cost = "$500–$2,500+"
-        case .high:     cost = "$200–$1,200"
-        case .medium:   cost = "$100–$600"
-        case .low:      cost = "$50–$300"
-        case .unknown:  cost = "$100–$500 — needs a check first"
-        }
-        return DTCInfo(plainEnglish: plain, urgency: urgency, costRange: cost)
-    }
 
-    private static func plainText(for dtc: DTC) -> String {
-        switch dtc.code {
-        case "P0300":
-            return "The engine is misfiring on more than one cylinder — it's stumbling instead of running smoothly."
-        case "P0301", "P0302", "P0303", "P0304", "P0305", "P0306", "P0307", "P0308":
-            return "One cylinder in the engine isn't firing properly — often a spark plug or ignition coil."
-        case "P0171", "P0174":
-            return "The engine is running too lean — it's getting too much air or not enough fuel."
-        case "P0172", "P0175":
-            return "The engine is running too rich — it's getting too much fuel."
-        case "P0420", "P0430":
-            return "The catalytic converter isn't cleaning the exhaust well enough. It may be worn out."
-        case "P0442", "P0455", "P0456":
-            return "There's a small leak in the fuel vapour system — often just a loose or worn gas cap."
-        case "P0128":
-            return "The engine is taking too long to warm up — often a thermostat that's stuck open."
-        case "P0401":
-            return "Not enough exhaust gas is being recirculated — often a clogged EGR passage or valve."
-        case "P0101", "P0102":
-            return "The air-flow sensor readings look wrong — the engine may not know how much air is coming in."
-        case "P0113":
-            return "The intake air temperature reading looks wrong — often a sensor or wiring problem."
-        case "P0115", "P0125":
-            return "The coolant temperature reading looks wrong — often a sensor or thermostat problem."
-        case "P0135", "P0141", "P0155":
-            return "An oxygen sensor heater isn't working — the sensor is slow to warm up."
-        case "P0335":
-            return "The crankshaft position sensor signal is missing — the engine may not start or may stall."
-        case "P0340":
-            return "The camshaft position sensor signal is missing — the engine may run rough or not start."
-        case "P0500":
-            return "The vehicle speed sensor signal is missing — the speedometer and transmission may act up."
-        case "P0507":
-            return "The engine is idling too fast — often a vacuum leak or a dirty throttle."
-        case "P0700":
-            return "The transmission computer has stored a fault — the transmission needs its own check."
-        case "P0730", "P0740", "P0741", "P0750":
-            return "The transmission isn't shifting the way it should — this needs a transmission check."
-        case "P0606":
-            return "The engine computer itself is reporting an internal fault."
-        case "P0440":
-            return "There's a fault in the fuel vapour system — often the gas cap or a small leak."
-        default:
-            break
-        }
-        if !dtc.description.isEmpty { return dtc.description }
-        switch dtc.system {
-        case .powertrain: return "Engine or transmission problem."
-        case .chassis:    return "Brakes, steering, or suspension problem."
-        case .body:       return "Body electrics problem — windows, locks, lights, or airbag area."
-        case .network:    return "The computers in the car aren't talking to each other properly."
-        }
+        return DTCInfo(
+            title: definition?.title ?? dtc.description,
+            plainEnglish: plain,
+            urgency: urgency,
+            possibleCauses: definition?.commonCauses ?? dtc.possibleCauses,
+            // No invented cost bands: the same code can be a loose
+            // gas cap or a major repair. Honest answer only.
+            costRange: "Repair cost can't be estimated from the "
+                + "code alone — it depends on the actual cause, the car, "
+                + "and the shop. Get a quote after diagnosis."
+        )
     }
 }

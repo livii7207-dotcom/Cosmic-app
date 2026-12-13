@@ -22,7 +22,7 @@ struct KeyVaultView: View {
                         Text("No keys saved yet")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundColor(AppTheme.textPrimary)
-                        Text("Save a photo of each key and which car it's for, so a locksmith has what they need.")
+                        Text("Save a photo of each key and which car it's for, so a locksmith has what they need. Saved keys, cut codes and photos are encrypted on this phone only.")
                             .font(.system(size: 14))
                             .foregroundColor(AppTheme.textSecondary)
                             .multilineTextAlignment(.center)
@@ -32,6 +32,16 @@ struct KeyVaultView: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 10) {
+                            if let error = store.lastError {
+                                Text(error)
+                                    .font(.system(size: 13))
+                                    .foregroundColor(AppTheme.statusWarning)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            Text("Encrypted on this phone only — photos and cut codes never leave it.")
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textDim)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             ForEach(store.entries) { entry in
                                 Button { selectedEntry = entry } label: {
                                     keyRow(entry)

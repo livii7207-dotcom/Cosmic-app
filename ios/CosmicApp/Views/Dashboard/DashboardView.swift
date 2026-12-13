@@ -924,7 +924,7 @@ struct DashboardView: View {
         case .scan:
             if vm.hasScanned {
                 second = StatusRowData(
-                    text: "Health \(vm.healthScore.score) · \(vm.healthScore.verdict)",
+                    text: vm.healthScore.scoreValue.map { "Health \($0) · \(vm.healthScore.verdict)" } ?? "Health — · \(vm.healthScore.verdict)",
                     color: Color(hex: "4FD1FF"), destination: .liveData
                 )
             } else {

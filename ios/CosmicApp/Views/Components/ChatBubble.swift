@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ImageIO
 
 struct ChatBubble: View {
     let message: ChatMessage
@@ -75,6 +76,15 @@ struct ChatBubble: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 16))
 
+                // Mixed text + image chat: direct HTTPS image links
+                // in the reply render as images under the text, once
+                // the text has finished streaming in.
+                if !isUser && streamComplete {
+                    ForEach(message.imageURLs, id: \.absoluteString) { imageURL in
+                        RemoteImageBubble(url: imageURL)
+                    }
+                }
+
                 // One labeled diagram under a reply that explains a
                 // part, once the text has finished streaming in.
                 if !isUser && streamComplete,
@@ -128,6 +138,174 @@ struct ChatBubble: View {
                 onStreamProgress?()
             }
         }
+    }
+}
+
+/// One image from an ORION reply. The URL came from model output,
+/// so it is fetched only through OrionRemoteImageLoader's guards
+/// (HTTPS-only, public host, redirect checks, timeouts, size and
+/// pixel caps); anything else shows the honest error state.
+private struct RemoteImageBubble: View {
+    let url: URL
+
+    private enum Phase {
+        case loading
+        case loaded(UIImage)
+        case failed
+    }
+
+    @State private var phase: Phase = .loading
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(AppTheme.chatAssistantBubble.opacity(0.2))
+            switch phase {
+            case .loaded(let image):
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .accessibilityLabel("Assistant image response")
+            case .loading:
+                VStack(spacing: 6) {
+                    ProgressView()
+                    Text("Loading image...")
+                        .font(.system(size: 11))
+                        .foregroundColor(AppTheme.textDim)
+                }
+            case .failed:
+                Text("Couldn't load image.")
+                    .font(.system(size: 11))
+                    .foregroundColor(AppTheme.textDim)
+                    .padding(.horizontal, 8)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: 285)
+        .frame(height: 170)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(AppTheme.purple.opacity(0.35), lineWidth: 1)
+        )
+        .task(id: url) {
+            phase = .loading
+            do {
+                phase = .loaded(try await OrionRemoteImageLoader.load(url))
+            } catch {
+                if !Task.isCancelled {
+                    phase = .failed
+                }
+            }
+        }
+    }
+}
+
+/// Fetches a model-supplied image URL with hard limits, mirroring
+/// Android's RemoteImageBubble (HTTPS only, 8s timeouts, 6MB cap)
+/// and adding what the platform needs here: redirects may not
+/// downgrade to http or wander onto the local network, the body
+/// is streamed so an oversized response is cut off at the cap
+/// instead of downloaded whole, and the decoded pixel size is
+/// capped so a small file can't expand into a huge bitmap.
+private enum OrionRemoteImageLoader {
+    static let maxBytes = 6 * 1024 * 1024
+    static let maxPixelDimension = 8192
+    static let maxPixels = 32 * 1024 * 1024
+
+    enum LoadError: Error {
+        case rejected
+        case tooLarge
+        case notAnImage
+    }
+
+    /// Refuses any redirect that is not itself an allowed HTTPS
+    /// image URL, and caps the chain length.
+    private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
+        private var redirectCount = 0
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            redirectCount += 1
+            guard redirectCount <= 3,
+                  let url = request.url,
+                  OrionImageURLValidator.isAllowedImageURL(url)
+            else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler(request)
+        }
+    }
+
+    static func load(_ url: URL) async throws -> UIImage {
+        guard OrionImageURLValidator.isAllowedImageURL(url) else {
+            throw LoadError.rejected
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 16
+        config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = 2
+        let session = URLSession(
+            configuration: config,
+            delegate: RedirectGuard(),
+            delegateQueue: nil
+        )
+        defer { session.finishTasksAndInvalidate() }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let finalURL = http.url,
+              OrionImageURLValidator.isAllowedImageURL(finalURL)
+        else { throw LoadError.rejected }
+        if let mime = http.mimeType, !mime.hasPrefix("image/"),
+           mime != "application/octet-stream" {
+            throw LoadError.notAnImage
+        }
+        if http.expectedContentLength > Int64(maxBytes) {
+            throw LoadError.tooLarge
+        }
+
+        var data = Data()
+        data.reserveCapacity(min(maxBytes, max(0, Int(http.expectedContentLength))))
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count > maxBytes {
+                throw LoadError.tooLarge
+            }
+        }
+        return try decode(data)
+    }
+
+    private static func decode(_ data: Data) throws -> UIImage {
+        // Check the pixel dimensions from the header before a
+        // full decode allocates the bitmap.
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+               as? NSDictionary,
+           let width = properties[kCGImagePropertyPixelWidth] as? Int,
+           let height = properties[kCGImagePropertyPixelHeight] as? Int {
+            guard width > 0, height > 0,
+                  width <= maxPixelDimension,
+                  height <= maxPixelDimension,
+                  width * height <= maxPixels
+            else { throw LoadError.tooLarge }
+        }
+        guard let image = UIImage(data: data) else {
+            throw LoadError.notAnImage
+        }
+        return image
     }
 }
 

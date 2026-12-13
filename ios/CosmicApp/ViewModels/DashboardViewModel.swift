@@ -75,15 +75,26 @@ final class DashboardViewModel: ObservableObject {
             if let emissions = try? await obd.readEmissionsStatus() {
                 incompleteMonitors = emissions.incompleteMonitors.count
             }
+            // Saved report for the garage drawer (Android dedupe/cap);
+            // demo scans are not real cars and are never saved.
+            if !obd.isDemoMode {
+                SavedReportStore.shared.saveScanReport(
+                    scan: result,
+                    vin: obd.session.vehicleInfo.vin,
+                    vehicleLabel: obd.session.vehicleInfo.displayName
+                )
+            }
             // Remember this car's health for the family / fleet list.
-            let score = healthScore
-            VehicleStore.shared.updateHealth(
-                vin: obd.session.vehicleInfo.vin,
-                score: score.score,
-                dtcCount: result.totalDTCs,
-                batteryLow: obd.batteryVoltage > 0 && obd.batteryVoltage < 11.5,
-                readinessIncomplete: (incompleteMonitors ?? 0) > 0
-            )
+            // No score (scan didn't finish) stores nothing — never a 0.
+            if let scoreValue = healthScore.scoreValue {
+                VehicleStore.shared.updateHealth(
+                    vin: obd.session.vehicleInfo.vin,
+                    score: scoreValue,
+                    dtcCount: result.totalDTCs,
+                    batteryLow: obd.batteryVoltage > 0 && obd.batteryVoltage < 11.8,
+                    readinessIncomplete: (incompleteMonitors ?? 0) > 0
+                )
+            }
             await analyzeHealth()
         } catch {
             errorMessage = error.localizedDescription
@@ -112,6 +123,7 @@ final class DashboardViewModel: ObservableObject {
         case .monitor:   return AppTheme.statusWarning
         case .attention: return AppTheme.statusWarning
         case .critical:  return AppTheme.statusCritical
+        case .unknown:   return AppTheme.statusWarning
         }
     }
 
@@ -121,6 +133,7 @@ final class DashboardViewModel: ObservableObject {
         case .monitor:   return "exclamationmark.triangle.fill"
         case .attention: return "exclamationmark.triangle.fill"
         case .critical:  return "xmark.circle.fill"
+        case .unknown:   return "questionmark.circle.fill"
         }
     }
 }

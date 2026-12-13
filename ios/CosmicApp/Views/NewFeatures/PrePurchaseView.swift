@@ -152,7 +152,7 @@ struct PrePurchaseView: View {
             Text("Free check through NICB VINCheck (the insurance industry lookup). It covers vehicles reported stolen and not recovered, and salvage / total-loss reports from insurers.")
                 .font(.system(size: 14))
                 .foregroundColor(AppTheme.textSecondary)
-            Text("What it doesn't cover: not every theft gets reported, and it won't show title brands (salvage/flood titles) or odometer problems — that's a paid NMVTIS title-history report. Cosmic itself can't verify stolen status.")
+            Text("What it doesn't cover: not every theft gets reported, and it won't show title brands (salvage/flood titles), odometer problems, or recalls — title history is a paid NMVTIS report. Cosmic itself can't verify stolen status, and title, odometer, recalls & value aren't checked in this report either — a VIN alone can't prove them.")
                 .font(.system(size: 14))
                 .foregroundColor(AppTheme.textSecondary)
 
@@ -237,7 +237,7 @@ struct PrePurchaseView: View {
     private var resultCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("\(score.score)/100")
+                Text(score.scoreValue.map { "\($0)/100" } ?? "Not read yet")
                     .font(.system(size: 36, weight: .bold, design: .rounded))
                     .foregroundColor(scoreColor)
                 VStack(alignment: .leading) {
@@ -312,8 +312,9 @@ struct PrePurchaseView: View {
     }
 
     private var scoreColor: Color {
-        score.score >= 90 ? AppTheme.statusGood
-            : score.score >= 70 ? AppTheme.statusWarning
+        guard let value = score.scoreValue else { return AppTheme.statusWarning }
+        return value >= 90 ? AppTheme.statusGood
+            : value >= 75 ? AppTheme.statusWarning
             : AppTheme.statusCritical
     }
 

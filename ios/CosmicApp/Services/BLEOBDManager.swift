@@ -204,12 +204,20 @@ final class BLEOBDManager: NSObject, OBDManagerProtocol {
         queue.async { [weak self] in
             guard let self else { return }
             self.intentionalDisconnect = true
+            // Disconnect covers scanning too: a scan this manager
+            // started must not keep running (or its caller waiting)
+            // after the user disconnects.
+            self.centralManager?.stopScan()
+            self.scanGeneration += 1
+            self.scanContinuation?.resume(returning: self.discoveredPeripherals)
+            self.scanContinuation = nil
             if let p = self.peripheral, let c = self.centralManager {
                 c.cancelPeripheralConnection(p)
             }
             self.peripheral = nil
             self.txCharacteristic = nil
             self.rxCharacteristic = nil
+            self.responseBuffer = ""
             self.isConnected = false
             // Never leave a caller waiting on a dead connection.
             self.failConnect(OBDError.notConnected)
@@ -220,12 +228,23 @@ final class BLEOBDManager: NSObject, OBDManagerProtocol {
     }
 
     func sendCommand(_ command: String) async throws -> String {
+        try await sendCommand(command, timeoutSeconds: 5)
+    }
+
+    private func sendCommand(_ command: String, timeoutSeconds: Double) async throws -> String {
         guard isConnected else { throw OBDError.notConnected }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { [weak self] in
                 guard let self, let characteristic = self.txCharacteristic,
                       let p = self.peripheral, self.isConnected else {
                     continuation.resume(throwing: OBDError.notConnected)
+                    return
+                }
+                // One request/response pair at a time: a second
+                // caller must fail plainly instead of overwriting
+                // the first caller's continuation.
+                guard self.responseContinuation == nil else {
+                    continuation.resume(throwing: OBDError.connectionFailed)
                     return
                 }
                 self.responseBuffer = ""
@@ -240,22 +259,62 @@ final class BLEOBDManager: NSObject, OBDManagerProtocol {
                     self.responseContinuation = nil
                 }
                 self.responseTimeout = timeout
-                self.queue.asyncAfter(deadline: .now() + 5, execute: timeout)
+                self.queue.asyncAfter(deadline: .now() + timeoutSeconds, execute: timeout)
                 p.writeValue(Data(command.utf8), for: characteristic, type: .withResponse)
             }
         }
     }
 
+    /// ELM327 init with verification: the replies must identify an
+    /// ELM327-style adapter (ElmInitVerifier) or this throws and
+    /// the caller never reports Connected. Individual commands
+    /// are time-boxed so a silent device fails in seconds, and a
+    /// device that answers nothing at all fails early instead of
+    /// grinding through the whole sequence.
     func initialize() async throws {
-        _ = try? await sendCommand("ATZ\r")
+        var identityResponses: [String] = []
+        var configResponses: [String] = []
+
+        if let reset = try? await sendCommand("ATZ\r", timeoutSeconds: 4) {
+            identityResponses.append(reset)
+        }
         try await Task.sleep(nanoseconds: 500_000_000)
 
         let cmds = ["ATE0\r", "ATL0\r", "ATS0\r", "ATH1\r", "ATSP0\r"]
-        for cmd in cmds {
-            _ = try? await sendCommand(cmd)
+        for (index, cmd) in cmds.enumerated() {
+            if let response = try? await sendCommand(cmd, timeoutSeconds: 2) {
+                configResponses.append(response)
+            }
+            // Nothing has answered after reset + two config
+            // commands: this is not an adapter talking to us.
+            if index == 1,
+               !ElmInitVerifier.isVerified(
+                   identityResponses: identityResponses,
+                   configResponses: configResponses
+               ),
+               identityResponses.isEmpty,
+               ElmInitVerifier.okCount(in: configResponses) == 0 {
+                throw OBDError.notAnAdapter
+            }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        adapterName = peripheral?.name ?? "BLE OBD Adapter"
+
+        if let identity = try? await sendCommand("ATI\r", timeoutSeconds: 2) {
+            identityResponses.append(identity)
+            if let name = ElmInitVerifier.adapterName(fromIdentityResponse: identity) {
+                adapterName = name
+            }
+        }
+        if adapterName == "BLE OBD Adapter", let peripheralName = peripheral?.name {
+            adapterName = peripheralName
+        }
+
+        guard ElmInitVerifier.isVerified(
+            identityResponses: identityResponses,
+            configResponses: configResponses
+        ) else {
+            throw OBDError.notAnAdapter
+        }
     }
 }
 
@@ -276,6 +335,13 @@ extension BLEOBDManager: CBCentralManagerDelegate {
             if connectContinuation != nil {
                 failConnect(OBDError.connectionFailed)
             }
+            // A command in flight when Bluetooth dies must fail,
+            // not wait out its timeout on a dead radio.
+            responseTimeout?.cancel()
+            responseContinuation?.resume(throwing: OBDError.notConnected)
+            responseContinuation = nil
+            txCharacteristic = nil
+            rxCharacteristic = nil
             if isConnected {
                 isConnected = false
                 if !intentionalDisconnect {
@@ -298,18 +364,28 @@ extension BLEOBDManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        // A late connect for an attempt the user already cancelled
+        // (Disconnect / timeout) must not resurrect a connection.
+        guard peripheral === self.peripheral, connectContinuation != nil else {
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
         peripheral.discoverServices(serviceUUIDs)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         failConnect(error ?? OBDError.connectionFailed)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         let wasConnected = isConnected
         isConnected = false
+        self.peripheral = nil
         txCharacteristic = nil
         rxCharacteristic = nil
+        responseBuffer = ""
         // A command in flight on a dropped connection must fail,
         // not wait forever on a continuation nobody will resume.
         responseTimeout?.cancel()
@@ -327,6 +403,7 @@ extension BLEOBDManager: CBCentralManagerDelegate {
 
 extension BLEOBDManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard peripheral === self.peripheral else { return }
         if let error {
             failConnect(error)
             return
@@ -344,6 +421,7 @@ extension BLEOBDManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard peripheral === self.peripheral else { return }
         for char in service.characteristics ?? [] {
             if txUUIDs.contains(char.uuid) && char.properties.contains(.write) {
                 txCharacteristic = char
@@ -397,6 +475,10 @@ enum OBDError: LocalizedError {
     case noResponse
     case parseError
     case timeout
+    /// Something answered (or nothing did), but it never identified
+    /// itself as an ELM327-style adapter — so the app must not
+    /// claim "Connected" to it.
+    case notAnAdapter
 
     var errorDescription: String? {
         switch self {
@@ -405,6 +487,61 @@ enum OBDError: LocalizedError {
         case .noResponse:      return "No response from vehicle ECU"
         case .parseError:      return "Failed to parse OBD response"
         case .timeout:         return "OBD command timed out"
+        case .notAnAdapter:    return "That device didn't answer like an OBD adapter. Check it's the adapter, plugged into the car with the ignition on."
         }
+    }
+}
+
+/// Verifies ELM327 init replies so "Connected" is never claimed
+/// for a silent device, a random TCP server on the adapter's
+/// address, or a BLE gadget that merely exposes the same GATT
+/// UUIDs. Evidence is either an identity reply (ATZ / ATI naming
+/// ELM327 / STN / a known adapter family) or at least two config
+/// commands answered with OK — a real adapter does one or both;
+/// echo alone, "?" and "ERROR" prove nothing.
+enum ElmInitVerifier {
+    private static let identityMarkers = [
+        "ELM327", "STN", "OBDLINK", "VLINKER", "VGATE", "ICAR",
+        "UNICARSCAN", "UCSI", "OBDII", "OBD2",
+    ]
+
+    static func hasIdentityEvidence(in responses: [String]) -> Bool {
+        responses.contains { response in
+            let upper = response.uppercased()
+            return identityMarkers.contains { upper.contains($0) }
+        }
+    }
+
+    static func okCount(in responses: [String]) -> Int {
+        responses.filter { response in
+            // Token match, so an echoed command or a word merely
+            // containing "OK" doesn't count — the adapter's own
+            // OK line does.
+            response.uppercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .contains("OK")
+        }.count
+    }
+
+    static func isVerified(identityResponses: [String], configResponses: [String]) -> Bool {
+        hasIdentityEvidence(in: identityResponses + configResponses)
+            || okCount(in: configResponses) >= 2
+    }
+
+    /// A clean one-line adapter name from an ATI reply, or nil if
+    /// the reply carries nothing name-like ("?", "ERROR", echo).
+    static func adapterName(fromIdentityResponse response: String) -> String? {
+        for rawLine in response.components(separatedBy: .newlines) {
+            let line = rawLine
+                .replacingOccurrences(of: ">", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            let upper = line.uppercased()
+            if line.isEmpty || upper == "ATI" || upper == "AT I"
+                || upper == "OK" || upper == "?" || upper.contains("ERROR") {
+                continue
+            }
+            return String(line.prefix(60))
+        }
+        return nil
     }
 }

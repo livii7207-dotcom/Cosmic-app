@@ -123,7 +123,21 @@ enum OBDParser {
             }
         }
 
-        return dtcs.map { DTC(code: $0.code, type: type, system: $0.system, severity: $0.severity, description: $0.description) }
+        return dtcs.map { DTC(code: $0.code, type: type, system: $0.system, severity: $0.severity, description: $0.description, possibleCauses: $0.possibleCauses) }
+    }
+
+    /// True when the car actually answered this DTC mode (a payload
+    /// starting 0x43/0x47/0x4A). "NO DATA" / silence produces no such
+    /// payload, so an empty code list then means "not read", never
+    /// "no codes" (Android parseDTCsDetailed parity).
+    static func didReadDTCs(_ response: String, type: DTCType) -> Bool {
+        let modeByte: UInt8
+        switch type {
+        case .stored:    modeByte = 0x43
+        case .pending:   modeByte = 0x47
+        case .permanent: modeByte = 0x4A
+        }
+        return payloadFrames(response).contains { $0.first == modeByte }
     }
 
     // Parse VIN from Mode 09 PID 02.
@@ -184,6 +198,81 @@ enum OBDParser {
             }
         }
         return monitors
+    }
+
+    // MARK: - Freeze frame (Mode 02)
+
+    /// Mode 02 PID 02: the DTC that triggered the freeze frame.
+    /// Reply payload is 42 02 00 + 2 code bytes. Nil = car didn't
+    /// answer; "P0000" = answered, no freeze frame stored.
+    static func parseFreezeFrameDtc(_ response: String) -> String? {
+        for frame in payloadFrames(response) {
+            guard frame.count >= 5, frame[0] == 0x42, frame[1] == 0x02,
+                  frame[2] == 0x00 else { continue }
+            let b1 = frame[3], b2 = frame[4]
+            if b1 == 0 && b2 == 0 { return "P0000" }
+            let prefix: String
+            switch (b1 >> 6) & 0x03 {
+            case 0: prefix = "P"
+            case 1: prefix = "C"
+            case 2: prefix = "B"
+            default: prefix = "U"
+            }
+            let digit2 = (b1 >> 4) & 0x03
+            let digit3 = b1 & 0x0F
+            return "\(prefix)\(digit2)\(digit3)"
+                + String(format: "%X%X", (b2 >> 4) & 0x0F, b2 & 0x0F)
+        }
+        return nil
+    }
+
+    /// Mode 02 value for a PID: reply 42 <pid> 00 + data, same SAE
+    /// formulas as Mode 01. Nil when the car doesn't report it —
+    /// callers omit it, never show zero.
+    static func parseFreezeFrameValue(_ response: String, pidCode: String) -> Double? {
+        guard let pidByte = UInt8(pidCode, radix: 16) else { return nil }
+        for frame in payloadFrames(response) {
+            guard frame.count >= 4, frame[0] == 0x42, frame[1] == pidByte,
+                  frame[2] == 0x00 else { continue }
+            let a = Double(frame[3])
+            let b = frame.count > 4 ? Double(frame[4]) : 0
+            switch pidCode.uppercased() {
+            case "04", "11", "2F": return a * 100.0 / 255.0
+            case "05", "0F":       return a - 40.0
+            case "06", "07", "08", "09": return a * 100.0 / 128.0 - 100.0
+            case "0B", "33":       return a
+            case "0C":             return frame.count >= 5 ? ((a * 256) + b) / 4.0 : nil
+            case "0D":             return a
+            case "0E":             return a / 2.0 - 64.0
+            case "10":             return frame.count >= 5 ? ((a * 256) + b) / 100.0 : nil
+            case "42":             return frame.count >= 5 ? ((a * 256) + b) / 1000.0 : nil
+            default:               return nil
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Voltage / clear confirmation
+
+    /// AT RV reply ("12.4V"): adapter-measured volts, or nil when the
+    /// adapter doesn't support it / the value is implausible.
+    /// Unknown stays unknown — never default to a healthy 12.x.
+    static func parseAdapterVoltage(_ response: String) -> Double? {
+        let pattern = "[0-9]{1,2}\\.[0-9]{1,2}\\s*V"
+        guard let range = response.range(
+            of: pattern, options: [.regularExpression, .caseInsensitive]
+        ) else { return nil }
+        let digits = response[range].filter { $0.isNumber || $0 == "." }
+        guard let volts = Double(digits), (5.0...20.0).contains(volts) else {
+            return nil
+        }
+        return volts
+    }
+
+    /// Mode 04's positive response is 0x44. An empty reply, "NO DATA"
+    /// or an ELM "OK" is not proof the codes were cleared.
+    static func hasPositiveClearResponse(_ response: String) -> Bool {
+        payloadFrames(response).contains { $0.first == 0x44 }
     }
 
     // MARK: - Header / ISO-TP stripping (ATH1 is on)
@@ -329,7 +418,7 @@ enum OBDParser {
     }
 
     private static func isResponseModeByte(_ byte: UInt8) -> Bool {
-        byte == 0x41 || byte == 0x43 || byte == 0x47 || byte == 0x4A || byte == 0x49 || byte == 0x7F
+        byte == 0x41 || byte == 0x42 || byte == 0x43 || byte == 0x44 || byte == 0x47 || byte == 0x4A || byte == 0x49 || byte == 0x7F
     }
 
     private static func hexByte(_ token: String) -> UInt8? {
@@ -379,7 +468,11 @@ enum ATCommand {
     static let autoProtocol   = "ATSP0\r"
     static let protocolInfo   = "ATDP\r"
     static let version        = "ATI\r"
-    static let voltage        = "ATRV\r"
+    /// AT RV: adapter-measured voltage (OBDLink/STN; ELM327 clones
+    /// may not support it — fall back to PID 42, never guess).
+    static let voltage        = "AT RV\r"
+    /// Mode 01 PID 42: control-module voltage, reported by the car.
+    static let controlModuleVoltage = "01 42\r"
 
     static func pidCommand(_ pid: PID) -> String {
         "\(pid.mode) \(pid.code)\r"
@@ -395,4 +488,10 @@ enum ATCommand {
     static let clearDTCs    = "04\r"
     static let vin          = "09 02\r"
     static let milStatus    = "01 01\r"
+    /// Mode 02 PID 02, frame 0: the DTC that triggered freeze frame.
+    static let freezeFrameDTC = "02 02 00\r"
+    /// Mode 02 PID, frame 0: one freeze-frame snapshot value.
+    static func freezeFramePid(_ pidCode: String) -> String {
+        "02 \(pidCode) 00\r"
+    }
 }

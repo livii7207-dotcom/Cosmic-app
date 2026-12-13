@@ -22,11 +22,13 @@ struct CosmicApp: App {
                 .environmentObject(themeManager)
                 .preferredColorScheme(themeManager.appearance == .dark ? .dark : .light)
                 .task {
-                    // One auto-reconnect attempt to the last BLE
-                    // adapter on launch (Settings toggle, default
-                    // ON). Fail-silent: no saved adapter, toggle
-                    // off, or adapter out of range leaves the app
-                    // on the normal connection screen.
+                    // One auto-reconnect attempt to the last
+                    // adapter (BLE or WiFi) on launch (Settings
+                    // toggle, default ON). Fail-silent: no saved
+                    // adapter, toggle off, adapter out of range,
+                    // or phone not on the WiFi adapter's network
+                    // leaves the app on the normal connection
+                    // screen.
                     await activeOBDManager.attemptAutoConnect()
                 }
         }

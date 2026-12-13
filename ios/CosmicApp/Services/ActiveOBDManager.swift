@@ -19,6 +19,20 @@ final class ActiveOBDManager: ObservableObject {
     @Published var lastConnectionError: String?
 
     private var activeManager: OBDManagerProtocol?
+    /// The most recent manager per transport, retained even when
+    /// it isn't the active one so Disconnect (and starting a new
+    /// connection) tears down BOTH transports — a half-open WiFi
+    /// socket or BLE link must never survive behind a connection
+    /// on the other transport.
+    private var bleManager: BLEOBDManager?
+    private var wifiManager: WiFiOBDManager?
+    /// Bumped on every connect attempt, disconnect and connection
+    /// loss. Async work captures it and re-checks after each
+    /// await, so a connect that finishes after the user tapped
+    /// Disconnect (or after a newer attempt started) can never
+    /// flip the app back to Connected or resurrect stale vehicle
+    /// data into the cleared session.
+    private var connectionGeneration = 0
     /// Set when the user taps Disconnect: auto-connect must not
     /// immediately undo their choice this session.
     private var userDisconnectedThisSession = false
@@ -59,24 +73,88 @@ final class ActiveOBDManager: ObservableObject {
 
     // MARK: - Connection
 
+    /// Disconnect every transport and forget the active one.
+    /// Used by Disconnect, demo mode, connection loss, and before
+    /// any new connect attempt.
+    private func disconnectAllTransports() {
+        bleManager?.disconnect()
+        wifiManager?.disconnect()
+        if let activeManager,
+           activeManager !== bleManager,
+           activeManager !== wifiManager {
+            activeManager.disconnect()
+        }
+        activeManager = nil
+    }
+
+    /// Vehicle data belongs to one connection only: a new attempt,
+    /// a disconnect and a lost connection all start from blank so
+    /// the previous car's VIN/voltage can never show as current.
+    private func clearStaleVehicleData() {
+        session = VehicleSession()
+        batteryVoltage = 0.0
+        stopLiveDataPolling()
+    }
+
     func connectWiFi(host: String = "192.168.0.10", port: UInt16 = 35000) async {
+        await connectWiFi(host: host, port: port, isAutoConnect: false)
+    }
+
+    /// One WiFi connect path for manual entry and auto-connect.
+    /// Only a connection that reaches .connected — socket open AND
+    /// ELM327 init verified — is saved as the last adapter. A
+    /// failed auto-connect returns quietly to .disconnected with a
+    /// plain explanation; a failed manual attempt reports .error.
+    private func connectWiFi(host: String, port: UInt16, isAutoConnect: Bool) async {
+        let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanHost.isEmpty, port != 0 else {
+            let message = "Enter the adapter's WiFi address (usually 192.168.0.10) and port (usually 35000)."
+            connectionState = .error(message)
+            lastConnectionError = message
+            return
+        }
+        connectionGeneration += 1
+        let generation = connectionGeneration
+        disconnectAllTransports()
+        clearStaleVehicleData()
         connectionState = .connecting
         lastConnectionError = nil
-        let manager = WiFiOBDManager(host: host, port: port)
+        let manager = WiFiOBDManager(host: cleanHost, port: port)
+        wifiManager = manager
+        manager.onUnexpectedDisconnect = { [weak self] in
+            Task { @MainActor in self?.handleConnectionLost() }
+        }
         do {
             try await manager.connect()
             try await manager.initialize()
+            guard generation == connectionGeneration else {
+                // Superseded or disconnected while connecting.
+                manager.disconnect()
+                return
+            }
             activeManager = manager
             connectionState = .connected
             connectionType = .wifi
             isDemoMode = false
             userDisconnectedThisSession = false
+            CosmicPreferences.saveLastWiFiAdapter(
+                host: cleanHost, port: port, name: manager.adapterName
+            )
             NotificationManager.shared.connectionRestored(adapterName: manager.adapterName)
-            await detectVehicle()
+            await detectAdapterCapability(deviceName: manager.adapterName, transport: .wifi, generation: generation)
+            await detectVehicle(generation: generation)
         } catch {
-            connectionState = .error(error.localizedDescription)
-            lastConnectionError = error.localizedDescription
+            manager.disconnect()
+            guard generation == connectionGeneration else { return }
             activeManager = nil
+            clearStaleVehicleData()
+            if isAutoConnect {
+                connectionState = .disconnected
+                lastConnectionError = "Couldn't reconnect to your WiFi adapter at \(cleanHost). Join the adapter's WiFi network, check it's plugged in with the ignition on, then connect below."
+            } else {
+                connectionState = .error(error.localizedDescription)
+                lastConnectionError = error.localizedDescription
+            }
         }
     }
 
@@ -90,9 +168,14 @@ final class ActiveOBDManager: ObservableObject {
     /// to .disconnected (the normal connection screen) instead of
     /// an error state; a failed manual pick still reports .error.
     private func connectBLE(identifier: UUID, name: String?, fallback: CBPeripheral? = nil, isAutoConnect: Bool) async {
+        connectionGeneration += 1
+        let generation = connectionGeneration
+        disconnectAllTransports()
+        clearStaleVehicleData()
         connectionState = .connecting
         lastConnectionError = nil
         let manager = BLEOBDManager()
+        bleManager = manager
         manager.onUnexpectedDisconnect = { [weak self] _ in
             Task { @MainActor in self?.handleConnectionLost() }
         }
@@ -103,6 +186,11 @@ final class ActiveOBDManager: ObservableObject {
                 try await manager.connect(toIdentifier: identifier)
             }
             try await manager.initialize()
+            guard generation == connectionGeneration else {
+                // Superseded or disconnected while connecting.
+                manager.disconnect()
+                return
+            }
             activeManager = manager
             connectionState = .connected
             connectionType = .bluetooth
@@ -113,9 +201,13 @@ final class ActiveOBDManager: ObservableObject {
                 : name!
             CosmicPreferences.saveLastBLEAdapter(uuid: identifier, name: adapterName)
             NotificationManager.shared.connectionRestored(adapterName: adapterName)
-            await detectVehicle()
+            await detectAdapterCapability(deviceName: adapterName, transport: .bluetooth, generation: generation)
+            await detectVehicle(generation: generation)
         } catch {
+            manager.disconnect()
+            guard generation == connectionGeneration else { return }
             activeManager = nil
+            clearStaleVehicleData()
             if isAutoConnect {
                 connectionState = .disconnected
                 lastConnectionError = "Couldn't reconnect to \(name ?? "your last adapter"). It may be off or out of range — scan to connect manually."
@@ -126,19 +218,22 @@ final class ActiveOBDManager: ObservableObject {
         }
     }
 
-    /// Reconnect to the last BLE adapter that worked, when the
-    /// Settings toggle (default ON) allows it. Called on launch
-    /// and when the connection screen appears / a scan finds the
-    /// saved adapter. Demo mode and a manual Disconnect this
-    /// session are never overridden. WiFi adapters are not
-    /// auto-connected: joining their network is the user's step.
+    /// Reconnect to the last adapter that worked — BLE or WiFi,
+    /// whichever connected most recently — when the Settings
+    /// toggle (default ON) allows it. Called on launch and when
+    /// the connection screen appears / a scan finds the saved
+    /// adapter. Demo mode and a manual Disconnect this session
+    /// are never overridden. A WiFi attempt only reaches the
+    /// adapter if the phone is already on its network (joining
+    /// that network is the user's step); if it isn't, the attempt
+    /// times out quietly onto the normal connection screen.
     func attemptAutoConnect() async {
         guard CosmicPreferences.autoConnectEnabled,
               !isDemoMode,
               !userDisconnectedThisSession,
               connectionState == .disconnected,
-              let uuid = CosmicPreferences.lastBLEAdapterUUID else { return }
-        await connectBLE(identifier: uuid, name: CosmicPreferences.lastBLEAdapterName, isAutoConnect: true)
+              let last = CosmicPreferences.lastAdapter else { return }
+        await connect(to: last, isAutoConnect: true)
     }
 
     /// Explicit "Reconnect" tap for the saved adapter: bypasses
@@ -148,30 +243,49 @@ final class ActiveOBDManager: ObservableObject {
     func attemptAutoConnectForced() async {
         guard !isDemoMode,
               connectionState == .disconnected,
-              let uuid = CosmicPreferences.lastBLEAdapterUUID else { return }
-        await connectBLE(identifier: uuid, name: CosmicPreferences.lastBLEAdapterName, isAutoConnect: false)
+              let last = CosmicPreferences.lastAdapter else { return }
+        await connect(to: last, isAutoConnect: false)
+    }
+
+    private func connect(to last: LastAdapter, isAutoConnect: Bool) async {
+        switch last.kind {
+        case .ble:
+            guard let uuid = last.bleUUID else { return }
+            await connectBLE(identifier: uuid, name: last.name, isAutoConnect: isAutoConnect)
+        case .wifi:
+            guard let host = last.wifiHost else { return }
+            await connectWiFi(
+                host: host,
+                port: last.wifiPort ?? 35000,
+                isAutoConnect: isAutoConnect
+            )
+        }
     }
 
     /// The adapter dropped without the user asking (unplugged, car
-    /// off, out of range). Return to the reconnect screen, say
-    /// what happened, and post the local notification. WiFi drops
-    /// have no callback in WiFiOBDManager yet, so this is BLE-only.
+    /// off, out of range, phone left the adapter's WiFi network).
+    /// Return to the reconnect screen, say what happened, and post
+    /// the local notification. Both transports report here; both
+    /// are torn down and stale vehicle data is cleared.
     private func handleConnectionLost() {
         guard connectionState == .connected, !isDemoMode else { return }
-        activeManager = nil
+        connectionGeneration += 1
+        disconnectAllTransports()
         connectionState = .disconnected
-        session = VehicleSession()
-        batteryVoltage = 0.0
-        stopLiveDataPolling()
+        clearStaleVehicleData()
         lastConnectionError = "Connection to your car was lost. Check the adapter is plugged in and the ignition is on, then reconnect."
         NotificationManager.shared.connectionLost()
     }
 
     func startDemo() {
+        // Demo replaces any real connection: tear both transports
+        // down so no live adapter link survives behind the demo.
+        connectionGeneration += 1
+        disconnectAllTransports()
+        stopLiveDataPolling()
         isDemoMode = true
         connectionState = .connected
         connectionType = .demo
-        activeManager = nil
         session = VehicleSession(
             vehicleInfo: VehicleInfo(
                 vin: "1HGBH41JXMN109186",
@@ -183,53 +297,80 @@ final class ActiveOBDManager: ObservableObject {
                 protocol_: .can11bit500k
             ),
             adapterCapability: AdapterCapability(
-                tier: .full,
-                supportsIsoTp: true,
-                supportsUds: true,
-                supportsMultiModule: true,
-                supportsFastLiveData: true,
-                adapterName: "Demo Adapter"
+                tier: .basic,
+                adapterName: "Demo Adapter",
+                compatibility: .unknown,
+                compatibilityNote: "Demo mode — no real adapter, no key-writing class hardware.",
+                hardwareClass: .unknown
             )
         )
         batteryVoltage = 12.4
     }
 
+    /// User Disconnect: covers BOTH transports (BLE + WiFi), any
+    /// connect still in flight (generation bump), and all stale
+    /// vehicle data. Auto-connect stays off for the rest of the
+    /// session so this choice is never immediately undone.
     func disconnect() {
         userDisconnectedThisSession = true
         lastConnectionError = nil
-        activeManager?.disconnect()
-        activeManager = nil
+        connectionGeneration += 1
+        disconnectAllTransports()
         connectionState = .disconnected
         isDemoMode = false
-        session = VehicleSession()
-        batteryVoltage = 0.0
-        stopLiveDataPolling()
+        clearStaleVehicleData()
+    }
+
+    /// Adapter capability tier from connect-time evidence:
+    /// ATI (identity) + STI (STN chip id; ELM327 clones error).
+    /// Classification/transport rules live in
+    /// AdapterCompatibilityCatalog — transport only downgrades,
+    /// J2534 name-detected with no Cosmic driver, and hardware
+    /// alone never unlocks key writing.
+    private func detectAdapterCapability(deviceName: String, transport: ConnectionType, generation: Int) async {
+        let deviceInfo = (try? await sendCommand("ATI\r")) ?? ""
+        let stnInfo = (try? await sendCommand("STI\r")) ?? ""
+        // Disconnected/superseded while probing: don't write this
+        // adapter's capability into the cleared session.
+        guard generation == connectionGeneration else { return }
+        func clean(_ raw: String) -> String {
+            raw.replacingOccurrences(of: ">", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        session.adapterCapability = AdapterCompatibilityCatalog.capability(
+            deviceName: deviceName,
+            deviceInfo: clean(deviceInfo),
+            stnInfo: clean(stnInfo),
+            transport: transport)
     }
 
     // MARK: - Vehicle detection
 
-    private func detectVehicle() async {
+    private func detectVehicle(generation: Int) async {
         guard !isDemoMode else { return }
 
         // Read VIN, then fill year/make/model/body class from the
         // free NHTSA vPIC decode (cached; never blocks the scan and
         // never overwrites anything the car itself reported).
+        // Every write re-checks the generation: disconnecting (or
+        // connecting to another car) while this runs must not let
+        // the old car's VIN/voltage land in the cleared session.
         if let vinResponse = try? await sendCommand(ATCommand.vin),
+           generation == connectionGeneration,
            let vin = OBDParser.parseVIN(vinResponse) {
             var info = session.vehicleInfo
             info.vin = vin
             session.vehicleInfo = info
-            if let decoded = await VinDecoderService.decode(vin: vin) {
+            if let decoded = await VinDecoderService.decode(vin: vin),
+               generation == connectionGeneration {
                 session.vehicleInfo = session.vehicleInfo.mergedWithDecoded(decoded)
             }
         }
 
-        // Read battery voltage
-        if let voltStr = try? await sendCommand(ATCommand.voltage) {
-            let cleaned = voltStr.replacingOccurrences(of: "V", with: "")
-                .replacingOccurrences(of: ">", with: "")
-                .trimmingCharacters(in: .whitespaces)
-            batteryVoltage = Double(cleaned) ?? 0.0
+        // Read battery voltage (AT RV, PID 42 fallback; 0 = unknown)
+        let voltage = await readVoltage()
+        if generation == connectionGeneration {
+            batteryVoltage = voltage
         }
     }
 
@@ -305,27 +446,33 @@ final class ActiveOBDManager: ObservableObject {
         // A read that fails is reported as failed (dtcReadFailed /
         // milUnknown) instead of looking like "no codes" — an unread
         // input is unknown, never clear.
-        var dtcReadFailed = false
+        // Each mode is tracked separately (Android parity): a failed
+        // permanent read (Mode 0A, unsupported on many cars) must not
+        // block a "no codes" claim, and a failed stored/pending read
+        // must never look like one.
+        var storedRead = true
         let stored: [DTC]
         do {
             stored = try await readDTCs(command: ATCommand.storeDTCs, type: .stored)
         } catch {
             stored = []
-            dtcReadFailed = true
+            storedRead = false
         }
+        var pendingRead = true
         let pending: [DTC]
         do {
             pending = try await readDTCs(command: ATCommand.pendingDTCs, type: .pending)
         } catch {
             pending = []
-            dtcReadFailed = true
+            pendingRead = false
         }
+        var permanentRead = true
         let permanent: [DTC]
         do {
             permanent = try await readDTCs(command: ATCommand.permanentDTCs, type: .permanent)
         } catch {
             permanent = []
-            dtcReadFailed = true
+            permanentRead = false
         }
         let milOn: Bool
         var milUnknown = false
@@ -336,13 +483,18 @@ final class ActiveOBDManager: ObservableObject {
             milUnknown = true
         }
 
+        let freezeFrame = await readFreezeFrame()
         let result = ScanResult(
             storedDTCs: stored,
             pendingDTCs: pending,
             permanentDTCs: permanent,
             milOn: milOn,
-            dtcReadFailed: dtcReadFailed,
-            milUnknown: milUnknown
+            dtcReadFailed: !(storedRead && pendingRead),
+            milUnknown: milUnknown,
+            storedDtcsRead: storedRead,
+            pendingDtcsRead: pendingRead,
+            permanentDtcsRead: permanentRead,
+            freezeFrame: freezeFrame
         )
         // Local notification (toggle + permission gated inside).
         // Demo scans return earlier and never notify.
@@ -350,13 +502,73 @@ final class ActiveOBDManager: ObservableObject {
         return result
     }
 
-    func clearDTCs() async throws {
-        if isDemoMode { return }
-        _ = try await sendCommand(ATCommand.clearDTCs)
+    /// True only when the car confirms with Mode 04's positive
+    /// response (0x44). "NO DATA" / "OK" / silence is not proof.
+    @discardableResult
+    func clearDTCs() async throws -> Bool {
+        if isDemoMode { return true }
+        let response = try await sendCommand(ATCommand.clearDTCs)
+        return OBDParser.hasPositiveClearResponse(response)
+    }
+
+    /// Mode 02 freeze frame. Asks for the triggering DTC first; only
+    /// reads snapshot PIDs when the car says one is stored. PIDs the
+    /// car doesn't report are left out — never shown as zero.
+    func readFreezeFrame() async -> FreezeFrame {
+        guard let dtcResponse = try? await sendCommand(ATCommand.freezeFrameDTC),
+              let dtc = OBDParser.parseFreezeFrameDtc(dtcResponse) else {
+            return FreezeFrame(status: .notRead)
+        }
+        if dtc == "P0000" { return FreezeFrame(status: .notStored) }
+        let wanted: [(String, String, String)] = [
+            ("0C", "Engine RPM", "rpm"), ("0D", "Speed", "km/h"),
+            ("05", "Coolant", "°C"), ("04", "Engine load", "%"),
+            ("11", "Throttle", "%"), ("0F", "Intake air", "°C"),
+            ("10", "MAF", "g/s"), ("0B", "Manifold pressure", "kPa"),
+            ("06", "Short fuel trim B1", "%"),
+            ("07", "Long fuel trim B1", "%"),
+            ("2F", "Fuel level", "%"), ("42", "Module voltage", "V")
+        ]
+        var values: [FreezeFrameValue] = []
+        for (pid, label, unit) in wanted {
+            guard let resp = try? await sendCommand(ATCommand.freezeFramePid(pid)),
+                  let value = OBDParser.parseFreezeFrameValue(resp, pidCode: pid)
+            else { continue }
+            let text = (pid == "0C" || pid == "0D")
+                ? String(format: "%.0f", value)
+                : String(format: "%.1f", value)
+            values.append(FreezeFrameValue(label: label, value: "\(text) \(unit)"))
+        }
+        return FreezeFrame(status: .read, dtc: dtc, values: values)
+    }
+
+    /// AT RV (OBDLink/STN) first; Mode 01 PID 42 fallback.
+    /// 0.0 = unknown — shown as "not read", never as a healthy value.
+    func readVoltage() async -> Double {
+        if let rv = try? await sendCommand(ATCommand.voltage),
+           let volts = OBDParser.parseAdapterVoltage(rv) {
+            return volts
+        }
+        if let resp = try? await sendCommand(ATCommand.controlModuleVoltage),
+           let volts = OBDParser.parseMode01(resp, pid: .controlModuleVoltage),
+           volts > 0 {
+            return volts
+        }
+        return 0.0
+    }
+
+    /// Re-read voltage into batteryVoltage (e.g. after a scan).
+    func refreshBatteryVoltage() async {
+        batteryVoltage = await readVoltage()
     }
 
     private func readDTCs(command: String, type: DTCType) async throws -> [DTC] {
         let response = try await sendCommand(command)
+        // No mode-prefix payload = car didn't answer; the empty list
+        // must surface as a failed read, not "no codes".
+        guard OBDParser.didReadDTCs(response, type: type) else {
+            throw OBDError.parseError
+        }
         return OBDParser.parseDTCs(response, type: type)
     }
 
@@ -422,7 +634,7 @@ final class ActiveOBDManager: ObservableObject {
         case "01 04\r", "0104": return "41 04 28"       // ~16% load
         case "01 2F\r", "012F": return "41 2F 96"       // ~59% fuel
         case "01 42\r", "0142": return "41 42 2F 00"    // 12.0V
-        case "ATRV\r", "ATRV":  return "12.4V>"
+        case "AT RV\r", "AT RV", "ATRV\r", "ATRV":  return "12.4V>"
         default: return "NO DATA>"
         }
     }

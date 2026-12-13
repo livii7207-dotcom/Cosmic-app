@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Scan VIN: camera barcode scan + OCR fallback + manual entry.
 //
@@ -12,6 +13,31 @@ import SwiftUI
 // confident capture (check digit valid) hands off to the
 // pre-purchase check automatically — zero taps. Only a fuzzy read
 // asks for confirmation, and that confirmation is the last tap.
+
+/// Honest VIN check summary (Android's VinCheckResult): what the
+/// VIN itself proves, and what it does not. Title, odometer,
+/// recalls and value are NOT derived from a VIN and are never
+/// shown as checked here — the stolen/salvage question is handed
+/// to the free NICB VINCheck lookup instead.
+struct VinCheckResult {
+    let vin: String
+    let maskedVin: String
+    let checkDigitOk: Bool
+    let modelYear: Int?
+    let titleStatus: String
+
+    init(vin: String, checkDigitOk: Bool) {
+        self.vin = vin
+        // Same mask as Android: first 3 + bullets + last 5, so the
+        // header identifies the car without printing the whole VIN.
+        self.maskedVin = vin.count >= 8
+            ? String(vin.prefix(3)) + "••••••" + String(vin.suffix(5))
+            : vin
+        self.checkDigitOk = checkDigitOk
+        self.modelYear = VinValidator.modelYear(vin: vin)
+        self.titleStatus = "VIN profile only — title, odometer & recalls not checked"
+    }
+}
 
 struct VinScanView: View {
     @EnvironmentObject private var obdManager: ActiveOBDManager
@@ -29,8 +55,30 @@ struct VinScanView: View {
     /// lookup is silent and never blocks the scan flow.
     @State private var decodedVin: DecodedVin? = nil
     @State private var isDecodingVin = false
+    /// Capture -> check result, set once a VIN is accepted (camera
+    /// capture, confirmed candidate, or a typed VIN that validates).
+    /// Drives the masked header and the honest result card.
+    @State private var checkResult: VinCheckResult? = nil
+    /// Manual-entry section expanded (capture screen toggle). The
+    /// section also shows itself when the camera can't be used, so
+    /// typing is never hidden behind a toggle with no camera.
+    @State private var showManualEntry = false
+    /// True after the NICB row copied the VIN, so the card can say
+    /// what to do on the site that just opened.
+    @State private var nicbVinCopied = false
 
     private var normalized: String { VinValidator.normalize(vinText) }
+
+    private var cameraUnavailable: Bool {
+        switch camera.accessState {
+        case .denied, .unavailable(_): return true
+        case .notDetermined, .authorized: return false
+        }
+    }
+
+    private var manualEntryVisible: Bool {
+        showManualEntry || cameraUnavailable
+    }
 
     private var carVin: String {
         obdManager.session.vehicleInfo.vin
@@ -46,16 +94,22 @@ struct VinScanView: View {
                             .font(.system(size: 14))
                             .foregroundColor(AppTheme.textSecondary)
 
+                        // Capture -> check: once a VIN is accepted the
+                        // header names it masked, like Android's
+                        // "1HG••••••12345 · Vehicle Check" subtitle.
+                        if let checkResult {
+                            maskedHeader(checkResult)
+                        }
+
                         VinCameraView(controller: camera)
 
                         if let candidate = camera.candidate, camera.foundVin == nil {
                             candidateCard(candidate)
                         }
 
-                        if camera.foundVin != nil {
-                            CosmicButton(title: "Scan again", icon: "arrow.counterclockwise", style: .secondary) {
-                                result = nil
-                                camera.scanAgain()
+                        if camera.foundVin != nil || checkResult != nil {
+                            CosmicButton(title: "Scan another VIN", icon: "arrow.counterclockwise", style: .secondary) {
+                                scanAnother()
                             }
                             .frame(maxWidth: .infinity)
                         }
@@ -64,7 +118,10 @@ struct VinScanView: View {
                             Button {
                                 vinText = carVin
                                 result = nil
+                                checkResult = nil
+                                nicbVinCopied = false
                                 repairedCandidate = nil
+                                showManualEntry = true
                                 decodeVin(carVin)
                             } label: {
                                 HStack {
@@ -84,29 +141,78 @@ struct VinScanView: View {
                             .buttonStyle(.plain)
                         }
 
-                        TextField("17-character VIN", text: $vinText)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .font(.system(size: 16, design: .monospaced))
-                            .textFieldStyle(CosmicTextFieldStyle())
-                            .onChange(of: vinText) { _ in
-                                result = nil
-                                repairedCandidate = nil
-                                // A decode belongs to one VIN only.
-                                if decodedVin?.vin != normalized {
-                                    decodedVin = nil
+                        // Manual entry toggle (Android's "Enter
+                        // Manually" pill). When the camera is denied
+                        // or unavailable the section is simply shown
+                        // — typing is the only way in then.
+                        if !cameraUnavailable {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    showManualEntry.toggle()
                                 }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "keyboard")
+                                        .foregroundColor(AppTheme.accent)
+                                    Text(manualEntryVisible ? "Hide manual entry" : "Enter manually")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(AppTheme.accent)
+                                    Spacer()
+                                    Image(systemName: manualEntryVisible ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(AppTheme.textDim)
+                                }
+                                .padding()
+                                .cosmicCard()
                             }
-
-                        Text("\(normalized.count)/17 characters")
-                            .font(.system(size: 12))
-                            .foregroundColor(AppTheme.textDim)
-
-                        CosmicButton(title: "Check this VIN", icon: "checkmark.shield.fill", style: .primary) {
-                            validate()
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(manualEntryVisible ? "Hide manual VIN entry" : "Enter VIN manually")
                         }
-                        .frame(maxWidth: .infinity)
-                        .disabled(normalized.count != 17)
+
+                        if manualEntryVisible {
+                            TextField("17-character VIN", text: $vinText)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .font(.system(size: 16, design: .monospaced))
+                                .textFieldStyle(CosmicTextFieldStyle())
+                                .onChange(of: vinText) { _ in
+                                    // Clear a result for a different VIN;
+                                    // keep one that matches the field
+                                    // (the repair/capture paths set the
+                                    // field and the result together).
+                                    switch result {
+                                    case .valid(let resultVin, _) where resultVin == normalized:
+                                        break
+                                    case .none:
+                                        break
+                                    default:
+                                        result = nil
+                                    }
+                                    repairedCandidate = nil
+                                    nicbVinCopied = false
+                                    // A check result belongs to one VIN
+                                    // only — editing the field retires it
+                                    // (and its masked header) instead of
+                                    // leaving a stale result on screen.
+                                    if checkResult?.vin != normalized {
+                                        checkResult = nil
+                                    }
+                                    // A decode belongs to one VIN only.
+                                    if decodedVin?.vin != normalized {
+                                        decodedVin = nil
+                                    }
+                                }
+
+                            Text("\(normalized.count)/17 characters")
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.textDim)
+
+                            CosmicButton(title: "Check this VIN", icon: "checkmark.shield.fill", style: .primary) {
+                                validate()
+                            }
+                            .frame(maxWidth: .infinity)
+                            .disabled(normalized.count != 17)
+                        }
 
                         if let result {
                             resultCard(result)
@@ -174,6 +280,10 @@ struct VinScanView: View {
                 // returning from the report never navigate twice.
                 vinText = foundVin
                 result = VinValidator.validate(foundVin)
+                if case .valid(let vin, let checkDigitOk) = result {
+                    checkResult = VinCheckResult(vin: vin, checkDigitOk: checkDigitOk)
+                }
+                nicbVinCopied = false
                 repairedCandidate = nil
                 decodeVin(foundVin)
                 capturedReportVin = foundVin
@@ -183,6 +293,93 @@ struct VinScanView: View {
                     }
                 }
             }
+    }
+
+    // MARK: - Capture -> check header / NICB / scan another
+
+    @ViewBuilder
+    private func maskedHeader(_ check: VinCheckResult) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: check.checkDigitOk ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                .foregroundColor(check.checkDigitOk ? AppTheme.statusGood : AppTheme.statusWarning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(check.maskedVin) · Vehicle Check")
+                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .foregroundColor(AppTheme.textPrimary)
+                Text(check.titleStatus)
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding()
+        .cosmicCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Vehicle check for VIN ending \(String(check.vin.suffix(5))). \(check.titleStatus)")
+    }
+
+    /// NICB VINCheck handoff row: Cosmic does not verify stolen /
+    /// salvage status itself. Tapping copies the VIN (the site has
+    /// a captcha and can't be prefilled reliably) and opens the
+    /// free public lookup. Manual tap only — never automatic.
+    @ViewBuilder
+    private func nicbRow(vin: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                openNicbVinCheck(vin: vin)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass.circle.fill")
+                        .foregroundColor(AppTheme.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Stolen / salvage check")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(AppTheme.textPrimary)
+                        Text("Free at NICB VINCheck — VIN copied for you. Cosmic itself can't verify stolen status.")
+                            .font(.system(size: 12))
+                            .foregroundColor(AppTheme.textSecondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right.square")
+                        .foregroundColor(AppTheme.textDim)
+                }
+                .padding(12)
+                .background(AppTheme.accent.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            if nicbVinCopied {
+                Text("VIN copied — paste it into VINCheck.")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.statusGood)
+            }
+        }
+    }
+
+    private func openNicbVinCheck(vin: String) {
+        guard !vin.isEmpty else { return }
+        UIPasteboard.general.string = vin
+        nicbVinCopied = true
+        if let url = URL(string: "https://www.nicb.org/vincheck") {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    /// Back to a clean capture state: previous VIN, result, decode
+    /// and manual entry all cleared so nothing stale carries over
+    /// to the next car.
+    private func scanAnother() {
+        result = nil
+        checkResult = nil
+        vinText = ""
+        repairedCandidate = nil
+        decodedVin = nil
+        isDecodingVin = false
+        nicbVinCopied = false
+        showManualEntry = false
+        capturedReportVin = ""
+        camera.scanAgain()
     }
 
     // MARK: - Fuzzy candidate
@@ -233,16 +430,36 @@ struct VinScanView: View {
                 Text(vin)
                     .font(.system(size: 15, design: .monospaced))
                     .foregroundColor(AppTheme.textPrimary)
-                if let year = VinValidator.modelYear(vin: vin) {
+                // The explicit check result: only what the VIN
+                // itself proves. Title, odometer, recalls & value
+                // are not checked here and no numbers are invented
+                // for them.
+                let check = (checkResult?.vin == vin)
+                    ? checkResult!
+                    : VinCheckResult(vin: vin, checkDigitOk: checkDigitOk)
+                if let year = check.modelYear {
                     Text("Model year (from the VIN's year code): \(year)")
                         .font(.system(size: 13))
                         .foregroundColor(AppTheme.textSecondary)
                 }
-                if !checkDigitOk {
+                if checkDigitOk {
+                    Text("Check digit matches — the read is consistent with the VIN.")
+                        .font(.system(size: 13))
+                        .foregroundColor(AppTheme.textSecondary)
+                } else {
                     Text("Heads up: the check digit doesn't match, which usually means one character was mistyped. Double-check the plate before you rely on it.")
                         .font(.system(size: 13))
                         .foregroundColor(AppTheme.statusWarning)
                 }
+                Text(check.titleStatus + ". Title, odometer, recalls & value aren't checked here — a VIN alone can't prove them.")
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.textDim)
+
+                // Stolen/salvage is NOT checked in Cosmic — there is
+                // no free stolen-vehicle API. This row hands off to
+                // NICB VINCheck (manual tap only, VIN copied).
+                nicbRow(vin: vin)
+
                 NavigationLink(destination: PrePurchaseView(initialVIN: vin)) {
                     Text("Run a buyer's check on this car")
                         .font(.system(size: 14, weight: .semibold))
@@ -253,6 +470,10 @@ struct VinScanView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
+                CosmicButton(title: "Scan another VIN", icon: "arrow.counterclockwise", style: .secondary) {
+                    scanAnother()
+                }
+                .frame(maxWidth: .infinity)
             }
             .padding()
             .cosmicCard()
@@ -343,10 +564,13 @@ struct VinScanView: View {
         repairedCandidate = nil
         let validation = VinValidator.validate(vinText)
         switch validation {
-        case .valid(let vin, _):
+        case .valid(let vin, let checkDigitOk):
             result = validation
+            checkResult = VinCheckResult(vin: vin, checkDigitOk: checkDigitOk)
+            nicbVinCopied = false
             decodeVin(vin)
         case .invalid:
+            checkResult = nil
             // Offer the fuzzy repair before showing the error: a typed
             // O, I or Q is almost always a lookalike for 0 or 1.
             if let repaired = VinValidator.correctConfusions(normalized), repaired != normalized {

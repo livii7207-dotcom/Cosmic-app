@@ -45,6 +45,17 @@ struct AdapterCapability {
     var maxProtocol: OBDProtocol = .auto
     var adapterName: String = "Unknown"
     var firmwareVersion: String = ""
+    var compatibility: AdapterCompatibility = .unknown
+    var compatibilityNote: String = ""
+    var hardwareClass: AdapterHardwareClass = .unknown
+
+    /// Key writing needs Full tier AND STN-class hardware AND full
+    /// compatibility. A validated per-car profile is additionally
+    /// required before anything is sent — hardware alone never
+    /// unlocks key writing (J2534 included: no Cosmic driver yet).
+    var canWriteKeys: Bool {
+        tier == .full && hardwareClass == .stnObdLink && compatibility == .full
+    }
 }
 
 struct VehicleInfo: Equatable {

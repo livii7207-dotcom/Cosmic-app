@@ -6,8 +6,10 @@ import Combine
 final class ConnectionViewModel: ObservableObject {
     @Published var discoveredDevices: [CBPeripheralWrapper] = []
     @Published var isScanning: Bool = false
-    @Published var wifiHost: String = "192.168.0.10"
-    @Published var wifiPort: String = "35000"
+    /// Prefilled from the last WiFi adapter that connected, so the
+    /// endpoint is only ever typed once (Android parity).
+    @Published var wifiHost: String = CosmicPreferences.lastWiFiAdapterHost ?? "192.168.0.10"
+    @Published var wifiPort: String = CosmicPreferences.lastWiFiAdapterPort.map { String($0) } ?? "35000"
     @Published var errorMessage: String?
     @Published var selectedTab: ConnectionTab = .wifi
 
@@ -27,13 +29,27 @@ final class ConnectionViewModel: ObservableObject {
 
     // MARK: - Last adapter / auto-connect
 
-    /// Name of the last BLE adapter that connected, if one is saved.
-    var lastAdapterName: String? { CosmicPreferences.lastBLEAdapterName }
-    var hasLastAdapter: Bool { CosmicPreferences.lastBLEAdapterUUID != nil }
+    /// The last adapter that connected (BLE or WiFi), if saved.
+    var lastAdapter: LastAdapter? { CosmicPreferences.lastAdapter }
+    var lastAdapterName: String? { CosmicPreferences.lastAdapterName }
+    var hasLastAdapter: Bool { CosmicPreferences.lastAdapter != nil }
+    /// Per-tab views of the saved adapter, so each tab's
+    /// "Last adapter" card only claims its own transport.
+    var lastBLEAdapterName: String? {
+        guard let last = CosmicPreferences.lastAdapter, last.kind == .ble else { return nil }
+        return last.name
+    }
+    var hasLastBLEAdapter: Bool { lastBLEAdapterName != nil }
+    var lastWiFiAdapterName: String? {
+        guard let last = CosmicPreferences.lastAdapter, last.kind == .wifi else { return nil }
+        return last.name
+    }
+    var hasLastWiFiAdapter: Bool { lastWiFiAdapterName != nil }
     var autoConnectEnabled: Bool { CosmicPreferences.autoConnectEnabled }
 
     func isLastAdapter(_ device: CBPeripheralWrapper) -> Bool {
-        device.identifier == CosmicPreferences.lastBLEAdapterUUID
+        guard let last = CosmicPreferences.lastAdapter, last.kind == .ble else { return false }
+        return device.identifier == last.bleUUID
     }
 
     /// One auto-reconnect attempt when the connection screen
@@ -43,21 +59,25 @@ final class ConnectionViewModel: ObservableObject {
     func autoConnectIfNeeded() async {
         guard !autoConnectAttempted else { return }
         autoConnectAttempted = true
-        if hasLastAdapter {
-            selectedTab = .bluetooth
+        if let last = CosmicPreferences.lastAdapter {
+            selectedTab = last.kind == .ble ? .bluetooth : .wifi
+            if last.kind == .wifi, let host = last.wifiHost {
+                wifiHost = host
+                wifiPort = String(last.wifiPort ?? 35000)
+            }
         }
         await obdManager.attemptAutoConnect()
     }
 
-    /// Manual reconnect to the saved adapter, toggle or not —
-    /// tapping the button is the user's explicit choice.
+    /// Manual reconnect to the saved adapter (either transport),
+    /// toggle or not — tapping the button is the user's explicit
+    /// choice.
     func reconnectLastAdapter() async {
-        guard let uuid = CosmicPreferences.lastBLEAdapterUUID else { return }
-        let wrapper = discoveredDevices.first { $0.identifier == uuid }
-        if let wrapper {
+        guard let last = CosmicPreferences.lastAdapter else { return }
+        if last.kind == .ble,
+           let wrapper = discoveredDevices.first(where: { $0.identifier == last.bleUUID }) {
             await connectBLE(wrapper)
         } else {
-            // Not in the current scan list: connect by identifier.
             await obdManager.attemptAutoConnectForced()
             if case .error(let msg) = obdManager.connectionState {
                 errorMessage = msg
@@ -108,6 +128,12 @@ final class ConnectionViewModel: ObservableObject {
     }
 
     func disconnect() {
+        // Both transports in ActiveOBDManager, plus this screen's
+        // own scanning manager — no scan or link survives Disconnect.
+        bleManager.disconnect()
+        isScanning = false
+        discoveredDevices = []
+        errorMessage = nil
         obdManager.disconnect()
     }
 }

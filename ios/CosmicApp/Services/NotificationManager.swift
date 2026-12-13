@@ -7,13 +7,37 @@ import UserNotifications
 // read, so the strings can never drift apart. Both toggles default
 // ON, matching Android: notifications post only if the toggle is on
 // AND iOS permission was granted; auto-connect only ever reconnects
-// to the last BLE adapter that actually connected.
+// to the last adapter (BLE or WiFi) that actually connected and
+// answered as an ELM327 — never to one that merely appeared in a
+// scan or was typed in.
+
+/// The last adapter that connected successfully, for auto-connect
+/// (Android's LastAdapter, iOS transports only: BLE and WiFi —
+/// classic Bluetooth and USB don't exist for Cosmic on iPhone).
+struct LastAdapter {
+    enum Kind: String {
+        case ble
+        case wifi
+    }
+
+    let kind: Kind
+    let name: String
+    /// BLE peripheral identifier (kind == .ble).
+    let bleUUID: UUID?
+    /// WiFi endpoint (kind == .wifi).
+    let wifiHost: String?
+    let wifiPort: UInt16?
+}
 
 enum CosmicPreferences {
     static let notificationsEnabledKey = "notifications_enabled"
     static let autoConnectEnabledKey = "auto_connect_enabled"
+    static let lastAdapterKindKey = "last_adapter_kind"
     static let lastBLEAdapterUUIDKey = "last_ble_adapter_uuid"
     static let lastBLEAdapterNameKey = "last_ble_adapter_name"
+    static let lastWiFiAdapterHostKey = "last_wifi_adapter_host"
+    static let lastWiFiAdapterPortKey = "last_wifi_adapter_port"
+    static let lastWiFiAdapterNameKey = "last_wifi_adapter_name"
 
     private static func boolDefaultingTrue(_ key: String) -> Bool {
         // bool(forKey:) returns false for a missing key, which would
@@ -37,11 +61,81 @@ enum CosmicPreferences {
     static func saveLastBLEAdapter(uuid: UUID, name: String) {
         UserDefaults.standard.set(uuid.uuidString, forKey: lastBLEAdapterUUIDKey)
         UserDefaults.standard.set(name, forKey: lastBLEAdapterNameKey)
+        UserDefaults.standard.set(LastAdapter.Kind.ble.rawValue, forKey: lastAdapterKindKey)
     }
 
     static func clearLastBLEAdapter() {
+        let wasLastAdapter = lastAdapter?.kind == .ble
         UserDefaults.standard.removeObject(forKey: lastBLEAdapterUUIDKey)
         UserDefaults.standard.removeObject(forKey: lastBLEAdapterNameKey)
+        if wasLastAdapter {
+            UserDefaults.standard.removeObject(forKey: lastAdapterKindKey)
+        }
+    }
+
+    // MARK: - Last WiFi adapter
+
+    static var lastWiFiAdapterHost: String? {
+        let host = UserDefaults.standard.string(forKey: lastWiFiAdapterHostKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (host?.isEmpty == false) ? host : nil
+    }
+
+    static var lastWiFiAdapterPort: UInt16? {
+        let port = UserDefaults.standard.integer(forKey: lastWiFiAdapterPortKey)
+        return (1...65535).contains(port) ? UInt16(port) : nil
+    }
+
+    static var lastWiFiAdapterName: String? {
+        UserDefaults.standard.string(forKey: lastWiFiAdapterNameKey)
+    }
+
+    static func saveLastWiFiAdapter(host: String, port: UInt16, name: String) {
+        UserDefaults.standard.set(host, forKey: lastWiFiAdapterHostKey)
+        UserDefaults.standard.set(Int(port), forKey: lastWiFiAdapterPortKey)
+        UserDefaults.standard.set(name, forKey: lastWiFiAdapterNameKey)
+        UserDefaults.standard.set(LastAdapter.Kind.wifi.rawValue, forKey: lastAdapterKindKey)
+    }
+
+    // MARK: - Last adapter (either transport)
+
+    /// Whichever adapter connected most recently. Builds before
+    /// WiFi auto-connect saved only a BLE adapter with no kind —
+    /// that still counts as the last adapter.
+    static var lastAdapter: LastAdapter? {
+        let kind = UserDefaults.standard.string(forKey: lastAdapterKindKey)
+            .flatMap { LastAdapter.Kind(rawValue: $0) }
+        switch kind {
+        case .wifi:
+            guard let host = lastWiFiAdapterHost else { return nil }
+            return LastAdapter(
+                kind: .wifi,
+                name: lastWiFiAdapterName ?? "WiFi adapter \(host)",
+                bleUUID: nil,
+                wifiHost: host,
+                wifiPort: lastWiFiAdapterPort ?? 35000
+            )
+        case .ble, .none:
+            guard let uuid = lastBLEAdapterUUID else { return nil }
+            return LastAdapter(
+                kind: .ble,
+                name: lastBLEAdapterName ?? "BLE adapter",
+                bleUUID: uuid,
+                wifiHost: nil,
+                wifiPort: nil
+            )
+        }
+    }
+
+    static var lastAdapterName: String? { lastAdapter?.name }
+
+    static func clearLastAdapter() {
+        UserDefaults.standard.removeObject(forKey: lastAdapterKindKey)
+        UserDefaults.standard.removeObject(forKey: lastBLEAdapterUUIDKey)
+        UserDefaults.standard.removeObject(forKey: lastBLEAdapterNameKey)
+        UserDefaults.standard.removeObject(forKey: lastWiFiAdapterHostKey)
+        UserDefaults.standard.removeObject(forKey: lastWiFiAdapterPortKey)
+        UserDefaults.standard.removeObject(forKey: lastWiFiAdapterNameKey)
     }
 }
 

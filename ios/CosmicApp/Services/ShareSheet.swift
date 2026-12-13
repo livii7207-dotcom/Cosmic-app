@@ -56,12 +56,13 @@ enum VehicleReport {
         }
         lines.append("Checked: \(DateFormatter.localizedString(from: Date(), dateStyle: .medium, timeStyle: .short))")
         lines.append("")
-        lines.append("Health score: \(score.score)/100 — \(score.verdict)")
+        lines.append(score.scoreValue.map { "Health score: \($0)/100 — \(score.verdict)" }
+            ?? "Health score: not read yet — \(score.verdict)")
         lines.append("")
         lines.append("Fault codes: \(scan.dtcReadFailed ? "couldn't read — try the check again" : (scan.totalDTCs == 0 ? "None found" : "\(scan.totalDTCs)"))")
         for dtc in scan.allDTCs {
             let info = DTCInfo.info(for: dtc)
-            lines.append("- \(dtc.code): \(info.plainEnglish) (\(info.urgency) Cost \(info.costRange) — estimate.)")
+            lines.append("- \(dtc.code): \(info.plainEnglish) (\(info.urgency). \(info.costRange))")
         }
         lines.append("Check-engine light: \(scan.milUnknown ? "couldn't read" : (scan.milOn ? "ON" : "Off"))")
         lines.append(batteryVoltage > 0
@@ -100,7 +101,8 @@ enum VehicleReport {
         lines.append("Hi — could I get a quote for my car?")
         lines.append("Car: \(vehicleName)")
         if !vin.isEmpty { lines.append("VIN: \(vin)") }
-        lines.append("Health score: \(score.score)/100 — \(score.verdict)")
+        lines.append(score.scoreValue.map { "Health score: \($0)/100 — \(score.verdict)" }
+            ?? "Health score: not read yet — \(score.verdict)")
         lines.append("")
         if scan.allDTCs.isEmpty {
             lines.append(scan.dtcReadFailed
@@ -113,10 +115,10 @@ enum VehicleReport {
                 lines.append("- \(dtc.code): \(info.plainEnglish) \(info.urgency)")
             }
         }
-        lines.append("Check-engine light: \(scan.milOn ? "ON" : "Off")")
-        if batteryVoltage > 0 {
-            lines.append(String(format: "Battery: %.1fV", batteryVoltage))
-        }
+        lines.append("Check-engine light: \(scan.milUnknown ? "couldn't read" : (scan.milOn ? "ON" : "Off"))")
+        lines.append(batteryVoltage > 0
+            ? String(format: "Battery: %.1fV", batteryVoltage)
+            : "Battery: not read")
         lines.append("")
         lines.append("Please let me know the cost and when you could look at it. Thanks!")
         return lines.joined(separator: "\n")
@@ -127,7 +129,7 @@ enum VehicleReport {
         if scan.dtcReadFailed { flags.append("The fault codes couldn't be read — try the check again.") }
         if scan.milUnknown { flags.append("The check-engine light couldn't be read.") }
         if scan.milOn { flags.append("Check-engine light is on.") }
-        if batteryVoltage > 0, batteryVoltage < 11.5 { flags.append("Battery voltage is low.") }
+        if batteryVoltage > 0, batteryVoltage < 11.8 { flags.append("Battery voltage is low.") }
         if let emissions, !emissions.incompleteMonitors.isEmpty {
             flags.append("Emissions checks not finished — it may not pass inspection yet.")
         }

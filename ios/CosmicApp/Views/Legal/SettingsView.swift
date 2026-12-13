@@ -53,7 +53,7 @@ struct SettingsView: View {
             }
             .onAppear {
                 lastCrash = CrashCapture.lastCrash()
-                lastAdapterName = CosmicPreferences.lastBLEAdapterName
+                lastAdapterName = CosmicPreferences.lastAdapterName
                 Task { await notifications.refreshAuthorizationStatus() }
             }
     }
@@ -162,7 +162,7 @@ struct SettingsView: View {
             }
             .tint(AppTheme.neonBlue)
 
-            Text("When Cosmic opens, it tries to reconnect to the last Bluetooth LE adapter that worked. Demo mode is never auto-connected, and tapping Disconnect stops auto-connect until you connect again yourself.")
+            Text("When Cosmic opens, it tries to reconnect to the last adapter that worked — Bluetooth LE, or WiFi if your iPhone is already on the adapter's WiFi network. Demo mode is never auto-connected, and tapping Disconnect stops auto-connect until you connect again yourself.")
                 .font(.system(size: 12))
                 .foregroundColor(AppTheme.textSecondary)
 
@@ -173,7 +173,7 @@ struct SettingsView: View {
                         .foregroundColor(AppTheme.textDim)
                     Spacer()
                     Button("Forget") {
-                        CosmicPreferences.clearLastBLEAdapter()
+                        CosmicPreferences.clearLastAdapter()
                         self.lastAdapterName = nil
                     }
                     .font(.system(size: 12, weight: .semibold))

@@ -26,8 +26,11 @@ struct SecurityView: View {
                             ignitionKeyCard
                             securityDTCsCard
                             actionsCard
+                            addKeyYourselfCard
                             keyCoverageCard
                             vehicleCoverageCard
+                            adapterCard
+                            blankKeyCard
                             if isHonda { hondaKeyCard }
                             keyCodeCard
                             keyVaultCard
@@ -250,7 +253,7 @@ struct SecurityView: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(AppTheme.textPrimary)
 
-            Text("Requires Full-tier adapter (OBDLink MX+ or equivalent). Standard diagnostic operations only.")
+            Text("Standard diagnostic operations only. These do not program keys.")
                 .font(.system(size: 11))
                 .foregroundColor(AppTheme.textDim)
 
@@ -293,10 +296,10 @@ struct SecurityView: View {
             Text("Which cars can it program a key for?")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(AppTheme.textPrimary)
-            Text("Diagnostics work on any 1996+ car (OBD-II). Key programming works on older cars — mostly pre-2018 — for GM, Ford, Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, VW / Audi, and BMW / Mini.")
+            Text("Diagnostics work on any 1996+ car (OBD-II). OBD key programming is listed for GM, Ford, Stellantis (Chrysler / Dodge / Ram / Jeep), Toyota / Lexus, VW / Audi, and BMW / Mini, but it is unvalidated — Cosmic has no proven routine for any car yet, so it refuses to send one. Where your car can teach a key itself, use \"Add a Key Yourself\" above.")
                 .font(.system(size: 13))
                 .foregroundColor(AppTheme.textSecondary)
-            Text("Mazda support is coming. Honda needs a credentialed locksmith (Cosmic identifies your key type below), and Mercedes keys use specialist infrared hardware. For 2020+ cars and other brands, check by VIN — you may need a locksmith or dealer.")
+            Text("Mazda OBD programming is partial/unvalidated (the onboard add-key guide may still work). Honda needs a credentialed locksmith (Cosmic identifies your key type below), and Mercedes keys use specialist infrared hardware. 2020+ cars are blocked — a locksmith or dealer can program those.")
                 .font(.system(size: 13))
                 .foregroundColor(AppTheme.textSecondary)
             Text("\(KeyCoveragePolicy.pricePerKeyText). If your make isn't supported, Cosmic refuses before any charge — no payment, no credit used. Billing isn't connected in the app yet, so nothing can be charged right now.")
@@ -318,7 +321,8 @@ struct SecurityView: View {
 
     private var vehicleCoverage: KeyCoverage {
         let info = obdManager.session.vehicleInfo
-        return KeyCoveragePolicy.coverage(make: info.make, vin: info.vin)
+        return KeyCoveragePolicy.coverage(make: info.make, vin: info.vin,
+                                          modelYear: info.year > 0 ? info.year : nil)
     }
 
     private var hasIdentifiedVehicle: Bool {
@@ -362,33 +366,28 @@ struct SecurityView: View {
 
     private var coverageTitle: String {
         switch vehicleCoverage {
-        case .supported: return "Key programming may work on this car"
+        case .validated: return "Key programming is validated for this car"
+        case .listedUnvalidated: return "Listed, but unvalidated — Cosmic won't program this key yet"
         case .partial: return "Key programming isn't ready for this car yet"
         case .notSupported: return "Cosmic can't program a key for this car"
         }
     }
 
-    private var coverageBody: String {
-        switch vehicleCoverage {
-        case .supported(let note), .partial(let note), .notSupported(let note):
-            return note
-        }
-    }
+    private var coverageBody: String { vehicleCoverage.message }
 
     private var coverageIcon: String {
         switch vehicleCoverage {
-        case .supported: return "info.circle.fill"
-        case .partial: return "exclamationmark.triangle.fill"
+        case .validated: return "checkmark.seal.fill"
+        case .listedUnvalidated, .partial: return "exclamationmark.triangle.fill"
         case .notSupported: return "xmark.octagon.fill"
         }
     }
 
-    // Deliberately no green: "supported" is not a readiness
-    // guarantee, so it gets the neutral accent, not statusGood.
+    // Green only for a genuinely validated profile (none yet).
     private var coverageColor: Color {
         switch vehicleCoverage {
-        case .supported: return AppTheme.neonBlue
-        case .partial: return AppTheme.statusWarning
+        case .validated: return AppTheme.statusGood
+        case .listedUnvalidated, .partial: return AppTheme.statusWarning
         case .notSupported: return AppTheme.statusCritical
         }
     }
@@ -461,50 +460,130 @@ struct SecurityView: View {
     private var keyCodeCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Key Code / PIN Reader")
+                Text("Key Code / PIN")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(AppTheme.textPrimary)
                 Spacer()
-                Image(systemName: "info.circle")
+                Image(systemName: "lock.fill")
                     .foregroundColor(AppTheme.textDim)
                     .font(.system(size: 14))
             }
 
-            if let pin = vm.keyCodeResult.pinCode {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Key Code:")
-                        .font(.system(size: 12))
-                        .foregroundColor(AppTheme.textDim)
-                    Text(pin)
-                        .font(.system(size: 22, weight: .bold, design: .monospaced))
-                        .foregroundColor(AppTheme.statusGood)
-                    if let hex = vm.keyCodeResult.rawHex {
-                        Text("Raw: \(hex)")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(AppTheme.textDim)
-                    }
-                    Text(vm.keyCodeResult.message)
-                        .font(.system(size: 12))
-                        .foregroundColor(AppTheme.textSecondary)
-                }
-            } else if !vm.keyCodeResult.message.isEmpty {
+            if !vm.keyCodeResult.message.isEmpty {
                 Text(vm.keyCodeResult.message)
                     .font(.system(size: 13))
                     .foregroundColor(AppTheme.textSecondary)
             } else {
-                Text("VAG (DID 0x0600), GM (DID 0x4701), Generic (DID 0x0200). Not all vehicles expose key codes via standard OBD-II.")
+                Text("Cosmic does not extract PINs or key codes. Without a validated profile for your exact car it refuses — no guessed reads, no VIN-to-PIN lookup. A credentialed locksmith or dealer can retrieve codes through their own channels.")
                     .font(.system(size: 12))
                     .foregroundColor(AppTheme.textDim)
             }
 
             CosmicButton(
-                title: "Read Key Code",
+                title: "Check if Cosmic can read it",
                 icon: "key.fill",
                 style: .secondary,
                 isLoading: vm.isReadingKeyCode
             ) {
                 Task { await vm.readKeyCode() }
             }
+        }
+        .padding()
+        .cosmicCard()
+        .padding(.horizontal)
+    }
+
+    // MARK: - Add a Key Yourself (onboard procedures)
+
+    private var addKeyYourselfCard: some View {
+        NavigationLink(destination: AddKeyYourselfView()) {
+            HStack(spacing: 12) {
+                Image(systemName: "key.fill")
+                    .foregroundColor(AppTheme.neonBlue)
+                    .font(.system(size: 18))
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add a Key Yourself")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(AppTheme.textPrimary)
+                    Text("Some cars teach a new key themselves. Big-picture steps for GM, Ford, Chrysler/Dodge/Jeep/Ram and Mazda — and an honest answer for the rest.")
+                        .font(.system(size: 12))
+                        .foregroundColor(AppTheme.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundColor(AppTheme.textDim)
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .padding()
+            .cosmicCard()
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal)
+    }
+
+    // MARK: - Adapter capability tier
+    //
+    // Honest hardware class: ELM327 clone (diagnostics), STN /
+    // OBDLink (key-writing class), J2534 (no Cosmic driver yet).
+    // Hardware alone never unlocks key writing — a validated
+    // profile for the car is also required, and none exists yet.
+
+    private var adapterCard: some View {
+        let capability = obdManager.session.adapterCapability
+        let connected = obdManager.connectionState.isConnected && !obdManager.isDemoMode
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Your adapter")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            if connected {
+                Text("\(capability.adapterName) — \(capability.hardwareClass.label)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(AppTheme.textSecondary)
+                Text("Tier: \(capability.tier.rawValue) · \(capability.compatibility.label)")
+                    .font(.system(size: 13))
+                    .foregroundColor(AppTheme.textSecondary)
+                if !capability.compatibilityNote.isEmpty {
+                    Text(capability.compatibilityNote)
+                        .font(.system(size: 13))
+                        .foregroundColor(AppTheme.textSecondary)
+                }
+            } else {
+                Text("No adapter connected, so its tier is unknown — Cosmic never assumes an adapter is Full. Full adapters: \(AdapterCompatibilityCatalog.fullAdapters.joined(separator: ", ")).")
+                    .font(.system(size: 13))
+                    .foregroundColor(AppTheme.textSecondary)
+            }
+            Text("Even a Full STN/OBDLink adapter does not unlock key writing by itself: Cosmic also needs a validated profile for your exact car, and it has none yet. J2534 pass-thru boxes have no Cosmic driver yet.")
+                .font(.system(size: 12))
+                .foregroundColor(AppTheme.textDim)
+        }
+        .padding()
+        .cosmicCard()
+        .padding(.horizontal)
+    }
+
+    // MARK: - Blank-key guidance for this car
+
+    private var blankKeyCard: some View {
+        let oem = VehicleOem.detect(make: obdManager.session.vehicleInfo.make,
+                                    vin: obdManager.session.vehicleInfo.vin)
+        let guidance = BlankKeyGuide.guidance(oem: oem)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Getting the right blank key")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text(guidance.headline)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(AppTheme.textSecondary)
+            Text(guidance.chipNote)
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            Text(guidance.bladeNote)
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
+            Text(guidance.smartFobNote)
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.textSecondary)
         }
         .padding()
         .cosmicCard()

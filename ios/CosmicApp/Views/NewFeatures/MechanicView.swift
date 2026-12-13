@@ -14,9 +14,10 @@ struct MechanicView: View {
     @State private var summaryText = ""
     @State private var showShare = false
     @State private var loaded = false
+    @State private var incompleteMonitors: Int?
 
     private var score: HealthScore {
-        HealthScore.compute(scan: scan, batteryVoltage: obdManager.batteryVoltage, coolantTempC: nil, incompleteMonitors: nil)
+        HealthScore.compute(scan: scan, batteryVoltage: obdManager.batteryVoltage, coolantTempC: nil, incompleteMonitors: incompleteMonitors)
     }
 
     var body: some View {
@@ -32,7 +33,7 @@ struct MechanicView: View {
                             HStack { CosmicSpinner(); Text("Reading the latest scan…").font(.system(size: 14)).foregroundColor(AppTheme.textSecondary) }
                         } else if loaded {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("\(score.score)/100 — \(score.verdict)")
+                                Text(score.scoreValue.map { "\($0)/100 — \(score.verdict)" } ?? score.verdict)
                                     .font(.system(size: 17, weight: .semibold))
                                     .foregroundColor(AppTheme.textPrimary)
                                 Text(scan.dtcReadFailed
@@ -169,6 +170,12 @@ struct MechanicView: View {
         if let result = try? await obdManager.fullScan() {
             scan = result
         }
+        // Emissions readiness is required before any health score;
+        // if it can't be read the score stays "not read yet".
+        if let emissions = try? await obdManager.readEmissionsStatus() {
+            incompleteMonitors = emissions.incompleteMonitors.count
+        }
+        await obdManager.refreshBatteryVoltage()
         loaded = true
         isLoading = false
     }

@@ -42,11 +42,13 @@ struct DTC: Identifiable, Equatable {
     var moduleAddress: String = "7E8"
     var timestamp: Date = Date()
 
-    var isGeneric: Bool { code.dropFirst().prefix(1) == "0" }
-    var isManufacturerSpecific: Bool {
+    // Second character: 0 and 2 are SAE generic, 1 is manufacturer-
+    // specific, 3 is shared (part maker, part SAE) — SAE J2012.
+    var isGeneric: Bool {
         let c = code.dropFirst().prefix(1)
-        return c == "2" || c == "3"
+        return c == "0" || c == "2"
     }
+    var isManufacturerSpecific: Bool { code.dropFirst().prefix(1) == "1" }
 
     static func fromRawCode(_ rawCode: String) -> DTC {
         let cleaned = rawCode.trimmingCharacters(in: .whitespaces).uppercased()
@@ -57,7 +59,14 @@ struct DTC: Identifiable, Equatable {
             if cleaned.hasPrefix("U") { return .network }
             return .powertrain
         }()
-        return DTC(code: cleaned, system: system, severity: determineSeverity(cleaned))
+        let definition = DtcDatabase.lookup(cleaned)
+        return DTC(
+            code: cleaned,
+            system: system,
+            severity: definition?.severity ?? determineSeverity(cleaned),
+            description: definition?.title ?? "",
+            possibleCauses: definition?.commonCauses ?? []
+        )
     }
 
     private static func determineSeverity(_ code: String) -> DTCSeverity {
@@ -69,6 +78,26 @@ struct DTC: Identifiable, Equatable {
         if code.hasPrefix("U") { return .medium }
         return .unknown
     }
+}
+
+/// One freeze-frame reading: a real Mode 02 value, never estimated.
+struct FreezeFrameValue: Equatable {
+    var label: String
+    var value: String
+}
+
+enum FreezeFrameStatus {
+    case read       // stored snapshot read from the car
+    case notStored  // car answered: none stored
+    case notRead    // car didn't answer — unknown, never "empty"
+}
+
+/// Freeze frame (Mode 02): the snapshot the car stored when the
+/// triggering fault set.
+struct FreezeFrame: Equatable {
+    var status: FreezeFrameStatus
+    var dtc: String? = nil
+    var values: [FreezeFrameValue] = []
 }
 
 struct ScanResult {
@@ -84,6 +113,18 @@ struct ScanResult {
     /// The check-engine light read failed, so milOn == false means
     /// "couldn't read", not "light off".
     var milUnknown: Bool = false
+    /// Per-mode reads, like Android: false when that mode's read
+    /// failed, so its empty list means "not read", not "no codes".
+    /// Permanent codes have their own flag because many cars don't
+    /// support Mode 0A at all.
+    var storedDtcsRead: Bool = true
+    var pendingDtcsRead: Bool = true
+    var permanentDtcsRead: Bool = true
+    /// Nil only when freeze frame wasn't attempted (e.g. demo mode).
+    var freezeFrame: FreezeFrame? = nil
+
+    /// Stored + pending — the two behind any "no codes" claim.
+    var dtcsRead: Bool { storedDtcsRead && pendingDtcsRead }
 
     var totalDTCs: Int { storedDTCs.count + pendingDTCs.count + permanentDTCs.count }
     var allDTCs: [DTC] { storedDTCs + pendingDTCs + permanentDTCs }
@@ -91,11 +132,11 @@ struct ScanResult {
     var hasHigh: Bool { allDTCs.contains { $0.severity == .high } }
 
     var overallHealth: VehicleHealthLevel {
+        // A failed read is unknown, never good (Android parity).
+        if !dtcsRead || milUnknown { return .unknown }
         if hasCritical { return .critical }
         if hasHigh || milOn { return .attention }
         if totalDTCs > 0 { return .monitor }
-        // A failed read is unknown, never good.
-        if dtcReadFailed || milUnknown { return .monitor }
         return .good
     }
 }
@@ -105,4 +146,5 @@ enum VehicleHealthLevel: String {
     case monitor   = "Monitor"
     case attention = "Attention"
     case critical  = "Critical"
+    case unknown   = "Unknown"
 }

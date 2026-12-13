@@ -131,13 +131,13 @@ final class AssistantViewModel: ObservableObject {
             return
         }
 
-        let reply = await ai.chat(
+        let reply = await ai.chatRich(
             userMessage: messageText,
             history: Array(messages.dropLast()),
             vehicleContext: vehicleContext,
             agentMode: agentMode
         )
-        postReply(reply)
+        postReply(reply.text, imageURLs: reply.imageURLs)
         isLoading = false
     }
 
@@ -170,9 +170,11 @@ final class AssistantViewModel: ObservableObject {
     // MARK: - Replies
 
     /// Append an ORION reply: it becomes the streaming message and
-    /// is spoken aloud when Auto-Speak is on.
-    private func postReply(_ reply: String) {
-        let message = ChatMessage(role: .assistant, content: reply)
+    /// is spoken aloud when Auto-Speak is on. Image links ride
+    /// along for the bubble to render under the text; only the
+    /// text is spoken.
+    private func postReply(_ reply: String, imageURLs: [URL] = []) {
+        let message = ChatMessage(role: .assistant, content: reply, imageURLs: imageURLs)
         messages.append(message)
         streamingMessageID = message.id
         orbState = autoSpeak ? .speaking : .idle
