@@ -138,7 +138,7 @@ class AIRepository @Inject constructor(
             }
 
             val response = sendMessageInternal(prompt)
-            Result.success(response)
+            Result.success(response.text)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -171,7 +171,7 @@ class AIRepository @Inject constructor(
             }
 
             val response = sendMessageInternal(prompt)
-            Result.success(response)
+            Result.success(response.text)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -202,7 +202,7 @@ class AIRepository @Inject constructor(
             }
 
             val response = sendMessageInternal(prompt)
-            Result.success(response)
+            Result.success(response.text)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -234,7 +234,7 @@ class AIRepository @Inject constructor(
             }
 
             val response = sendMessageInternal(prompt)
-            Result.success(response)
+            Result.success(response.text)
         } catch (e: Exception) {
             Result.failure(e)
         }
