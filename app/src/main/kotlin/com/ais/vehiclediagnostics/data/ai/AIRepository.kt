@@ -36,6 +36,7 @@ class AIRepository @Inject constructor(
         Guidelines:
         - Keep answers SHORT: a few sentences at most, no walls of text. Lead with the answer, then one short reason. Only use sections for multi-code explanations.
         - Be direct and clear — avoid jargon when possible, but explain technical terms when needed
+        - If the user asks for pictures/images/diagrams, include up to 3 direct HTTPS image links (or markdown image links) after your text.
         - Always assess severity: Critical (stop driving), High (service soon), Medium (monitor), Low (informational)
         - When multiple DTCs are present, identify potential root causes
         - Never recommend specific repair shops or products
@@ -341,6 +342,10 @@ class AIRepository @Inject constructor(
     }
 
     suspend fun sendMessage(userContent: String): Result<String> {
+        return sendRichMessage(userContent).map { it.text }
+    }
+
+    suspend fun sendRichMessage(userContent: String): Result<AIChatResponse> {
         return try {
             val response = sendMessageInternal(userContent)
             Result.success(response)
@@ -349,8 +354,8 @@ class AIRepository @Inject constructor(
         }
     }
 
-    private suspend fun sendMessageInternal(userContent: String): String {
-        if (BuildConfig.MOCK_AI) return getMockResponse(userContent)
+    private suspend fun sendMessageInternal(userContent: String): AIChatResponse {
+        if (BuildConfig.MOCK_AI) return parseAIResponse(getMockResponse(userContent))
         val request = GeminiRequest(
             systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
             contents = listOf(GeminiContent("user", listOf(GeminiPart(userContent)))),
@@ -359,8 +364,53 @@ class AIRepository @Inject constructor(
         val response = callWithRetry {
             apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
         }
-        return response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+        val raw = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             ?: "Unable to generate explanation."
+        return parseAIResponse(raw)
+    }
+
+    private fun parseAIResponse(raw: String): AIChatResponse {
+        val markdownImageRegex = Regex("!\\[[^\\]]*]\\((https?://[^\\s)]+)\\)")
+        val markdownUrls = markdownImageRegex.findAll(raw)
+            .map { it.groupValues[1].trim().trimEnd('.', ',', ';', ':') }
+            .toList()
+
+        val rawUrls = Regex("""https?://[^\s)]+""")
+            .findAll(raw)
+            .map { it.value.trim().trimEnd('.', ',', ';', ':') }
+            .toList()
+
+        val imageUrls = (markdownUrls + rawUrls)
+            .distinct()
+            .filter { it.isLikelyImageUrl() }
+            .take(3)
+
+        val cleanedText = raw.replace(markdownImageRegex, "").trim()
+        val fallbackText = if (imageUrls.isNotEmpty()) "Here are images you asked for." else raw
+        return AIChatResponse(
+            text = cleanedText.ifBlank { fallbackText },
+            imageUrls = imageUrls
+        )
+    }
+
+    private fun String.isLikelyImageUrl(): Boolean {
+        val lower = lowercase()
+        return lower.endsWith(".png")
+            || lower.endsWith(".jpg")
+            || lower.endsWith(".jpeg")
+            || lower.endsWith(".webp")
+            || lower.endsWith(".gif")
+            || lower.contains(".png?")
+            || lower.contains(".jpg?")
+            || lower.contains(".jpeg?")
+            || lower.contains("images.")
+            || lower.contains("image")
+            || lower.contains("imgur.com")
+            || lower.contains("unsplash.com")
+            || lower.contains("pexels.com")
+            || lower.contains("pixabay.com")
+            || lower.contains("wikimedia.org")
+            || lower.contains("githubusercontent.com")
     }
 
     private fun isCapabilityQuery(message: String): Boolean {
@@ -432,6 +482,16 @@ All readings appear within normal operating range for the given vehicle. Coolant
 
 Monitor oxygen sensor voltages over the next drive cycle for any lean/rich drift."""
 
+            prompt.contains("picture", ignoreCase = true) ||
+            prompt.contains("image", ignoreCase = true) ||
+            prompt.contains("diagram", ignoreCase = true) ->
+                """Here are a few automotive reference images:
+
+![OBD-II connector pinout](https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/OBD_II_DLC_connector.svg/640px-OBD_II_DLC_connector.svg.png)
+![Engine warning light icon](https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/Check_engine_light.svg/640px-Check_engine_light.svg.png)
+![Automotive CAN bus diagram](https://upload.wikimedia.org/wikipedia/commons/thumb/4/4e/CAN-Bus-Concept.svg/640px-CAN-Bus-Concept.svg.png)
+"""
+
             prompt.contains("Security", ignoreCase = true) ||
             prompt.contains("Immobilizer", ignoreCase = true) ->
                 """**Mock Security Status** (test mode — no API key required)
@@ -459,6 +519,7 @@ I'm running in offline mock mode. Once you add a real Gemini API key to `gradle.
 data class ChatMessage(
     val role: MessageRole,
     val content: String,
+    val imageUrls: List<String> = emptyList(),
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -466,3 +527,8 @@ enum class MessageRole(val apiRole: String, val displayName: String) {
     USER("user", "You"),
     ASSISTANT("model", "ORION")
 }
+
+data class AIChatResponse(
+    val text: String,
+    val imageUrls: List<String> = emptyList()
+)

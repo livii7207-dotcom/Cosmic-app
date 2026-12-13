@@ -120,19 +120,23 @@ class AssistantViewModel @Inject constructor(
             } else text
 
             try {
-                val result = aiRepository.sendMessage(messageForAI)
+                val result = aiRepository.sendRichMessage(messageForAI)
                 result.onSuccess { response ->
                     _uiState.update { state ->
                         state.copy(
                             isTyping = false,
                             messages = state.messages + listOf(
                                 ChatMessage(MessageRole.USER, text),
-                                ChatMessage(MessageRole.ASSISTANT, response)
+                                ChatMessage(
+                                    role = MessageRole.ASSISTANT,
+                                    content = response.text,
+                                    imageUrls = response.imageUrls
+                                )
                             )
                         )
                     }
                     _orbState.value = OrbState.SPEAKING
-                    if (!_uiState.value.isMuted) voiceManager.speak(response)
+                    if (!_uiState.value.isMuted) voiceManager.speak(response.text)
                     _orbState.value = OrbState.IDLE
                 }.onFailure {
                     // Show the failure in chat — the old code only flipped
