@@ -38,7 +38,6 @@ fun FloatingSuggestions(
     // Pool of all available suggestions
     val suggestionPool = remember {
         listOf(
-            "BYPASS",
             "DASH CLEAR",
             "PROGRAM KEY",
             "HEALTH SCAN",

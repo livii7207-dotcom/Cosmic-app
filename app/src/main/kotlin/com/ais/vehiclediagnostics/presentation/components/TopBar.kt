@@ -3,17 +3,10 @@ package com.ais.vehiclediagnostics.presentation.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
@@ -35,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,6 +37,9 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.presentation.theme.*
 
+// ── Clean top bar ───────────────────────────────────────────────────────────
+// Minimal, Apple-like: plain background, one hairline divider, no glow,
+// no gradients, no pulsing dots. Same API as before so callers don't change.
 @Composable
 fun TopBar(
     isConnected: Boolean = false,
@@ -52,44 +47,19 @@ fun TopBar(
     onConnectClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val t = rememberInfiniteTransition(label = "top_bar_glow")
-
-    val glowAlpha by t.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow"
-    )
-
+    // Hoisted: CosmicColors cannot be read inside drawBehind (DrawScope).
+    val divider = CosmicColors.divider
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        SurfaceDark.copy(alpha = 0.95f),
-                        SurfaceDark.copy(alpha = 0.6f)
-                    )
-                )
-            )
+            .background(CosmicColors.background)
             .drawBehind {
-                // Neon bottom border line
                 drawLine(
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            Color.Transparent,
-                            AISBlue.copy(alpha = 0.9f),
-                            AISViolet.copy(alpha = 0.5f),
-                            Color.Transparent
-                        )
-                    ),
+                    color = divider,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
-                    strokeWidth = 1.5f
+                    strokeWidth = 1.dp.toPx()
                 )
             }
             .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -109,7 +79,7 @@ fun TopBar(
                 Icon(
                     imageVector = Icons.Default.Menu,
                     contentDescription = "Menu",
-                    tint = AISBlue,
+                    tint = CosmicColors.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -119,43 +89,38 @@ fun TopBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = "ORION",
-                    fontFamily = OrbitronFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = AISBlue,
-                    fontSize = 18.sp,
-                    letterSpacing = 4.sp
-                )
-                // Pulsing AI-active dot
+                Column {
+                    Text(
+                        text = "ORION",
+                        fontWeight = FontWeight.Bold,
+                        color = CosmicColors.textPrimary,
+                        fontSize = 16.sp,
+                        letterSpacing = 4.sp
+                    )
+                    Text(
+                        text = "Cosmic · Automotive Intelligence",
+                        color = CosmicColors.textSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+                // Small quiet status dot — solid, never pulsing.
                 Box(
                     modifier = Modifier
                         .size(5.dp)
-                        .clip(CircleShape)
-                        .background(AISBlue.copy(alpha = glowAlpha))
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (isConnected) StatusGood else CosmicColors.textDim)
                 )
             }
 
-            // OBD Connect button
+            // OBD Connect button — quiet outlined pill, no gradient.
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .background(
-                        if (isConnected) {
-                            Brush.linearGradient(
-                                listOf(
-                                    StatusGood.copy(alpha = 0.85f),
-                                    StatusGood.copy(alpha = 0.65f)
-                                )
-                            )
-                        } else {
-                            Brush.linearGradient(
-                                listOf(
-                                    AISBlue.copy(alpha = 0.55f),
-                                    AISBlue.copy(alpha = glowAlpha * 0.7f)
-                                )
-                            )
-                        }
+                        if (isConnected) StatusGood.copy(alpha = 0.12f)
+                        else AISBlue.copy(alpha = 0.10f)
                     )
                     .clickable(onClick = onConnectClick)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -169,13 +134,12 @@ fun TopBar(
                     Icon(
                         imageVector = Icons.Default.Bluetooth,
                         contentDescription = "Bluetooth",
-                        tint = if (isConnected) Color.Black else Color.White,
+                        tint = if (isConnected) StatusGood else AISBlue,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = if (isConnected) "Connected" else "Connect",
-                        fontFamily = RajdhaniFamily,
-                        color = if (isConnected) Color.Black else Color.White,
+                        color = if (isConnected) StatusGood else AISBlue,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.5.sp
@@ -203,6 +167,8 @@ fun SideMenu(
         label = "slide"
     )
 
+    // Hoisted: CosmicColors cannot be read inside drawBehind (DrawScope).
+    val divider = CosmicColors.divider
     if (slideProgress > 0f) {
         Box(modifier = modifier.fillMaxSize()) {
             // Scrim
@@ -217,31 +183,19 @@ fun SideMenu(
                     )
             )
 
-            // Slide panel
+            // Slide panel — plain surface, hairline edge, no neon.
             Box(
                 Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(0.78f)
                     .graphicsLayer { translationX = -(1f - slideProgress) * size.width }
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF0D1433), Color(0xFF060B1A))
-                        )
-                    )
+                    .background(CosmicColors.surface)
                     .drawBehind {
-                        // Neon right-edge line
                         drawLine(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    AISBlue.copy(alpha = 0.8f),
-                                    AISViolet.copy(alpha = 0.4f),
-                                    Color.Transparent
-                                )
-                            ),
+                            color = divider,
                             start = Offset(size.width, 0f),
                             end = Offset(size.width, size.height),
-                            strokeWidth = 1.5f
+                            strokeWidth = 1.dp.toPx()
                         )
                     }
                     .statusBarsPadding()
@@ -251,33 +205,27 @@ fun SideMenu(
                     // ORION header
                     Text(
                         text = "ORION",
-                        fontFamily = OrbitronFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 26.sp,
-                        color = AISBlue,
+                        color = CosmicColors.textPrimary,
                         letterSpacing = 5.sp
                     )
                     Text(
                         text = "VEHICLE INTELLIGENCE",
-                        fontFamily = RajdhaniFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 11.sp,
-                        color = TextDim,
+                        color = CosmicColors.textDim,
                         letterSpacing = 2.sp
                     )
 
                     Spacer(Modifier.height(20.dp))
 
-                    // Neon divider
+                    // Hairline divider
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(AISBlue.copy(0.9f), AISViolet.copy(0.3f), Color.Transparent)
-                                )
-                            )
+                            .background(CosmicColors.divider)
                     )
 
                     Spacer(Modifier.height(24.dp))
@@ -292,7 +240,7 @@ fun SideMenu(
                     SideNavItem(Icons.Default.Speed, "LIVE DATA", AISBlue) {
                         navController?.navigate("livedata"); onClose()
                     }
-                    SideNavItem(Icons.Default.Security, "SECURITY", AISViolet) {
+                    SideNavItem(Icons.Default.Security, "SECURITY", AISBlue) {
                         navController?.navigate("security"); onClose()
                     }
                     SideNavItem(Icons.Default.Air, "EMISSIONS", AISBlue) {
@@ -301,10 +249,10 @@ fun SideMenu(
                     SideNavItem(Icons.Default.VpnKey, "PROGRAM A KEY · \$19.99", AISBlue) {
                         navController?.navigate("payperkey"); onClose()
                     }
-                    SideNavItem(Icons.Default.VpnKey, "🔑 PROGRAM A CAR KEY", AISViolet) {
+                    SideNavItem(Icons.Default.VpnKey, "🔑 ADD A KEY YOURSELF", AISViolet) {
                         navController?.navigate("smart_key"); onClose()
                     }
-                    SideNavItem(Icons.Default.VpnKey, "🧬 COPY A KEY WITH MY CHIP KIT", AISViolet) {
+                    SideNavItem(Icons.Default.VpnKey, "🧬 COPY A KEY · CHIP KIT", AISViolet) {
                         navController?.navigate("chip_clone"); onClose()
                     }
 
@@ -314,20 +262,19 @@ fun SideMenu(
                         Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(DividerColor)
+                            .background(CosmicColors.divider)
                     )
                     Spacer(Modifier.height(16.dp))
 
-                    SideNavItem(Icons.Default.Settings, "SETTINGS", TextDim) {
+                    SideNavItem(Icons.Default.Settings, "SETTINGS", CosmicColors.textDim) {
                         navController?.navigate("settings"); onClose()
                     }
 
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "v1.0.0  ·  ORION AI",
-                        fontFamily = RajdhaniFamily,
                         fontSize = 11.sp,
-                        color = TextDim,
+                        color = CosmicColors.textDim,
                         letterSpacing = 1.sp
                     )
                 }
@@ -357,7 +304,6 @@ private fun SideNavItem(
         Spacer(Modifier.width(14.dp))
         Text(
             text = label,
-            fontFamily = OrbitronFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
             color = color,

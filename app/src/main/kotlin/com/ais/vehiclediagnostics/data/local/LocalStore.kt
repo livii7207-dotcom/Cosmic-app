@@ -1,0 +1,358 @@
+package com.ais.vehiclediagnostics.data.local
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Local-only storage for the simple features: vehicle profiles,
+ * trip history, saved keys and the gas price. Everything lives in
+ * SharedPreferences on this phone — no server, no account, nothing
+ * leaves the device. Gson (already a dependency) handles the lists.
+ * Saved keys are the exception to plaintext: they are encrypted at
+ * rest via [VaultCrypto] (Android Keystore).
+ */
+data class VehicleProfile(
+    val id: String,
+    val nickname: String,
+    val vin: String,
+    val year: String = "",
+    val carDescription: String = "",
+    /** -1 = never scanned. Updated after each health scan of this car. */
+    val lastDtcCount: Int = -1,
+    val lastBatteryVolts: Double? = null,
+    /** -1 = unknown. */
+    val lastIncompleteReadiness: Int = -1,
+    val lastCheckedAt: Long = 0L
+) {
+    /** One plain line for the list: what needs attention, if anything. */
+    val alertText: String
+        get() = when {
+            lastDtcCount < 0 -> "Not checked yet"
+            lastDtcCount > 0 -> "Needs attention — $lastDtcCount fault code${if (lastDtcCount != 1) "s" else ""}"
+            lastBatteryVolts != null && lastBatteryVolts < 11.8 -> "Battery low"
+            lastIncompleteReadiness > 0 -> "$lastIncompleteReadiness emissions check${if (lastIncompleteReadiness != 1) "s" else ""} not finished"
+            else -> "All clear"
+        }
+    val hasAlert: Boolean
+        get() = lastDtcCount > 0 ||
+            (lastBatteryVolts != null && lastBatteryVolts < 11.8) ||
+            lastIncompleteReadiness > 0
+}
+
+data class TripRecord(
+    val id: String,
+    val startTime: Long,
+    val endTime: Long,
+    val distanceMiles: Double,
+    /** Null when the car doesn't report fuel use — MPG is then unknown, not guessed. */
+    val fuelGallons: Double?,
+    val vin: String = ""
+) {
+    val mpg: Double? get() = if (fuelGallons != null && fuelGallons > 0) distanceMiles / fuelGallons else null
+    val durationMinutes: Long get() = ((endTime - startTime) / 60_000L).coerceAtLeast(0L)
+}
+
+data class SavedKey(
+    val id: String,
+    val nickname: String,
+    val carDescription: String,
+    val vin: String,
+    val keyType: String,
+    /** Only ever what the user typed — never filled in by the app. */
+    val cutCode: String = "",
+    /** File name (in the app-private keyvault folder) of the key photo, if any. */
+    val photoFileName: String? = null
+)
+
+/** A saved scan/VIN snapshot for the garage drawer. Real data only. */
+data class SavedReport(
+    val id: String,
+    val createdAt: Long,
+    val vin: String = "",
+    val vehicleLabel: String = "",
+    /** Fault codes found; empty only when codes were actually read. */
+    val codes: List<String> = emptyList(),
+    val codesRead: Boolean = true,
+    val summary: String = ""
+)
+
+/** Last adapter that connected successfully, for auto-connect. */
+data class LastAdapter(
+    /** CLASSIC, BLE, WIFI or USB. */
+    val type: String,
+    val name: String = "",
+    /** Bluetooth MAC for CLASSIC/BLE. */
+    val address: String = "",
+    val host: String = "",
+    val port: Int = 0,
+    val usbVendorId: Int = 0,
+    val usbProductId: Int = 0
+)
+
+@Singleton
+class LocalStore @Inject constructor(
+    @ApplicationContext context: Context
+) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val gson = Gson()
+
+    companion object {
+        private const val PREFS_NAME = "cosmic_local"
+        private const val KEY_PROFILES = "vehicle_profiles"
+        private const val KEY_ACTIVE_PROFILE = "active_profile_id"
+        private const val KEY_TRIPS = "trips"
+        private const val KEY_KEYS = "saved_keys"
+        private const val KEY_GAS_PRICE = "gas_price_per_gallon"
+        private const val KEY_LEGAL_VERSION = "legal_accepted_version"
+        private const val KEY_THEME_DARK = "theme_dark"
+        private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+        private const val KEY_BACKGROUND_CONNECTION_ENABLED = "background_connection_enabled"
+        private const val KEY_VIN_DECODE_PREFIX = "vin_decode_"
+        private const val KEY_AUTO_CONNECT_ENABLED = "auto_connect_enabled"
+        private const val KEY_LAST_ADAPTER = "last_adapter"
+        private const val KEY_REPORTS = "saved_reports"
+        const val MAX_REPORTS = 50
+        const val MAX_TRIPS = 100
+        /** Bump when the legal text changes — users must accept again. */
+        const val CURRENT_LEGAL_VERSION = 1
+    }
+
+    // ── Appearance (dark / light theme) ──
+    // Dark is the default. The flow lets MainActivity recompose the whole
+    // app the moment the user flips the switch in Settings.
+
+    private val themeFlowState = MutableStateFlow(isDarkTheme())
+
+    /** True = dark theme, false = light theme. Dark by default. */
+    fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_THEME_DARK, true)
+
+    fun themeFlow(): StateFlow<Boolean> = themeFlowState.asStateFlow()
+
+    fun setDarkTheme(dark: Boolean) {
+        prefs.edit().putBoolean(KEY_THEME_DARK, dark).apply()
+        themeFlowState.value = dark
+    }
+
+    // ── Notifications & background connection ──
+    // Both default ON. notificationsEnabled only gates whether Cosmic
+    // posts result/alert notifications; the system POST_NOTIFICATIONS
+    // permission must also be granted (checked at post time).
+    // backgroundConnectionEnabled gates the foreground service that
+    // keeps the adapter connection alive while the app is backgrounded;
+    // its persistent notification is not gated by notificationsEnabled.
+
+    private val notificationsFlowState = MutableStateFlow(notificationsEnabled())
+    private val backgroundConnectionFlowState =
+        MutableStateFlow(backgroundConnectionEnabled())
+
+    fun notificationsEnabled(): Boolean =
+        prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+
+    fun notificationsFlow(): StateFlow<Boolean> = notificationsFlowState.asStateFlow()
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ENABLED, enabled).apply()
+        notificationsFlowState.value = enabled
+    }
+
+    fun backgroundConnectionEnabled(): Boolean =
+        prefs.getBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, true)
+
+    fun backgroundConnectionFlow(): StateFlow<Boolean> =
+        backgroundConnectionFlowState.asStateFlow()
+
+    fun setBackgroundConnectionEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, enabled).apply()
+        backgroundConnectionFlowState.value = enabled
+    }
+
+    // ── Auto-connect to last adapter (default ON) ──
+
+    private val autoConnectFlowState = MutableStateFlow(autoConnectEnabled())
+
+    fun autoConnectEnabled(): Boolean =
+        prefs.getBoolean(KEY_AUTO_CONNECT_ENABLED, true)
+
+    fun autoConnectFlow(): StateFlow<Boolean> = autoConnectFlowState.asStateFlow()
+
+    fun setAutoConnectEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CONNECT_ENABLED, enabled).apply()
+        autoConnectFlowState.value = enabled
+    }
+
+    fun getLastAdapter(): LastAdapter? {
+        val json = prefs.getString(KEY_LAST_ADAPTER, null) ?: return null
+        return try { gson.fromJson(json, LastAdapter::class.java) } catch (_: Exception) { null }
+    }
+
+    fun saveLastAdapter(adapter: LastAdapter) {
+        prefs.edit().putString(KEY_LAST_ADAPTER, gson.toJson(adapter)).apply()
+    }
+
+    fun clearLastAdapter() {
+        prefs.edit().remove(KEY_LAST_ADAPTER).apply()
+    }
+
+    // ── Legal acceptance (first-run screen, stored on this phone) ──
+
+    /** True once the user has agreed to the current legal text. */
+    // ── VIN decode cache (NHTSA vPIC raw JSON, keyed by VIN) ──
+    // A car decoded once keeps its details offline forever after.
+
+    fun getCachedVinDecode(vin: String): String? =
+        prefs.getString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), null)
+
+    fun putCachedVinDecode(vin: String, json: String) {
+        prefs.edit().putString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), json).apply()
+    }
+
+    fun hasAcceptedLegal(): Boolean =
+        prefs.getInt(KEY_LEGAL_VERSION, 0) >= CURRENT_LEGAL_VERSION
+
+    /** Records that the user agreed to the current legal text. */
+    fun acceptLegal() {
+        prefs.edit().putInt(KEY_LEGAL_VERSION, CURRENT_LEGAL_VERSION).apply()
+    }
+
+    // ── Vehicle profiles (family / fleet) ──
+
+    fun getProfiles(): List<VehicleProfile> =
+        readList(KEY_PROFILES, object : TypeToken<List<VehicleProfile>>() {}.type)
+
+    fun saveProfile(profile: VehicleProfile) {
+        val updated = getProfiles().filter { it.id != profile.id } + profile
+        writeList(KEY_PROFILES, updated)
+    }
+
+    fun deleteProfile(id: String) {
+        writeList(KEY_PROFILES, getProfiles().filter { it.id != id })
+        if (getActiveProfileId() == id) setActiveProfileId(null)
+    }
+
+    fun getActiveProfileId(): String? = prefs.getString(KEY_ACTIVE_PROFILE, null)
+
+    fun setActiveProfileId(id: String?) {
+        prefs.edit().putString(KEY_ACTIVE_PROFILE, id).apply()
+    }
+
+    fun getActiveProfile(): VehicleProfile? =
+        getProfiles().firstOrNull { it.id == getActiveProfileId() }
+
+    /** After a scan, remember this car's health so its profile can warn later. */
+    fun updateProfileHealth(
+        vin: String,
+        dtcCount: Int,
+        batteryVolts: Double?,
+        incompleteReadiness: Int
+    ) {
+        val now = System.currentTimeMillis()
+        val updated = getProfiles().map { profile ->
+            if (profile.vin.equals(vin, ignoreCase = true) && vin.isNotBlank()) {
+                profile.copy(
+                    lastDtcCount = dtcCount,
+                    lastBatteryVolts = batteryVolts,
+                    lastIncompleteReadiness = incompleteReadiness,
+                    lastCheckedAt = now
+                )
+            } else profile
+        }
+        writeList(KEY_PROFILES, updated)
+    }
+
+    // ── Trips ──
+
+    fun getTrips(): List<TripRecord> =
+        readList(KEY_TRIPS, object : TypeToken<List<TripRecord>>() {}.type)
+
+    fun addTrip(trip: TripRecord) {
+        val updated = (listOf(trip) + getTrips()).take(MAX_TRIPS)
+        writeList(KEY_TRIPS, updated)
+    }
+
+    // ── Saved keys (key vault) ──
+    // Encrypted at rest (AES-GCM, Android Keystore — VaultCrypto):
+    // cut codes must not sit in plaintext preferences. A legacy
+    // plaintext value is migrated to encrypted form on first read.
+
+    fun getSavedKeys(): List<SavedKey> {
+        val raw = prefs.getString(KEY_KEYS, null) ?: return emptyList()
+        val json = if (VaultCrypto.isEncryptedText(raw)) {
+            // Undecryptable (Keystore key gone) reads as empty rather
+            // than crashing; the ciphertext is left untouched.
+            VaultCrypto.decryptText(raw) ?: return emptyList()
+        } else {
+            raw // legacy plaintext, migrated below
+        }
+        val keys = try {
+            gson.fromJson<List<SavedKey>>(
+                json, object : TypeToken<List<SavedKey>>() {}.type
+            ) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (!VaultCrypto.isEncryptedText(raw)) writeSavedKeys(keys)
+        return keys
+    }
+
+    private fun writeSavedKeys(keys: List<SavedKey>) {
+        prefs.edit()
+            .putString(KEY_KEYS, VaultCrypto.encryptText(gson.toJson(keys)))
+            .apply()
+    }
+
+    fun saveKey(key: SavedKey) {
+        writeSavedKeys(getSavedKeys().filter { it.id != key.id } + key)
+    }
+
+    fun deleteKey(id: String) {
+        writeSavedKeys(getSavedKeys().filter { it.id != id })
+    }
+
+    // ── Saved scan / VIN reports (garage drawer) ──
+
+    fun getReports(): List<SavedReport> =
+        readList(KEY_REPORTS, object : TypeToken<List<SavedReport>>() {}.type)
+
+    fun addReport(report: SavedReport) {
+        writeList(KEY_REPORTS, (listOf(report) + getReports()).take(MAX_REPORTS))
+    }
+
+    // ── Gas price (blank = not set; never invented) ──
+
+    /** Dollars per gallon, or null when the user hasn't entered one. */
+    fun getGasPrice(): Double? {
+        val raw = prefs.getString(KEY_GAS_PRICE, null)?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        return raw.toDoubleOrNull()
+    }
+
+    fun getGasPriceText(): String = prefs.getString(KEY_GAS_PRICE, null) ?: ""
+
+    fun setGasPrice(text: String) {
+        prefs.edit().putString(KEY_GAS_PRICE, text.trim()).apply()
+    }
+
+    // ── Helpers ──
+
+    private fun <T> readList(key: String, type: java.lang.reflect.Type): List<T> {
+        val json = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            gson.fromJson<List<T>>(json, type) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun <T> writeList(key: String, list: List<T>) {
+        prefs.edit().putString(key, gson.toJson(list)).apply()
+    }
+}

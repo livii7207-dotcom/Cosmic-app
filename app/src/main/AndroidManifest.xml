@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Bluetooth permissions for Android 12+ -->
+    <!-- BLUETOOTH_SCAN is declared neverForLocation and minSdk is 33,
+         so BLE scanning needs no location permission: ACCESS_FINE_LOCATION
+         is intentionally NOT declared (Android 12+ only requires it when
+         scan results are used to derive physical location, which this app
+         never does). INTERNET below covers WiFi OBD adapters (plain TCP). -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -20,6 +25,18 @@
     <!-- Internet for AI API -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Notifications (Android 13+ runtime permission; minSdk is 33) and
+         the foreground service that keeps the adapter connection alive
+         in the background. connectedDevice type: the service exists
+         solely for the connected OBD adapter (Bluetooth/USB/WiFi). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Partial wake lock, held only during an active scan, key
+         programming, trip recording or connected session (always with
+         a timeout), so locking the phone doesn't stall the job. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- BLE feature requirement -->
     <uses-feature
@@ -66,6 +83,25 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.AIS" />
+
+        <!-- Keeps the OBD adapter connection alive in the background;
+             started only while connected and only if the user left
+             Settings → Keep connection in background on. -->
+        <service
+            android:name=".data.notifications.ConnectionForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- FileProvider for key-vault photos (app-private files, never shared as files) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

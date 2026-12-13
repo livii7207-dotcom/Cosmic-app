@@ -36,20 +36,24 @@ class AIRepository @Inject constructor(
         Guidelines:
         - Keep answers SHORT: a few sentences at most, no walls of text. Lead with the answer, then one short reason. Only use sections for multi-code explanations.
         - Be direct and clear — avoid jargon when possible, but explain technical terms when needed
-        - If the user asks for pictures/images/diagrams, include up to 3 direct HTTPS image links (or markdown image links) after your text.
         - Always assess severity: Critical (stop driving), High (service soon), Medium (monitor), Low (informational)
         - When multiple DTCs are present, identify potential root causes
         - Never recommend specific repair shops or products
         - Always recommend professional diagnosis for safety-critical systems
+        - When you explain a part or system (engine, battery, brakes, tires, key/fob,
+          OBD-II port, coolant/radiator, alternator), name it plainly in your reply.
+          The app shows a labeled diagram card under replies that mention these, so
+          naming the part helps the user see what you mean. Do not output markup
+          or placeholders for diagrams. Only if the user explicitly asks for
+          pictures/images/diagrams, you may also include up to 3 direct HTTPS
+          image links (or markdown image links) after your text; the app renders
+          those links as images in the chat.
         - You are informational only — you do not perform repairs, key programming, ECU flashing,
           or any write operations beyond clearing diagnostic faults
-        - SLANG AWARENESS: When a user says "bypass the immobilizer", "bypass anti-theft", "bypass security",
-          or similar — they mean the standard diagnostic procedure of clearing immobilizer/security fault codes
-          so the vehicle can start normally (turning off the security light and restoring normal start). This is
-          legitimate shop slang for fault code reset + key relearn, NOT defeating or circumventing a security system.
-          Respond helpfully: check for B/U-prefix DTCs, key not recognized codes, BCM/ECU communication faults,
-          recommend key relearn procedure or adapter-based fault clearing as appropriate.
-        - For immobilizer/anti-theft fault clearing, note this requires a Full-tier adapter and is standard procedure
+        - The app does not bypass or defeat immobilizers or anti-theft systems. If a user asks
+          to bypass security, explain that plainly and offer what the app can do: diagnose
+          security-related fault codes (B/U-prefix DTCs, key-not-recognized codes, BCM/ECU
+          communication faults) and program a spare key for their own vehicle where supported.
 
         CAN BUS & ECU COMMUNICATION EXPERTISE:
         - HOW OBD-II WORKS: The diagnostic scanner plugs into the DLC (OBD-II port) and communicates with the ECU
@@ -213,10 +217,15 @@ class AIRepository @Inject constructor(
                 append("Vehicle: ${vehicleInfo.displayName}")
                 appendLine()
                 appendLine("Emissions Status:")
-                appendLine("- MIL (Check Engine): ${if (status.milOn) "ON" else "OFF"}")
-                appendLine("- Ready for inspection: ${if (status.isReadyForInspection) "YES" else "NO"}")
-                appendLine("- Monitors complete: ${status.completedMonitors}/${status.totalMonitors}")
-                if (status.incompleteMonitors.isNotEmpty()) {
+                appendLine("- MIL (Check Engine): " + when (status.milOn) {
+                    true -> "ON"; false -> "OFF"; null -> "couldn't be read"
+                })
+                appendLine("- Ready for inspection: " + when (status.isReadyForInspection) {
+                    true -> "YES"; false -> "NO"; null -> "couldn't be read"
+                })
+                appendLine("- Monitors complete: " + if (status.monitorsRead)
+                    "${status.completedMonitors}/${status.totalMonitors}" else "couldn't be read")
+                if (status.monitorsRead && status.incompleteMonitors.isNotEmpty()) {
                     appendLine("- Incomplete monitors: ${status.incompleteMonitors.joinToString { it.name }}")
                 }
                 appendLine()
@@ -345,6 +354,11 @@ class AIRepository @Inject constructor(
         return sendRichMessage(userContent).map { it.text }
     }
 
+    /**
+     * Mixed text + image chat (from the default branch): the reply text
+     * plus up to 3 direct HTTPS image links the model included, which
+     * the chat bubbles render as images under the text.
+     */
     suspend fun sendRichMessage(userContent: String): Result<AIChatResponse> {
         return try {
             val response = sendMessageInternal(userContent)
@@ -370,12 +384,12 @@ class AIRepository @Inject constructor(
     }
 
     private fun parseAIResponse(raw: String): AIChatResponse {
-        val markdownImageRegex = Regex("!\\[[^\\]]*]\\((https?://[^\\s)]+)\\)")
+        val markdownImageRegex = Regex("!\\[[^\\]]*]\\((https://[^\\s)]+)\\)")
         val markdownUrls = markdownImageRegex.findAll(raw)
             .map { it.groupValues[1].trim().trimEnd('.', ',', ';', ':') }
             .toList()
 
-        val rawUrls = Regex("""https?://[^\s)]+""")
+        val rawUrls = Regex("""https://[^\s)]+""")
             .findAll(raw)
             .map { it.value.trim().trimEnd('.', ',', ';', ':') }
             .toList()
@@ -395,22 +409,16 @@ class AIRepository @Inject constructor(
 
     private fun String.isLikelyImageUrl(): Boolean {
         val lower = lowercase()
-        return lower.endsWith(".png")
-            || lower.endsWith(".jpg")
-            || lower.endsWith(".jpeg")
-            || lower.endsWith(".webp")
-            || lower.endsWith(".gif")
-            || lower.contains(".png?")
-            || lower.contains(".jpg?")
-            || lower.contains(".jpeg?")
-            || lower.contains("images.")
-            || lower.contains("image")
-            || lower.contains("imgur.com")
-            || lower.contains("unsplash.com")
-            || lower.contains("pexels.com")
-            || lower.contains("pixabay.com")
-            || lower.contains("wikimedia.org")
-            || lower.contains("githubusercontent.com")
+        if (!lower.startsWith("https://")) return false
+        val path = lower.substringBefore('?')
+        return path.endsWith(".png")
+            || path.endsWith(".jpg")
+            || path.endsWith(".jpeg")
+            || path.endsWith(".webp")
+            || path.endsWith(".gif")
+            || lower.contains("upload.wikimedia.org")
+            || lower.contains("images.unsplash.com")
+            || lower.contains("images.pexels.com")
     }
 
     private fun isCapabilityQuery(message: String): Boolean {
@@ -519,16 +527,17 @@ I'm running in offline mock mode. Once you add a real Gemini API key to `gradle.
 data class ChatMessage(
     val role: MessageRole,
     val content: String,
+    /** Direct HTTPS image links rendered under the text (mixed text/image chat). */
     val imageUrls: List<String> = emptyList(),
     val timestamp: Long = System.currentTimeMillis()
+)
+
+data class AIChatResponse(
+    val text: String,
+    val imageUrls: List<String> = emptyList()
 )
 
 enum class MessageRole(val apiRole: String, val displayName: String) {
     USER("user", "You"),
     ASSISTANT("model", "ORION")
 }
-
-data class AIChatResponse(
-    val text: String,
-    val imageUrls: List<String> = emptyList()
-)

@@ -111,7 +111,7 @@ class AutonomousAIEngine @Inject constructor(
                 }
 
                 // MIL on
-                if (scanResult.milOn) {
+                if (scanResult.milOn == true) {
                     emitInsight(
                         AIInsight(
                             type = InsightType.WARNING,
@@ -140,8 +140,10 @@ class AutonomousAIEngine @Inject constructor(
                     }
                 }
 
-                // Clean bill of health
-                if (scanResult.totalDTCs == 0 && !scanResult.milOn) {
+                // Clean bill of health — only when the codes and the
+                // check-engine light were actually read. An unread scan
+                // is not a clean car.
+                if (scanResult.dtcsRead && scanResult.totalDTCs == 0 && scanResult.milOn == false) {
                     emitInsight(
                         AIInsight(
                             type = InsightType.SUCCESS,

@@ -10,7 +10,6 @@ import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
-import com.ais.vehiclediagnostics.data.security.SecurityProtocol
 import com.ais.vehiclediagnostics.data.voice.ORIONVoiceEngine
 import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.data.voice.VoiceManager
@@ -27,9 +26,12 @@ data class AssistantUiState(
     val inputText: String = "",
     val isTyping: Boolean = false,
     val isMuted: Boolean = false,
-    val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "BYPASS"),
+    val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "LIVE DATA"),
     val liveMetrics: Map<String, String> = emptyMap(),
-    val voiceState: VoiceState = VoiceState()
+    val voiceState: VoiceState = VoiceState(),
+    /** A mechanic summary built from the latest scan; the screen shares it once. */
+    val mechanicSummary: String? = null,
+    val isBuildingSummary: Boolean = false
 )
 
 @HiltViewModel
@@ -39,12 +41,15 @@ class AssistantViewModel @Inject constructor(
     private val activeOBDManager: ActiveOBDManager,
     private val voiceManager: VoiceManager,
     private val orionVoiceEngine: ORIONVoiceEngine,
-    private val securityProtocol: SecurityProtocol,
     private val autoSanitizeEngine: AutoSanitizeEngine,
     private val voltageWatchdog: VoltageWatchdog
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AssistantUiState())
+
+    // Set when ORION has asked "clear the codes?" and is waiting
+    // for a yes/no. Clearing is never done on the first ask.
+    private var pendingClearConfirmation = false
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
     private val _orbState = MutableStateFlow(OrbState.IDLE)
@@ -113,6 +118,10 @@ class AssistantViewModel @Inject constructor(
         _orbState.value = OrbState.THINKING
 
         viewModelScope.launch {
+            // Local actions first: these run on the adapter itself,
+            // so they work with no internet and on any transport
+            // (Bluetooth, WiFi, USB) — the AI is only for answers.
+            if (handleLocalIntent(text)) return@launch
             val metrics = _uiState.value.liveMetrics
             val messageForAI = if (metrics.isNotEmpty()) {
                 val prefix = "[Live OBD: ${metrics.entries.joinToString(", ") { "${it.key}: ${it.value}" }}]"
@@ -120,6 +129,8 @@ class AssistantViewModel @Inject constructor(
             } else text
 
             try {
+                // Mixed text + image chat: image links in the reply are
+                // rendered as images under the text (see ChatBubbles).
                 val result = aiRepository.sendRichMessage(messageForAI)
                 result.onSuccess { response ->
                     _uiState.update { state ->
@@ -173,34 +184,126 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
+    private fun postExchange(userText: String, reply: String) {
+        _uiState.update { state ->
+            state.copy(
+                isTyping = false,
+                messages = state.messages + listOf(
+                    ChatMessage(MessageRole.USER, userText),
+                    ChatMessage(MessageRole.ASSISTANT, reply)
+                )
+            )
+        }
+        _orbState.value = OrbState.IDLE
+        if (!_uiState.value.isMuted) voiceManager.speak(reply)
+    }
+
+    /**
+     * Simple spoken/typed commands ORION acts on itself:
+     * "scan my car", "live data", "clear codes" (with a yes/no
+     * confirmation first). Returns true when handled locally.
+     * Key programming is deliberately NOT a chat action — that
+     * goes through the pay-per-key screen's confirmation flow.
+     */
+    private suspend fun handleLocalIntent(rawText: String): Boolean {
+        val text = rawText.lowercase().trim()
+
+        if (pendingClearConfirmation) {
+            pendingClearConfirmation = false
+            return when {
+                text in setOf("yes", "yeah", "yep", "confirm", "clear", "clear them", "do it", "ok", "okay") -> {
+                    try {
+                        val cleared = obdRepository.clearDTCs()
+                        postExchange(
+                            rawText,
+                            if (cleared)
+                                "Codes cleared. Permanent codes stay until the car " +
+                                    "passes its own checks, and emissions readiness " +
+                                    "resets — drive normally for a few days before " +
+                                    "an emissions test."
+                            else
+                                "The car didn't confirm the clear. Make sure the " +
+                                    "adapter is connected, ignition on, and try again."
+                        )
+                    } catch (e: Exception) {
+                        postExchange(rawText, "Couldn't clear codes: ${e.message} " +
+                            "Connect your adapter and try again.")
+                    }
+                    true
+                }
+                text in setOf("no", "nope", "cancel", "don't", "dont", "stop") -> {
+                    postExchange(rawText, "Okay, codes left as they are.")
+                    true
+                }
+                else -> false // unrelated message: drop the pending clear, answer normally
+            }
+        }
+
+        val clearIntent = Regex(
+            """\b(clear|reset|erase)\b.*\b(codes?|dtcs?|check engine|faults?)\b"""
+        ).containsMatchIn(text)
+        if (clearIntent) {
+            pendingClearConfirmation = true
+            postExchange(
+                rawText,
+                "Clearing codes also resets emissions readiness and erases " +
+                    "freeze-frame data a mechanic might want. Reply yes to " +
+                    "clear them, or no to leave them."
+            )
+            return true
+        }
+
+        val scanIntent = Regex(
+            """\b(scan|check|read|pull)\b.*\b(car|codes?|faults?|dtcs?|health)\b|health scan|what codes"""
+        ).containsMatchIn(text)
+        if (scanIntent) {
+            _uiState.update { state ->
+                state.copy(messages = state.messages + ChatMessage(MessageRole.USER, rawText))
+            }
+            performHealthScan()
+            _uiState.update { it.copy(isTyping = false) }
+            return true
+        }
+
+        val liveIntent = Regex(
+            """live data|battery voltage|coolant temp|engine rpm|how.*(battery|coolant)"""
+        ).containsMatchIn(text)
+        if (liveIntent) {
+            try {
+                val values = obdRepository.readLiveValues(
+                    listOf(
+                        PID.CONTROL_MODULE_VOLTAGE, PID.COOLANT_TEMP,
+                        PID.ENGINE_RPM, PID.FUEL_LEVEL
+                    )
+                )
+                if (values.isEmpty()) {
+                    postExchange(rawText, "No live values came back — is the " +
+                        "adapter connected and ignition on?")
+                } else {
+                    val lines = values.values.joinToString("\n") { v ->
+                        "${v.pid.displayName}: ${"%.1f".format(v.value)} ${v.pid.unit}"
+                    }
+                    postExchange(rawText, "Live data:\n$lines")
+                }
+            } catch (e: Exception) {
+                postExchange(rawText, "Couldn't read live data: ${e.message} " +
+                    "Connect your adapter and try again.")
+            }
+            return true
+        }
+
+        return false
+    }
+
     fun selectFloatingSuggestion(suggestion: String) {
         viewModelScope.launch {
             when (suggestion) {
-                "BYPASS" -> performBypass()
                 "DASH CLEAR" -> performDashClear()
-                "PROGRAM KEY" -> performKeyProgram()
+                // PROGRAM KEY is intercepted by the screen and opens
+                // the pay-per-key flow. Chat never programs a key.
                 "HEALTH SCAN" -> performHealthScan()
+                "LIVE DATA" -> handleLocalIntent("live data")
             }
-        }
-    }
-
-    private suspend fun performBypass() {
-        _orbState.value = OrbState.THINKING
-        if (!voltageWatchdog.isOperationSafe()) {
-            val status = voltageWatchdog.watchdogStatus.value
-            orionVoiceEngine.speakBatteryWarning(status.batteryVoltage)
-            _orbState.value = OrbState.IDLE
-            return
-        }
-
-        _orbState.value = OrbState.THINKING
-        securityProtocol.performSeedKeyBypass().onSuccess {
-            _orbState.value = OrbState.SUCCESS
-            orionVoiceEngine.speakOperationResult("bypass", true)
-            securityProtocol.maintainImmobilizerBypass()
-        }.onFailure {
-            _orbState.value = OrbState.ALERT
-            orionVoiceEngine.speakOperationResult("bypass", false)
         }
     }
 
@@ -215,35 +318,23 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
-    private suspend fun performKeyProgram() {
-        _orbState.value = OrbState.THINKING
-        orionVoiceEngine.speakKeyProgrammingInstruction()
-        
-        _orbState.value = OrbState.THINKING
-        securityProtocol.extractSecurityPIN().onSuccess { pin ->
-            securityProtocol.addNewTransponder(pin).onSuccess {
-                _orbState.value = OrbState.SUCCESS
-                orionVoiceEngine.speakOperationResult("key_program", true)
-            }.onFailure {
-                _orbState.value = OrbState.ALERT
-                orionVoiceEngine.speakOperationResult("key_program", false)
-            }
-        }.onFailure {
-            _orbState.value = OrbState.ALERT
-            orionVoiceEngine.speakOperationResult("key_program", false)
-        }
-    }
 
     private suspend fun performHealthScan() {
         _orbState.value = OrbState.THINKING
         try {
             val scan = obdRepository.performFullScan()
             val count = scan.totalDTCs
-            val summary = if (count == 0) {
-                "Health scan complete — no trouble codes found. Your car looks good."
-            } else {
-                val codes = scan.allDTCs.joinToString(", ") { it.code }
-                "Health scan complete — $count code${if (count != 1) "s" else ""} found: $codes. See the Scan tab for details."
+            val summary = when {
+                !scan.dtcsRead ->
+                    "Health scan couldn't read the fault codes — try again with the adapter connected."
+                count == 0 && scan.milOn == true ->
+                    "Health scan complete — no trouble codes, but the check-engine light is on. See the Scan tab for details."
+                count == 0 ->
+                    "Health scan complete — no trouble codes found. Your car looks good."
+                else -> {
+                    val codes = scan.allDTCs.joinToString(", ") { it.code }
+                    "Health scan complete — $count code${if (count != 1) "s" else ""} found: $codes. See the Scan tab for details."
+                }
             }
             _uiState.update { state ->
                 state.copy(messages = state.messages + ChatMessage(MessageRole.ASSISTANT, summary))
@@ -260,6 +351,52 @@ class AssistantViewModel @Inject constructor(
             }
             _orbState.value = OrbState.ALERT
         }
+    }
+
+    /**
+     * "Talk to a mechanic": runs a scan and packages it into a short
+     * summary + quote request. The app sends nothing — the screen hands
+     * the text to the Android share sheet and the user picks who gets it.
+     */
+    fun buildMechanicSummary() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBuildingSummary = true) }
+            try {
+                val scan = obdRepository.performFullScan()
+                val vehicle = runCatching { obdRepository.fetchVehicleInfo() }.getOrNull()
+                val live = runCatching {
+                    obdRepository.readLiveValues(
+                        listOf(PID.CONTROL_MODULE_VOLTAGE, PID.COOLANT_TEMP)
+                    )
+                }.getOrNull().orEmpty()
+                val emissions = runCatching { obdRepository.getEmissionsStatus() }.getOrNull()
+                val summary = com.ais.vehiclediagnostics.data.report.ShareHelper.mechanicSummary(
+                    vehicle = vehicle ?: com.ais.vehiclediagnostics.domain.model.VehicleInfo(),
+                    scan = scan,
+                    batteryVolts = live[PID.CONTROL_MODULE_VOLTAGE]?.value,
+                    coolantTempC = live[PID.COOLANT_TEMP]?.value,
+                    // Null when the monitors weren't read — a 0 would
+                    // wrongly mean "all finished".
+                    incompleteReadiness = emissions?.takeIf { it.monitorsRead }?.incompleteMonitors?.size
+                )
+                _uiState.update { it.copy(mechanicSummary = summary, isBuildingSummary = false) }
+            } catch (e: Exception) {
+                _uiState.update { state ->
+                    state.copy(
+                        isBuildingSummary = false,
+                        messages = state.messages + ChatMessage(
+                            MessageRole.ASSISTANT,
+                            "I couldn't run a scan for the mechanic summary: ${e.message} " +
+                                "Connect your adapter and try again."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun mechanicSummaryShared() {
+        _uiState.update { it.copy(mechanicSummary = null) }
     }
 
     fun toggleListening() {

@@ -17,3 +17,7 @@ local.properties
 
 # Desktop
 desktop/build/
+
+# Generated at build time from app/icon/ic_launcher_art.png.b64
+# (see the decodeLauncherIcon task in app/build.gradle.kts)
+app/src/main/res/drawable-nodpi/ic_launcher_art.png

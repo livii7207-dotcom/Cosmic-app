@@ -1,37 +1,39 @@
 package com.ais.vehiclediagnostics.presentation.components
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
 import com.ais.vehiclediagnostics.presentation.theme.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-private val BubbleTextColor = Color(0xFF04050F)
+private val BubbleViolet = Color(0xFF7C6CFF)
+private val BubbleCyan = Color(0xFF4DD8FF)
 
 @Composable
 fun ChatHistory(
@@ -45,11 +47,18 @@ fun ChatHistory(
         ) {
             Text(
                 text = "No messages yet. Start by asking ORION a question!",
-                color = TextDim,
+                color = CosmicColors.textDim,
                 style = MaterialTheme.typography.bodyMedium
             )
         }
     } else {
+        // Only a reply that arrives while the screen is open streams
+        // in; history shown on entry is already complete.
+        val initialNewest = remember { messages.maxOfOrNull { it.timestamp } }
+        val newestAssistant = messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+        val streamingTimestamp = newestAssistant
+            ?.takeIf { initialNewest == null || it.timestamp > initialNewest }
+            ?.timestamp
         LazyColumn(
             modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 16.dp),
             reverseLayout = true,
@@ -58,6 +67,7 @@ fun ChatHistory(
             items(messages.reversed(), key = { it.timestamp }) { message ->
                 ChatBubble(
                     message = message,
+                    streamText = message.timestamp == streamingTimestamp,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(280, easing = EaseOutCubic),
                         placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
@@ -71,7 +81,8 @@ fun ChatHistory(
 @Composable
 fun ChatBubble(
     message: ChatMessage,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    streamText: Boolean = false
 ) {
     val isUser = message.role == MessageRole.USER
     val shape = RoundedCornerShape(
@@ -80,6 +91,28 @@ fun ChatBubble(
         bottomStart = if (isUser) 18.dp else 5.dp,
         bottomEnd = if (isUser) 5.dp else 18.dp
     )
+
+    // Client-side typewriter reveal over the completed response
+    // (chatStream emits once, not per-token). Word by word, newest
+    // ORION reply only; reduced motion shows the full text at once.
+    val motionOn = motionEnabled()
+    val words = remember(message.timestamp) { message.content.split(" ") }
+    var shownWords by remember(message.timestamp) {
+        mutableIntStateOf(if (streamText && motionOn && !isUser) 0 else words.size)
+    }
+    LaunchedEffect(message.timestamp, streamText) {
+        if (streamText && motionOn && !isUser) {
+            while (shownWords < words.size) {
+                delay(24)
+                shownWords = (shownWords + 2).coerceAtMost(words.size)
+            }
+        } else {
+            shownWords = words.size
+        }
+    }
+    val streamComplete = shownWords >= words.size
+    val displayedText = if (streamComplete) message.content
+        else words.take(shownWords).joinToString(" ")
 
     Box(
         modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -92,29 +125,46 @@ fun ChatBubble(
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
-                        if (isUser) listOf(Color.White.copy(0.22f), Color.White.copy(0.15f))
-                        else        listOf(Color.White.copy(0.15f), Color.White.copy(0.10f))
+                        if (isUser) listOf(
+                            BubbleViolet.copy(alpha = 0.30f),
+                            CosmicColors.cardElevated.copy(alpha = 0.92f)
+                        ) else listOf(
+                            CosmicColors.cardElevated.copy(alpha = 0.94f),
+                            CosmicColors.surface.copy(alpha = 0.94f)
+                        )
                     )
                 )
                 .border(
                     1.dp,
-                    if (isUser) AISBlue.copy(0.50f) else AISViolet.copy(0.40f),
+                    Brush.linearGradient(
+                        if (isUser) listOf(BubbleCyan, BubbleViolet)
+                        else listOf(BubbleViolet, BubbleCyan)
+                    ),
                     shape
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (message.content.isNotBlank()) {
-                    Text(
-                        text = message.content,
-                        color = BubbleTextColor,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp
-                    )
+            Column {
+                Text(
+                    text = displayedText,
+                    color = CosmicColors.textPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                // Mixed text + image chat: direct HTTPS image links in
+                // the reply render as images under the text.
+                if (streamComplete) {
+                    message.imageUrls.forEach { imageUrl ->
+                        Spacer(Modifier.height(10.dp))
+                        RemoteImageBubble(imageUrl = imageUrl)
+                    }
                 }
-                message.imageUrls.forEach { imageUrl ->
-                    RemoteImageBubble(imageUrl = imageUrl)
+                if (!isUser && streamComplete) {
+                    CarVisualDetector.detect(message.content)?.let { visual ->
+                        Spacer(Modifier.height(10.dp))
+                        CarVisualCard(visual)
+                    }
                 }
             }
         }
@@ -126,10 +176,23 @@ private fun RemoteImageBubble(
     imageUrl: String,
     modifier: Modifier = Modifier
 ) {
-    val imageState by produceState<RemoteImageState>(initialValue = RemoteImageState.Loading, key1 = imageUrl) {
+    val imageState by produceState<RemoteImageState>(
+        initialValue = RemoteImageState.Loading, key1 = imageUrl
+    ) {
         value = withContext(Dispatchers.IO) {
-            runCatching { URL(imageUrl).openStream().use(BitmapFactory::decodeStream) }
-                .getOrNull()
+            // HTTPS only, with timeouts and a size cap — the URL came
+            // from model output, so never fetch it unbounded.
+            runCatching {
+                require(imageUrl.startsWith("https://"))
+                val connection = URL(imageUrl).openConnection().apply {
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                }
+                connection.getInputStream().use { input ->
+                    val bytes = input.readBytesCapped(6 * 1024 * 1024)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+            }.getOrNull()
                 ?.let { RemoteImageState.Success(it) }
                 ?: RemoteImageState.Error
         }
@@ -140,8 +203,8 @@ private fun RemoteImageBubble(
             .fillMaxWidth()
             .height(170.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.18f))
-            .border(1.dp, AISBlue.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+            .background(CosmicColors.surface.copy(alpha = 0.6f))
+            .border(1.dp, BubbleCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
     ) {
         when (val state = imageState) {
@@ -155,11 +218,14 @@ private fun RemoteImageBubble(
             }
             RemoteImageState.Loading -> {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = AISBlue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    CircularProgressIndicator(
+                        color = BubbleCyan, strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Loading image...",
-                        color = TextDim,
+                        color = CosmicColors.textDim,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -167,12 +233,26 @@ private fun RemoteImageBubble(
             RemoteImageState.Error -> {
                 Text(
                     text = "Couldn't load image.",
-                    color = TextDim,
+                    color = CosmicColors.textDim,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
         }
     }
+}
+
+private fun java.io.InputStream.readBytesCapped(maxBytes: Int): ByteArray {
+    val buffer = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val read = read(chunk)
+        if (read < 0) break
+        total += read
+        require(total <= maxBytes) { "Image too large" }
+        buffer.write(chunk, 0, read)
+    }
+    return buffer.toByteArray()
 }
 
 private sealed interface RemoteImageState {
@@ -194,8 +274,8 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .widthIn(max = 68.dp)
                 .clip(shape)
-                .background(Brush.verticalGradient(listOf(Color.White.copy(0.15f), Color.White.copy(0.10f))))
-                .border(1.dp, AISViolet.copy(0.40f), shape)
+                .background(CosmicColors.cardElevated.copy(alpha = 0.94f))
+                .border(1.dp, Brush.linearGradient(listOf(BubbleViolet, BubbleCyan)), shape)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {

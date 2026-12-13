@@ -9,15 +9,18 @@ import javax.inject.Singleton
 
 /**
  * Routes OBD commands to whichever physical connection is currently active
- * (Bluetooth or USB). The ConnectionViewModel sets the active type when a
- * connection is established; all other repositories go through this class.
+ * (classic Bluetooth, BLE, WiFi or USB). The ConnectionViewModel sets the
+ * active type when a connection is established; all other repositories go
+ * through this class, so every screen works identically on every transport.
  */
 @Singleton
 class ActiveOBDManager @Inject constructor(
     val bluetooth: BluetoothOBDManager,
+    val ble: BleOBDManager,
+    val wifi: WifiOBDManager,
     val usb: UsbOBDManager
 ) {
-    enum class ConnectionType { NONE, BLUETOOTH, USB }
+    enum class ConnectionType { NONE, BLUETOOTH, BLE, WIFI, USB }
 
     @Volatile
     var activeType: ConnectionType = ConnectionType.NONE
@@ -50,6 +53,8 @@ class ActiveOBDManager @Inject constructor(
     suspend fun sendCommand(command: OBDCommand, timeoutMs: Long = 2000): OBDResponse =
         when (activeType) {
             ConnectionType.BLUETOOTH -> bluetooth.sendCommand(command, timeoutMs)
+            ConnectionType.BLE -> ble.sendCommand(command, timeoutMs)
+            ConnectionType.WIFI -> wifi.sendCommand(command, timeoutMs)
             ConnectionType.USB -> usb.sendCommand(command, timeoutMs.toInt())
             ConnectionType.NONE -> OBDResponse("NOT CONNECTED", command, true, "No active connection")
         }

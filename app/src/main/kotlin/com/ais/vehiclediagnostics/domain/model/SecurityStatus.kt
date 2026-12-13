@@ -83,10 +83,21 @@ data class ReadinessMonitor(
 )
 
 data class EmissionsStatus(
-    val milOn: Boolean = false,
+    /** Null when the car didn't answer the MIL request — never default to off. */
+    val milOn: Boolean? = null,
     val readinessMonitors: List<ReadinessMonitor> = emptyList(),
-    val dtcCount: Int = 0,
-    val isReadyForInspection: Boolean = false,
+    /** Null when the car didn't answer the MIL request. */
+    val dtcCount: Int? = null,
+    /**
+     * Null when the car didn't answer — never guess ready or not ready.
+     * In particular an empty monitor list must not make `all {}` true.
+     */
+    val isReadyForInspection: Boolean? = null,
+    /**
+     * False when the readiness reply never came back; the monitor list
+     * is then empty because it wasn't read, not because everything is done.
+     */
+    val monitorsRead: Boolean = true,
     val aiExplanation: String = ""
 ) {
     val completedMonitors: Int get() = readinessMonitors.count { it.isComplete && it.isSupported }

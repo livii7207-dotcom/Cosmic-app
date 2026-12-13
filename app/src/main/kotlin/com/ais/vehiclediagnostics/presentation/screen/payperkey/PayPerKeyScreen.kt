@@ -2,13 +2,17 @@ package com.ais.vehiclediagnostics.presentation.screen.payperkey
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -17,9 +21,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -30,7 +38,15 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.billing.PaymentStatus
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
+import com.ais.vehiclediagnostics.presentation.components.CheckState
+import com.ais.vehiclediagnostics.presentation.components.ChecklistItem
+import com.ais.vehiclediagnostics.presentation.components.GradientPrimaryButton
+import com.ais.vehiclediagnostics.presentation.components.KeyCoverageCard
+import com.ais.vehiclediagnostics.presentation.components.KeyFobHero
+import com.ais.vehiclediagnostics.presentation.components.ReadinessChecklist
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
+import com.ais.vehiclediagnostics.presentation.components.rememberPressScaleModifier
+import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.*
 
 /**
@@ -52,7 +68,7 @@ fun PayPerKeyScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -69,6 +85,9 @@ fun PayPerKeyScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Neon key-fob hero (concept art).
+            KeyFobHero()
+
             // Price card
             AISCard(
                 modifier = Modifier
@@ -81,20 +100,81 @@ fun PayPerKeyScreen(
                     Text(
                         "\$19.99",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = TextPrimary, fontWeight = FontWeight.Bold
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.Bold
                     )
                     Text(
                         "one key · pay per key · no subscription",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary, textAlign = TextAlign.Center
+                        color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Programs one blank fob or transponder key for your vehicle " +
+                        "Programs one blank key for your vehicle " +
                             "using the OBD adapter. Needs a Full-tier adapter and a " +
-                            "readable security PIN — most 2016+ cars need dealer tools instead.",
+                            "readable security PIN. Key programming is in development for older cars — " +
+                            "mostly pre-2018 — for GM, Ford, Stellantis, Toyota / Lexus, " +
+                            "VW / Audi, and BMW / Mini. 2020+ cars and other brands: " +
+                            "check by VIN — you may need a locksmith or dealer.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary, textAlign = TextAlign.Center
+                        color = CosmicColors.textSecondary, textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Honest coverage: who can actually get a key programmed.
+            KeyCoverageCard()
+
+            // Legal, before any programming: terms, privacy and the
+            // key-programming risks, in plain English.
+            OutlinedButton(
+                onClick = { navController.navigate(Routes.LEGAL) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    "Legal: terms, privacy and key-programming risks",
+                    color = AISBlue
+                )
+            }
+
+            // Key type — transponder key or push-to-start smart fob.
+            // The programming sequence is the same skeleton, but the
+            // car-side steps differ (ignition cylinder vs. fob held
+            // against the start button), so the app has to know which.
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "What kind of key?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    KeyTypeChoice(
+                        label = "Transponder key",
+                        sublabel = "Turn in ignition",
+                        selected = state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.TRANSPONDER,
+                        onClick = { viewModel.selectKeyType(com.ais.vehiclediagnostics.data.security.KeyType.TRANSPONDER) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KeyTypeChoice(
+                        label = "Push-to-start fob",
+                        sublabel = "Smart key, no ignition",
+                        selected = state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START,
+                        onClick = { viewModel.selectKeyType(com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Push-start fobs are learned by holding the fob against the start " +
+                            "button. The small emergency blade hidden inside the fob still " +
+                            "needs to be cut separately — the app cannot cut metal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CosmicColors.textSecondary
                     )
                 }
             }
@@ -109,7 +189,7 @@ fun PayPerKeyScreen(
                     Text(
                         "Key credits",
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary, fontWeight = FontWeight.SemiBold
+                        color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         "${state.keyCredits}",
@@ -122,7 +202,7 @@ fun PayPerKeyScreen(
                     "A credit is spent only after a key programs successfully. " +
                         "Failed attempts never use a credit.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = CosmicColors.textSecondary
                 )
             }
 
@@ -144,32 +224,95 @@ fun PayPerKeyScreen(
                             "No card is charged in this build. Until then, use a free test " +
                             "credit below to try the key-programming flow.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                 }
             }
 
-            // Program button
-            Button(
-                onClick = { viewModel.programOneKey() },
+            // Readiness checklist — green only where the app actually
+            // knows: adapter state is live, vehicle coverage is known
+            // only after a programming attempt checks the VIN, and the
+            // blank key can never be sensed, so it stays pending.
+            ReadinessChecklist(
+                items = listOf(
+                    ChecklistItem(
+                        label = "Vehicle coverage",
+                        status = when (val coverage = state.vehicleCoverage) {
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Validated ->
+                                "Coverage validated on a real car"
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.ListedUnvalidated ->
+                                coverage.reason
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial ->
+                                coverage.reason
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
+                                coverage.reason
+                            null -> "Checked by VIN when you start"
+                        },
+                        state = when (state.vehicleCoverage) {
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Validated ->
+                                CheckState.OK
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.ListedUnvalidated ->
+                                CheckState.BLOCKED
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial,
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.NotSupported ->
+                                CheckState.BLOCKED
+                            null -> CheckState.PENDING
+                        }
+                    ),
+                    ChecklistItem(
+                        label = "OBD-II Connection",
+                        status = when {
+                            state.adapterConnected && state.adapterFullTier ->
+                                "Connected — Full-tier adapter"
+                            state.adapterConnected ->
+                                "Connected, but key programming needs a Full-tier adapter"
+                            else -> "No adapter connected yet"
+                        },
+                        state = when {
+                            state.adapterConnected && state.adapterFullTier -> CheckState.OK
+                            state.adapterConnected -> CheckState.BLOCKED
+                            else -> CheckState.PENDING
+                        }
+                    ),
+                    ChecklistItem(
+                        label = "Valid Key Blank",
+                        status = "Have your blank key or fob ready — the app can't check it for you",
+                        state = CheckState.PENDING
+                    )
+                )
+            )
+
+            // Program button — spring press-scale + a small haptic tick:
+            // this is the primary action on the screen.
+            val haptics = LocalHapticFeedback.current
+            val programPressSource = remember { MutableInteractionSource() }
+            GradientPrimaryButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.programOneKey()
+                },
                 enabled = state.keyCredits > 0 && !state.isWorking,
+                interactionSource = programPressSource,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AISBlue,
-                    contentColor = Color(0xFF080C10),
-                    disabledContainerColor = SurfaceVariant,
-                    disabledContentColor = TextDim
-                )
+                    .height(54.dp)
+                    .then(rememberPressScaleModifier(programPressSource))
             ) {
                 if (state.isWorking) {
-                    LoadingSpinner(size = 18.dp, color = Color(0xFF080C10))
+                    LoadingSpinner(size = 18.dp, color = Color.White)
                     Spacer(Modifier.width(8.dp))
-                    Text("Programming key...", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (state.securityWaitRemainingSeconds > 0) {
+                            val m = state.securityWaitRemainingSeconds / 60
+                            val s = state.securityWaitRemainingSeconds % 60
+                            "Security wait ${m}:${s.toString().padStart(2, '0')}"
+                        } else {
+                            "Programming key..."
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
                 } else {
-                    Icon(Icons.Default.Key, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (state.keyCredits > 0) "Program one key  (1 credit)" else "Program one key",
@@ -184,9 +327,28 @@ fun PayPerKeyScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Add a free test credit (no charge)", color = TextSecondary)
+                Text("Add a free test credit (no charge)", color = CosmicColors.textSecondary)
             }
 
+            if (state.isWorking && state.programmingStateLabel.isNotBlank()) {
+                Text(
+                    state.programmingStateLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CosmicColors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (state.securityWaitRemainingSeconds > 0 && state.securityWaitExplanation.isNotBlank()) {
+                Text(
+                    state.securityWaitExplanation,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CosmicColors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             state.resultMessage?.let { message ->
                 Text(
                     message,
@@ -210,13 +372,122 @@ fun PayPerKeyScreen(
                 "Keep the OBD adapter plugged in and the ignition on while programming. " +
                     "Programming at low battery voltage can corrupt the ECU — the app checks voltage first.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextDim,
+                color = CosmicColors.textDim,
                 textAlign = TextAlign.Center,
                 lineHeight = 18.sp,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(Modifier.height(80.dp))
+        }
+    }
+
+    // Orion workflow confirmation: the ViewModel builds the context
+    // and warnings first; nothing is programmed until the user
+    // confirms here.
+    state.confirmationWarnings?.let { warnings ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissConfirmation() },
+            containerColor = CosmicColors.cardElevated,
+            title = {
+                Text(
+                    "Before programming — read this",
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    warnings.joinToString("\n\n"),
+                    color = CosmicColors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmProgramming() }) {
+                    Text("I understand — program the key")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { viewModel.dismissConfirmation() }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // New-key proof: success/credit only after the user tests the
+    // new key alone and confirms the car recognizes it.
+    if (state.awaitingKeyTest) {
+        AlertDialog(
+            onDismissRequest = { viewModel.answerKeyTest(false) },
+            containerColor = CosmicColors.cardElevated,
+            title = {
+                Text(
+                    "Test the new key now",
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "Move every old key away from the car. Using ONLY the new " +
+                        "key/fob, try to start the car (or unlock and start for a " +
+                        "push-button fob). Did the car recognize the new key?",
+                    color = CosmicColors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.answerKeyTest(true) }) {
+                    Text("Yes — new key works")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { viewModel.answerKeyTest(false) }) {
+                    Text("No / not sure")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun KeyTypeChoice(
+    label: String,
+    sublabel: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) AISBlue.copy(alpha = 0.14f) else CosmicColors.surfaceVariant)
+            .border(
+                1.dp,
+                if (selected) AISBlue else CosmicColors.border,
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) AISBlue else CosmicColors.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                sublabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = CosmicColors.textSecondary,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

@@ -32,7 +32,7 @@ fun EmissionsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             AISTopBar(
@@ -63,7 +63,7 @@ fun EmissionsScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             LoadingSpinner(size = 24.dp)
                             Text("Reading emissions data...", style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary)
+                                color = CosmicColors.textSecondary)
                         }
                     }
                 }
@@ -72,38 +72,50 @@ fun EmissionsScreen(
                     // Inspection readiness hero card
                     InspectionReadinessCard(status)
 
-                    // Monitor progress
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Readiness Monitors",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${status.completedMonitors}/${status.totalMonitors} Complete",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AISBlue
+                    if (!status.monitorsRead) {
+                        // The car didn't answer the readiness request —
+                        // don't show "0/0 complete" as if it were read.
+                        AISCard {
+                            Text(
+                                "Couldn't read the readiness monitors — try again.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = CosmicColors.textSecondary
+                            )
+                        }
+                    } else {
+                        // Monitor progress
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Readiness Monitors",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${status.completedMonitors}/${status.totalMonitors} Complete",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AISBlue
+                            )
+                        }
+
+                        // Monitor progress bar
+                        val fraction = if (status.totalMonitors > 0)
+                            status.completedMonitors.toFloat() / status.totalMonitors else 0f
+                        GaugeBar(
+                            value = fraction,
+                            minValue = 0f,
+                            maxValue = 1f,
+                            normalMin = 0.8f,
+                            normalMax = 1f,
+                            height = 10.dp
                         )
-                    }
 
-                    // Monitor progress bar
-                    val fraction = if (status.totalMonitors > 0)
-                        status.completedMonitors.toFloat() / status.totalMonitors else 0f
-                    GaugeBar(
-                        value = fraction,
-                        minValue = 0f,
-                        maxValue = 1f,
-                        normalMin = 0.8f,
-                        normalMax = 1f,
-                        height = 10.dp
-                    )
-
-                    // Monitors list
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        status.readinessMonitors.forEach { monitor ->
-                            MonitorRow(monitor)
+                        // Monitors list
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            status.readinessMonitors.forEach { monitor ->
+                                MonitorRow(monitor)
+                            }
                         }
                     }
 
@@ -129,9 +141,28 @@ fun EmissionsScreen(
 
 @Composable
 private fun InspectionReadinessCard(status: EmissionsStatus) {
+    // Null means the car didn't answer — never guess ready or not ready.
     val ready = status.isReadyForInspection
-    val bgColor = if (ready) Color(0xFF001A10) else Color(0xFF1A0D00)
-    val accentColor = if (ready) StatusGood else StatusWarning
+    val bgColor = when (ready) {
+        true -> StatusGood.copy(alpha = 0.10f)
+        false -> StatusWarning.copy(alpha = 0.12f)
+        null -> CosmicColors.card
+    }
+    val accentColor = when (ready) {
+        true -> StatusGood
+        false -> StatusWarning
+        null -> CosmicColors.textSecondary
+    }
+    val title = when (ready) {
+        true -> "INSPECTION READY"
+        false -> "NOT READY"
+        null -> "NOT READ YET"
+    }
+    val icon = when (ready) {
+        true -> Icons.Default.VerifiedUser
+        false -> Icons.Default.GppBad
+        null -> Icons.Default.HelpOutline
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -147,7 +178,7 @@ private fun InspectionReadinessCard(status: EmissionsStatus) {
             ) {
                 Column {
                     Text(
-                        if (ready) "INSPECTION READY" else "NOT READY",
+                        title,
                         style = MaterialTheme.typography.headlineSmall,
                         color = accentColor,
                         fontWeight = FontWeight.ExtraBold,
@@ -157,14 +188,16 @@ private fun InspectionReadinessCard(status: EmissionsStatus) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         MILChip(status.milOn)
                         Text(
-                            "${status.dtcCount} DTC${if (status.dtcCount != 1) "s" else ""}",
+                            status.dtcCount?.let {
+                                "$it DTC${if (it != 1) "s" else ""}"
+                            } ?: "DTCs not read",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (status.dtcCount > 0) StatusWarning else StatusGood
+                            color = if ((status.dtcCount ?: 0) > 0) StatusWarning else StatusGood
                         )
                     }
                 }
                 Icon(
-                    if (ready) Icons.Default.VerifiedUser else Icons.Default.GppBad,
+                    icon,
                     null,
                     tint = accentColor,
                     modifier = Modifier.size(40.dp)
@@ -175,7 +208,13 @@ private fun InspectionReadinessCard(status: EmissionsStatus) {
 }
 
 @Composable
-private fun MILChip(milOn: Boolean) {
+private fun MILChip(milOn: Boolean?) {
+    // Null = the car didn't answer — show that, never "OFF".
+    val (dotColor, label, textColor) = when (milOn) {
+        true -> Triple(StatusCritical, "MIL ON", StatusCritical)
+        false -> Triple(StatusGood, "MIL OFF", StatusGood)
+        null -> Triple(CosmicColors.textDim, "MIL not read", CosmicColors.textSecondary)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -184,12 +223,12 @@ private fun MILChip(milOn: Boolean) {
             modifier = Modifier
                 .size(6.dp)
                 .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(if (milOn) StatusCritical else StatusGood)
+                .background(dotColor)
         )
         Text(
-            "MIL ${if (milOn) "ON" else "OFF"}",
+            label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (milOn) StatusCritical else StatusGood,
+            color = textColor,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -204,11 +243,11 @@ private fun MonitorRow(monitor: ReadinessMonitor) {
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (monitor.isComplete)
-                Color(0xFF001A10) else CardBackground
+                StatusGood.copy(alpha = 0.10f) else CosmicColors.card
         ),
         border = BorderStroke(
             1.dp,
-            if (monitor.isComplete) StatusGood.copy(alpha = 0.25f) else DividerColor
+            if (monitor.isComplete) StatusGood.copy(alpha = 0.25f) else CosmicColors.divider
         )
     ) {
         Row(
@@ -219,19 +258,19 @@ private fun MonitorRow(monitor: ReadinessMonitor) {
             Text(
                 monitor.name,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (monitor.isComplete) TextPrimary else TextSecondary
+                color = if (monitor.isComplete) CosmicColors.textPrimary else CosmicColors.textSecondary
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     if (monitor.isComplete) "Complete" else "Incomplete",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (monitor.isComplete) StatusGood else TextDim,
+                    color = if (monitor.isComplete) StatusGood else CosmicColors.textDim,
                     fontWeight = FontWeight.SemiBold
                 )
                 Icon(
                     if (monitor.isComplete) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                     null,
-                    tint = if (monitor.isComplete) StatusGood else BorderColor,
+                    tint = if (monitor.isComplete) StatusGood else CosmicColors.border,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -247,14 +286,14 @@ private fun DriveCycleTipCard(incompleteMonitors: List<ReadinessMonitor>) {
             Column {
                 Text("Drive Cycle Required",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "${incompleteMonitors.size} monitor${if (incompleteMonitors.size != 1) "s" else ""} need " +
                             "a complete drive cycle: ${incompleteMonitors.take(4).joinToString { it.name }}. " +
                             "Drive at various speeds with several stop/start cycles to complete them.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = CosmicColors.textSecondary,
                     lineHeight = 18.sp
                 )
             }

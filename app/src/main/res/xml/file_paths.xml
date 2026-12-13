@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Key-vault photos live in app-private storage. -->
+    <files-path name="key_photos" path="keyvault/" />
+</paths>

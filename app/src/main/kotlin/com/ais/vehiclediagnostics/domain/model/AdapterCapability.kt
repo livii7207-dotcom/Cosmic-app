@@ -6,6 +6,28 @@ enum class AdapterTier {
     FULL     // OBDLink MX+, professional adapters
 }
 
+/**
+ * Orion_2.pdf — which adapters work with this app. Only FULL
+ * adapters do key programming; DIAGNOSTICS_ONLY adapters do live
+ * data / DTCs / VIN reads; NOT_COMPATIBLE adapters break ISO-TP,
+ * VIN reads and UDS. UNKNOWN means the app could not recognise
+ * the adapter and treats it as basic — never assumed Full.
+ */
+enum class AdapterCompatibility {
+    FULL,
+    DIAGNOSTICS_ONLY,
+    NOT_COMPATIBLE,
+    UNKNOWN
+}
+
+/** Physical hardware class, detected at connect (ATI/STI/name). */
+enum class AdapterHardwareClass(val label: String) {
+    ELM327_CLONE("ELM327-class — diagnostics"),
+    STN_OBDLINK("STN / OBDLink — key-writing class hardware"),
+    J2534_CLASS("J2534-class — no Cosmic driver yet"),
+    UNKNOWN("Unknown adapter")
+}
+
 data class AdapterCapability(
     val tier: AdapterTier = AdapterTier.BASIC,
     val supportsIsoTp: Boolean = false,
@@ -14,8 +36,18 @@ data class AdapterCapability(
     val supportsFastLiveData: Boolean = false,
     val maxProtocol: OBDProtocol = OBDProtocol.AUTO,
     val adapterName: String = "Unknown",
-    val firmwareVersion: String = ""
-)
+    val firmwareVersion: String = "",
+    val compatibility: AdapterCompatibility = AdapterCompatibility.UNKNOWN,
+    val compatibilityNote: String = "",
+    val hardwareClass: AdapterHardwareClass = AdapterHardwareClass.UNKNOWN
+) {
+    /** Key writing needs Full tier AND STN-class hardware. A validated
+     *  per-car profile is additionally required before anything is sent. */
+    val canWriteKeys: Boolean
+        get() = tier == AdapterTier.FULL &&
+            hardwareClass == AdapterHardwareClass.STN_OBDLINK &&
+            compatibility == AdapterCompatibility.FULL
+}
 
 enum class OBDProtocol(val code: String, val description: String) {
     AUTO("0", "Auto"),

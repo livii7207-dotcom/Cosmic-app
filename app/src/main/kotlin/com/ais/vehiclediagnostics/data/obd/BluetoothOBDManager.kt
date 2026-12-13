@@ -3,24 +3,15 @@ package com.ais.vehiclediagnostics.data.obd
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothSocket
 import android.content.Context
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
-import com.ais.vehiclediagnostics.domain.model.AdapterTier
-import com.ais.vehiclediagnostics.domain.model.OBDProtocol
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,11 +23,13 @@ class BluetoothOBDManager @Inject constructor(
 ) {
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-    private val commandMutex = Mutex()
-
-    private var socket: BluetoothSocket? = null
-    private var inputStream: InputStream? = null
-    private var outputStream: OutputStream? = null
+    // Orion_2.pdf: all hardware communication goes through the
+    // ObdAdapter interface, and all ELM327 behaviour (AT init,
+    // capability detection, command round-trips) lives in
+    // Elm327Session. The manager never touches the socket or its
+    // streams directly — BluetoothObdAdapter owns them.
+    private var adapter: ObdAdapter? = null
+    private var session: Elm327Session? = null
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -44,145 +37,86 @@ class BluetoothOBDManager @Inject constructor(
     private val _adapterCapability = MutableStateFlow(AdapterCapability())
     val adapterCapability: StateFlow<AdapterCapability> = _adapterCapability.asStateFlow()
 
-    val isConnected: Boolean get() = socket?.isConnected == true
+    val isConnected: Boolean get() = adapter?.isConnected() == true
 
     /** True when the phone's Bluetooth radio is switched on. */
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
+    fun hasConnectPermission(): Boolean = BluetoothPermissions.hasConnect(context)
+
+    /** Device handle for a remembered MAC (auto-connect), or null. */
+    fun remoteDevice(address: String): BluetoothDevice? = try {
+        bluetoothAdapter?.getRemoteDevice(address)
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Bonded devices, or empty when BLUETOOTH_CONNECT is missing.
+     * bondedDevices throws SecurityException without it — that was
+     * the Retry-rescan crash. Callers check hasConnectPermission()
+     * to tell "no permission" apart from "none paired".
+     */
     @SuppressLint("MissingPermission")
     fun getPairedDevices(): List<BluetoothDevice> {
-        return bluetoothAdapter?.bondedDevices?.toList() ?: emptyList()
+        if (!hasConnectPermission()) return emptyList()
+        return try {
+            bluetoothAdapter?.bondedDevices?.toList() ?: emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     @SuppressLint("MissingPermission")
     suspend fun connect(device: BluetoothDevice): Result<Unit> = withContext(Dispatchers.IO) {
-        _connectionState.value = ConnectionState.Connecting(device.name ?: "Unknown")
+        val deviceName = BluetoothPermissions.safeName(device)
+        _connectionState.value = ConnectionState.Connecting(deviceName ?: "Unknown")
         try {
+            if (!hasConnectPermission()) {
+                throw SecurityException(BluetoothPermissions.PERMISSION_MESSAGE)
+            }
             disconnect()
             val newSocket = device.createRfcommSocketToServiceRecord(sppUuid)
             bluetoothAdapter?.cancelDiscovery()
             newSocket.connect()
-            socket = newSocket
-            inputStream = newSocket.inputStream
-            outputStream = newSocket.outputStream
+            // Orion_2.pdf: wrap the SPP socket in the adapter layer.
+            adapter = BluetoothObdAdapter(newSocket)
             _connectionState.value = ConnectionState.Initializing
-            initializeAdapter()
+            val newSession = Elm327Session(adapter!!)
+            session = newSession
+            val capability = newSession.initialize(deviceName, ObdTransport.CLASSIC)
+            _adapterCapability.value = capability
+            _connectionState.value = ConnectionState.Connected(capability)
             Result.success(Unit)
-        } catch (e: IOException) {
+        } catch (e: SecurityException) {
+            _connectionState.value =
+                ConnectionState.Error(BluetoothPermissions.PERMISSION_MESSAGE)
+            Result.failure(e)
+        } catch (e: Exception) {
+            // IOException and anything else the stack throws:
+            // a failed connect is an error state, never a crash.
             _connectionState.value = ConnectionState.Error("Connection failed: ${e.message}")
             Result.failure(e)
         }
     }
 
-    private suspend fun initializeAdapter() {
-        // ELM327 initialization sequence
-        sendRawCommand("AT Z", 2000)  // Reset
-        delay(500)
-        sendRawCommand("AT E0", 500)  // Echo off
-        sendRawCommand("AT L0", 500)  // Linefeeds off
-        sendRawCommand("AT S0", 500)  // Spaces off
-        sendRawCommand("AT H1", 500)  // Headers on (for multi-module)
-        sendRawCommand("AT AT1", 500) // Adaptive timing
-        sendRawCommand("AT SP 0", 500) // Auto protocol
-
-        // Detect adapter capabilities
-        val deviceInfo = sendRawCommand("AT I", 1000)
-        val protocolResponse = sendRawCommand("AT DP", 1000)
-
-        val capability = detectCapability(deviceInfo, protocolResponse)
-        _adapterCapability.value = capability
-        _connectionState.value = ConnectionState.Connected(capability)
-    }
-
-    private fun detectCapability(deviceInfo: String, protocolResponse: String): AdapterCapability {
-        val adapterName = when {
-            deviceInfo.contains("OBDLink", ignoreCase = true) -> "OBDLink MX+"
-            deviceInfo.contains("OBDLINK", ignoreCase = true) -> "OBDLink"
-            deviceInfo.contains("vLinker", ignoreCase = true) -> "vLinker"
-            deviceInfo.contains("v2.2", ignoreCase = true) -> "ELM327 v2.2"
-            deviceInfo.contains("v1.5", ignoreCase = true) -> "ELM327 v1.5"
-            deviceInfo.contains("ELM327", ignoreCase = true) -> "ELM327"
-            else -> "Unknown OBD Adapter"
-        }
-
-        val tier = when {
-            adapterName.contains("OBDLink MX+", ignoreCase = true) -> AdapterTier.FULL
-            adapterName.contains("OBDLink", ignoreCase = true) ||
-                    adapterName.contains("vLinker", ignoreCase = true) -> AdapterTier.MID
-            else -> AdapterTier.BASIC
-        }
-
-        val protocol = when {
-            protocolResponse.contains("ISO 15765", ignoreCase = true) -> OBDProtocol.ISO_15765_4_CAN_11BIT_500K
-            protocolResponse.contains("ISO 14230", ignoreCase = true) -> OBDProtocol.ISO_14230_4_KWP
-            protocolResponse.contains("ISO 9141", ignoreCase = true) -> OBDProtocol.ISO_9141_2
-            else -> OBDProtocol.AUTO
-        }
-
-        return AdapterCapability(
-            tier = tier,
-            supportsIsoTp = tier != AdapterTier.BASIC || protocol == OBDProtocol.ISO_15765_4_CAN_11BIT_500K,
-            supportsUds = tier == AdapterTier.FULL,
-            supportsMultiModule = tier != AdapterTier.BASIC,
-            supportsFastLiveData = tier == AdapterTier.FULL,
-            maxProtocol = protocol,
-            adapterName = adapterName,
-            firmwareVersion = deviceInfo
-        )
-    }
-
     suspend fun sendCommand(command: OBDCommand, timeoutMs: Long = 2000): OBDResponse =
         withContext(Dispatchers.IO) {
-            val raw = sendRawCommand(command.command, timeoutMs)
-            val isError = raw.contains("ERROR") || raw.contains("UNABLE") ||
-                    raw.contains("BUS BUSY") || raw.contains("STOPPED")
-            OBDResponse(
-                raw = raw,
-                command = command,
-                isError = isError,
-                errorMessage = if (isError) raw else ""
-            )
-        }
-
-    private suspend fun sendRawCommand(command: String, timeoutMs: Long = 2000): String =
-        withContext(Dispatchers.IO) {
-            commandMutex.withLock {
-                try {
-                    val out = outputStream ?: return@withLock "NOT CONNECTED"
-                    val inp = inputStream ?: return@withLock "NOT CONNECTED"
-
-                    val cmdBytes = "$command\r".toByteArray()
-                    out.write(cmdBytes)
-                    out.flush()
-
-                    val buffer = StringBuilder()
-                    val startTime = System.currentTimeMillis()
-
-                    while (System.currentTimeMillis() - startTime < timeoutMs) {
-                        if (inp.available() > 0) {
-                            val byte = inp.read()
-                            if (byte == -1) break
-                            val char = byte.toChar()
-                            buffer.append(char)
-                            if (char == '>') break
-                        } else {
-                            delay(10)
-                        }
-                    }
-                    buffer.toString().trim()
-                } catch (e: IOException) {
-                    "ERROR: ${e.message}"
-                }
-            }
+            session?.sendCommand(command, timeoutMs)
+                ?: notConnectedResponse(command)
         }
 
     fun disconnect() {
         try {
-            socket?.close()
-        } catch (_: IOException) {}
-        socket = null
-        inputStream = null
-        outputStream = null
+            adapter?.close()
+        } catch (_: Exception) {
+            // Disconnect must never crash (incl. SecurityException
+            // if permission was revoked while connected).
+        }
+        adapter = null
+        session = null
         _connectionState.value = ConnectionState.Disconnected
     }
 }

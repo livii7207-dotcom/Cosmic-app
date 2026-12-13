@@ -18,10 +18,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -32,22 +28,9 @@ import com.ais.vehiclediagnostics.domain.model.DTCSeverity
 import com.ais.vehiclediagnostics.domain.model.VehicleHealthLevel
 import com.ais.vehiclediagnostics.presentation.theme.*
 
-fun Modifier.neonGlow(color: Color, radius: Dp = 10.dp, alpha: Float = 0.55f): Modifier =
-    this
-        .graphicsLayer { }
-        .drawBehind {
-            drawIntoCanvas { canvas ->
-                val paint = Paint().apply {
-                    asFrameworkPaint().apply {
-                        isAntiAlias = true
-                        this.color = android.graphics.Color.TRANSPARENT
-                        setShadowLayer(radius.toPx(), 0f, 0f, color.copy(alpha = alpha).toArgb())
-                    }
-                }
-                canvas.drawRoundRect(0f, 0f, size.width, size.height, 12.dp.toPx(), 12.dp.toPx(), paint)
-            }
-        }
-
+// ── Glassy card ─────────────────────────────────────────────────────────────
+// Slightly translucent surface, 24dp corners, subtle violet-to-cyan
+// gradient border. Inspiration-level neon, kept quiet.
 @Composable
 fun AISCard(
     modifier: Modifier = Modifier,
@@ -55,14 +38,21 @@ fun AISCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        modifier = modifier.then(if (elevated) Modifier.neonGlow(AISBlue, 8.dp, 0.45f) else Modifier),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (elevated) CardBackgroundElevated else CardBackground
+            containerColor = (if (elevated) CosmicColors.cardElevated else CosmicColors.card)
+                .copy(alpha = 0.94f)
         ),
         border = androidx.compose.foundation.BorderStroke(
-            width = if (elevated) 1.5.dp else 1.dp,
-            color = if (elevated) AISBlue.copy(alpha = 0.35f) else DividerColor
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    Color(0xFF7C6CFF).copy(alpha = 0.35f),
+                    CosmicColors.divider,
+                    Color(0xFF4DD8FF).copy(alpha = 0.25f)
+                )
+            )
         ),
         content = { Column(modifier = Modifier.padding(16.dp), content = content) }
     )
@@ -113,6 +103,7 @@ fun HealthIndicator(
         VehicleHealthLevel.MONITOR -> AISBlue
         VehicleHealthLevel.ATTENTION -> StatusWarning
         VehicleHealthLevel.CRITICAL -> StatusCritical
+        VehicleHealthLevel.UNKNOWN -> CosmicColors.textDim
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -166,22 +157,18 @@ fun AISTopBar(
     onBackClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    // Hoisted: CosmicColors cannot be read inside drawBehind (DrawScope).
+    val divider = CosmicColors.divider
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(SurfaceDark.copy(alpha = 0.95f), BackgroundDark)
-                )
-            )
+            .background(CosmicColors.background)
             .drawBehind {
                 drawLine(
-                    brush = Brush.horizontalGradient(
-                        listOf(Color.Transparent, AISBlue.copy(0.8f), AISViolet.copy(0.4f), Color.Transparent)
-                    ),
+                    color = divider,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
-                    strokeWidth = 1.5f
+                    strokeWidth = 1.dp.toPx()
                 )
             }
             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -200,18 +187,16 @@ fun AISTopBar(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontFamily = OrbitronFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 17.sp,
                     letterSpacing = 1.sp,
-                    color = TextPrimary
+                    color = CosmicColors.textPrimary
                 )
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
-                        fontFamily = RajdhaniFamily,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = CosmicColors.textSecondary,
                         letterSpacing = 0.5.sp
                     )
                 }
@@ -231,13 +216,13 @@ fun MetricTile(
     isAbnormal: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val valueColor = if (isAbnormal) StatusWarning else TextPrimary
-    val borderColor = if (isAbnormal) StatusWarning.copy(alpha = 0.5f) else DividerColor
+    val valueColor = if (isAbnormal) StatusWarning else CosmicColors.textPrimary
+    val borderColor = if (isAbnormal) StatusWarning.copy(alpha = 0.5f) else CosmicColors.divider
 
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBackground),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = CosmicColors.card),
         border = androidx.compose.foundation.BorderStroke(1.dp, borderColor)
     ) {
         Column(
@@ -247,7 +232,7 @@ fun MetricTile(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (isAbnormal) StatusWarning else AISBlue,
+                tint = if (isAbnormal) StatusWarning else CosmicColors.textDim,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.height(6.dp))
@@ -260,13 +245,13 @@ fun MetricTile(
             Text(
                 text = unit,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextDim,
+                color = CosmicColors.textDim,
                 textAlign = TextAlign.Center
             )
         }
@@ -281,9 +266,9 @@ fun AIInsightCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF0D1F35)),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AISBlue.copy(alpha = 0.3f))
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = CosmicColors.card),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CosmicColors.divider)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,14 +294,14 @@ fun AIInsightCard(
                     Text(
                         "Analyzing...",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = CosmicColors.textSecondary
                     )
                 }
             } else {
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextPrimary,
+                    color = CosmicColors.textPrimary,
                     lineHeight = 22.sp
                 )
             }
@@ -347,18 +332,14 @@ fun GaugeBar(
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(height / 2))
-            .background(BorderColor)
+            .background(CosmicColors.divider)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(height / 2))
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(barColor.copy(alpha = 0.7f), barColor)
-                    )
-                )
+                .background(barColor)
         )
     }
 }
@@ -380,21 +361,21 @@ fun EmptyStateView(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = TextDim,
+            tint = CosmicColors.textDim,
             modifier = Modifier.size(56.dp)
         )
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = TextSecondary,
+            color = CosmicColors.textSecondary,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = TextDim,
+            color = CosmicColors.textDim,
             textAlign = TextAlign.Center
         )
     }
@@ -424,7 +405,7 @@ fun ErrorBanner(
     AISCard(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, StatusCritical.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, StatusCritical.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -435,7 +416,7 @@ fun ErrorBanner(
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 modifier = Modifier.weight(1f)
             )
             if (onRetry != null) {
@@ -450,4 +431,42 @@ fun ErrorBanner(
             }
         }
     }
+}
+
+/**
+ * GradientPrimaryButton: the concept-art primary action — violet-to-cyan
+ * gradient pill with white content. Disabled state falls back to a flat
+ * surface so it never looks tappable when it isn't.
+ */
+@Composable
+fun GradientPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            contentColor = Color.White,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = CosmicColors.textDim
+        ),
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (enabled) Brush.horizontalGradient(
+                    listOf(Color(0xFF7C6CFF), Color(0xFF4DD8FF))
+                ) else Brush.horizontalGradient(
+                    listOf(CosmicColors.surfaceVariant, CosmicColors.surfaceVariant)
+                )
+            ),
+        content = content
+    )
 }

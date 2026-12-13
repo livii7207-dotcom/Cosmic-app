@@ -2,29 +2,48 @@ package com.ais.vehiclediagnostics.presentation.screen.keyprogramming
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ais.vehiclediagnostics.data.security.GmKeyProgrammer
-import com.ais.vehiclediagnostics.data.security.GmProgramResult
-import com.ais.vehiclediagnostics.data.security.OBDConnection
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
+import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
+import com.ais.vehiclediagnostics.data.security.OnboardKeyProcedures
 import com.ais.vehiclediagnostics.data.security.SimpleKeyGuide
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * SmartKey (cover-flow edition, merged from the default branch and
+ * adapted to the current APIs).
+ *
+ * Content is ONLY the verified onboard procedures in
+ * [OnboardKeyProcedures] via [SimpleKeyGuide] — the car itself does
+ * the learning. The default branch's GM "Engine B" fast path
+ * (placeholder seed-key, invented learn routine/DID) is NOT run:
+ * OBD enrollment refuses until a profile is validated on a real car
+ * (see ValidatedKeyProfiles). Toyota/Nissan/Hyundai-Kia door-trick
+ * sequences from that branch are also not offered — research showed
+ * they program remote buttons only, or the manual sends owners to a
+ * dealer; those makes get the honest locksmith answer.
+ *
+ * Steps never auto-advance. Timers are shown as waits to observe;
+ * the user taps Next when the car has actually done its part.
+ */
 @HiltViewModel
 class SmartKeyViewModel @Inject constructor(
-    private val guide: SimpleKeyGuide,
-    private val obd: OBDConnection,
-    private val gmKeyProgrammer: GmKeyProgrammer
+    val guide: SimpleKeyGuide,
+    private val obdRepository: OBDRepository,
+    private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
 
-    enum class Phase { PLUG_IN, READING, FOUND, PICTURES, DONE }
+    enum class Phase { PLUG_IN, READING, FOUND, PICK, PICTURES, FEEDBACK, DONE, LOCKSMITH }
 
     data class UiState(
         val phase: Phase = Phase.PLUG_IN,
@@ -32,184 +51,229 @@ class SmartKeyViewModel @Inject constructor(
         val oem: VehicleOem = VehicleOem.GENERIC,
         val vehicleName: String = "",
         val batteryVoltage: Double? = null,
+        /** Push-button / proximity key (filters to push-button procedures). */
         val smartKey: Boolean = false,
-        /** "I have my original key in, ON" — gates whether GM fast mode is attempted. */
+        /** "I have a working key" — only helps pick the right onboard guide. */
         val hasWorkingKey: Boolean = false,
-        val guide: SimpleKeyGuide.Guide? = null,
-        val steps: List<SimpleKeyGuide.Step> = emptyList(),
+        val procedures: List<OnboardKeyProcedures.Procedure> = emptyList(),
+        val selected: OnboardKeyProcedures.Procedure? = null,
         val currentStepIndex: Int = 0,
-        /** True while the fast ("quick mode") programming attempt is running, before the timed steps start. */
-        val quickModeActive: Boolean = false,
-        /** Custom completion message when the fast path succeeds; null uses the default DONE copy. */
-        val doneMessage: String? = null,
+        val started: Boolean? = null,
+        val message: String? = null,
         val error: String? = null
-    )
+    ) {
+        val steps: List<OnboardKeyProcedures.Step>
+            get() = selected?.steps ?: emptyList()
+    }
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
-    private var stepGate = CompletableDeferred<Unit>()
-    private var pictureJob: Job? = null
+    private var readJob: Job? = null
 
-    /** Call once the OBD adapter reports a connection (from the connect screen/callback). */
-    fun onAdapterConnected() {
-        _uiState.value = _uiState.value.copy(phase = Phase.READING, error = null)
+    init {
         viewModelScope.launch {
-            try {
-                val vinResponse = obd.sendCommand("09 02")
-                val vin = OemSeedKeyCalculator.parseVinFromRawResponse(vinResponse)
-
-                val voltageResponse = obd.sendCommand("AT RV")
-                val voltage = voltageResponse
-                    .replace("V", "", ignoreCase = true)
-                    .trim()
-                    .toDoubleOrNull()
-
-                val oem = OemSeedKeyCalculator.detectFromVin(vin)
-                val resolvedGuide = guide.guideFor(oem, _uiState.value.smartKey)
-
-                _uiState.value = _uiState.value.copy(
-                    phase = Phase.FOUND,
-                    vin = vin,
-                    oem = oem,
-                    vehicleName = guide.friendlyName(oem),
-                    batteryVoltage = voltage,
-                    guide = resolvedGuide
-                )
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    phase = Phase.PLUG_IN,
-                    error = "Couldn't read your car. Make sure the adapter is plugged in and the ignition is on, then try again."
-                )
+            activeOBDManager.connectionState.collect { state ->
+                if (state is ConnectionState.Connected &&
+                    _uiState.value.phase == Phase.PLUG_IN
+                ) {
+                    onAdapterConnected()
+                }
             }
+        }
+    }
+
+    /** Adapter connected (or user says it is): read VIN + battery. */
+    fun onAdapterConnected() {
+        if (_uiState.value.phase == Phase.READING) return
+        readJob?.cancel()
+        _uiState.update { it.copy(phase = Phase.READING, error = null) }
+        readJob = viewModelScope.launch {
+            try {
+                delay(400)
+                val info = obdRepository.fetchVehicleInfo()
+                val vin = info.vin
+                if (vin.isBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            phase = Phase.PLUG_IN,
+                            error = "Plugged in, but the car didn't answer. " +
+                                "Turn the key to ON, then try again — or pick your make below."
+                        )
+                    }
+                    return@launch
+                }
+                val volts = readVoltage()
+                val oem = OemSeedKeyCalculator.detectFromVin(vin)
+                when (val result = guide.guideFor(oem)) {
+                    is SimpleKeyGuide.Guide.Pictures -> _uiState.update {
+                        it.copy(
+                            phase = Phase.FOUND,
+                            vin = vin,
+                            oem = oem,
+                            vehicleName = result.vehicleName,
+                            batteryVoltage = volts.takeIf { v -> v > 0 },
+                            procedures = filterProcedures(result.procedures, it.smartKey),
+                            selected = null,
+                            message = null
+                        )
+                    }
+                    is SimpleKeyGuide.Guide.NeedsLocksmith -> _uiState.update {
+                        it.copy(
+                            phase = Phase.LOCKSMITH,
+                            vin = vin,
+                            oem = oem,
+                            vehicleName = result.vehicleName,
+                            batteryVoltage = volts.takeIf { v -> v > 0 },
+                            message = result.why
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        phase = Phase.PLUG_IN,
+                        error = "Couldn't read your car. Make sure the adapter is " +
+                            "plugged in and the ignition is on, then try again — " +
+                            "or pick your make below, no plug needed."
+                    )
+                }
+            }
+        }
+    }
+
+    /** AT RV (OBDLink/STN) first; Mode 01 PID 42 fallback. 0.0 = unknown. */
+    private suspend fun readVoltage(): Double {
+        try {
+            val rv = obdRepository.sendCommand("AT RV")
+            Regex("""(\d{1,2}\.\d{1,2})\s*V""", RegexOption.IGNORE_CASE)
+                .find(rv)?.groupValues?.get(1)?.toDoubleOrNull()
+                ?.let { if (it in 5.0..20.0) return it }
+        } catch (_: Exception) { }
+        return try {
+            val resp = obdRepository.sendCommand("01 42")
+            val clean = resp.uppercase().replace(Regex("[^0-9A-F]"), "")
+            val idx = clean.indexOf("4142")
+            if (idx < 0) 0.0 else {
+                val data = clean.substring(idx + 4).chunked(2)
+                    .filter { it.length == 2 }.mapNotNull { it.toIntOrNull(16) }
+                if (data.size < 2) 0.0 else (data[0] * 256 + data[1]) / 1000.0
+            }
+        } catch (_: Exception) { 0.0 }
+    }
+
+    fun pickManually() {
+        _uiState.update {
+            it.copy(
+                phase = Phase.PICK,
+                procedures = filterProcedures(OnboardKeyProcedures.procedures, it.smartKey),
+                error = null
+            )
         }
     }
 
     fun onSmartKeyChanged(value: Boolean) {
-        val state = _uiState.value
-        val resolvedGuide = guide.guideFor(state.oem, value)
-        _uiState.value = state.copy(smartKey = value, guide = resolvedGuide)
-    }
-
-    /** "I have my original key in, ON" toggle on the FOUND screen — gates GM fast mode. */
-    fun onHasWorkingKeyChanged(value: Boolean) {
-        _uiState.value = _uiState.value.copy(hasWorkingKey = value)
-    }
-
-    fun startPictures() {
-        val currentGuide = _uiState.value.guide
-        if (currentGuide !is SimpleKeyGuide.Guide.Pictures) return
-
-        pictureJob?.cancel()
-        pictureJob = viewModelScope.launch {
-            val state = _uiState.value
-            if (state.oem == VehicleOem.GM && state.hasWorkingKey) {
-                runGmFastPath(currentGuide)
-            } else {
-                runTimedGuide(currentGuide)
+        _uiState.update { state ->
+            val all = when (val result = guide.guideFor(state.oem)) {
+                is SimpleKeyGuide.Guide.Pictures -> result.procedures
+                is SimpleKeyGuide.Guide.NeedsLocksmith ->
+                    if (state.phase == Phase.PICK) OnboardKeyProcedures.procedures
+                    else state.procedures
             }
-        }
-    }
-
-    /**
-     * GM Engine B: ~1-minute add-a-key over diagnostics, requiring the user's
-     * one working key to be swapped for the new key mid-flow. Anything
-     * uncertain falls back to the existing 10-minute timed guide — never
-     * strand the user in a half-programmed state.
-     */
-    private suspend fun runGmFastPath(currentGuide: SimpleKeyGuide.Guide.Pictures) {
-        val fastSteps = listOf(
-            SimpleKeyGuide.Step(
-                "\uD83D\uDE80 Talking to your car",
-                "Keep your current key in the ignition, turned ON. This takes under a minute.",
-                durationSeconds = null
-            ),
-            SimpleKeyGuide.Step(
-                "\uD83D\uDD01 NOW swap in your NEW key!",
-                "Remove your old key and put in the new one, then turn it to ON.",
-                durationSeconds = null
-            ),
-            SimpleKeyGuide.Step(
-                "\u2728 Checking\u2026",
-                "Hang tight while we confirm the new key is registered.",
-                durationSeconds = null
+            state.copy(
+                smartKey = value,
+                procedures = filterProcedures(all, value),
+                selected = null
             )
-        )
-        _uiState.value = _uiState.value.copy(
-            phase = Phase.PICTURES,
-            steps = fastSteps,
-            currentStepIndex = 0,
-            quickModeActive = true,
-            error = null
-        )
+        }
+    }
 
-        val result = gmKeyProgrammer.programAdditionalKey(
-            swapKeysNow = {
-                // Hand control to the user for the physical swap — this is a
-                // manual gate like any other step, not a timer.
-                _uiState.value = _uiState.value.copy(currentStepIndex = 1, quickModeActive = false)
-                stepGate = CompletableDeferred()
-                stepGate.await()
-                _uiState.value = _uiState.value.copy(currentStepIndex = 2, quickModeActive = true)
-            }
-        )
+    fun onHasWorkingKeyChanged(value: Boolean) {
+        _uiState.update { it.copy(hasWorkingKey = value) }
+    }
 
-        when (result) {
-            is GmProgramResult.Success -> {
-                _uiState.value = _uiState.value.copy(
-                    phase = Phase.DONE,
-                    quickModeActive = false,
-                    doneMessage = "You did it! \uD83C\uDF89 Your new key is learned \u2014 try starting the car."
+    /**
+     * Push-button toggle filters to the one verified push-button
+     * procedure (Ford intelligent access). Everything else onboard is
+     * turn-key; if nothing matches, the screen says so honestly
+     * instead of showing a turn-key guide for a fob car.
+     */
+    private fun filterProcedures(
+        procedures: List<OnboardKeyProcedures.Procedure>,
+        smartKey: Boolean
+    ): List<OnboardKeyProcedures.Procedure> =
+        if (smartKey) procedures.filter { it.id == "ford-intelligent-access" }
+        else procedures.filter { it.id != "ford-intelligent-access" }
+
+    fun choose(procedure: OnboardKeyProcedures.Procedure) {
+        _uiState.update {
+            it.copy(selected = procedure, currentStepIndex = 0, phase = Phase.PICTURES)
+        }
+    }
+
+    /** Start the (single / pre-selected) guide from the FOUND screen. */
+    fun startPictures() {
+        val state = _uiState.value
+        val procedure = state.selected
+            ?: preferredProcedure(state)
+            ?: return
+        choose(procedure)
+    }
+
+    private fun preferredProcedure(
+        state: UiState
+    ): OnboardKeyProcedures.Procedure? {
+        if (state.procedures.size == 1) return state.procedures.first()
+        // GM: working key -> add-key; no working key -> 30-minute relearn.
+        return state.procedures.firstOrNull {
+            it.id == if (state.hasWorkingKey) "gm-add-key" else "gm-30min-relearn"
+        }
+    }
+
+    /** Manual Next only — steps never auto-advance, timers included. */
+    fun onUserReady() {
+        val state = _uiState.value
+        val proc = state.selected ?: return
+        if (state.currentStepIndex >= proc.steps.lastIndex) {
+            _uiState.update { it.copy(phase = Phase.FEEDBACK) }
+        } else {
+            _uiState.update { it.copy(currentStepIndex = it.currentStepIndex + 1) }
+        }
+    }
+
+    fun previous() {
+        val state = _uiState.value
+        if (state.currentStepIndex > 0) {
+            _uiState.update { it.copy(currentStepIndex = it.currentStepIndex - 1) }
+        } else {
+            _uiState.update {
+                it.copy(
+                    phase = if (it.vin.isBlank()) Phase.PICK else Phase.FOUND,
+                    selected = null
                 )
-            }
-            is GmProgramResult.Failed -> {
-                _uiState.value = _uiState.value.copy(
-                    quickModeActive = false,
-                    error = "The car wouldn't take the quick way. Let's do it the sure way."
-                )
-                runTimedGuide(currentGuide)
-            }
-            is GmProgramResult.NeedsSlowMode -> {
-                _uiState.value = _uiState.value.copy(quickModeActive = false)
-                runTimedGuide(currentGuide)
             }
         }
     }
 
-    private suspend fun runTimedGuide(currentGuide: SimpleKeyGuide.Guide.Pictures) {
-        _uiState.value = _uiState.value.copy(
-            phase = Phase.PICTURES,
-            steps = currentGuide.steps,
-            currentStepIndex = 0,
-            quickModeActive = false
-        )
-        guide.runSteps(
-            steps = currentGuide.steps,
-            onStep = { index, _ ->
-                _uiState.value = _uiState.value.copy(currentStepIndex = index)
-            },
-            awaitNext = {
-                stepGate = CompletableDeferred()
-                stepGate.await()
-            }
-        )
-        _uiState.value = _uiState.value.copy(phase = Phase.DONE)
+    fun recordFeedback(started: Boolean) {
+        val state = _uiState.value
+        state.selected?.let { guide.recordOutcome(it.id, state.vin, started) }
+        _uiState.update { it.copy(phase = Phase.DONE, started = started) }
     }
 
-    /** Called when the user taps "Next" on a manual (non-timed) step. */
-    fun onUserReady() {
-        if (!stepGate.isCompleted) stepGate.complete(Unit)
-    }
-
-    /**
-     * Resets state AND re-runs detection — a plain "go back" isn't enough
-     * here because the car may have changed (different VIN/OEM) or the
-     * adapter may have reconnected with a different battery reading since
-     * the user last looked; stale detection would show the wrong guide.
-     */
     fun retry() {
-        pictureJob?.cancel()
+        readJob?.cancel()
         _uiState.value = UiState()
-        onAdapterConnected()
+        if (activeOBDManager.connectionState.value is ConnectionState.Connected) {
+            onAdapterConnected()
+        }
+    }
+
+    fun backToStart() {
+        readJob?.cancel()
+        _uiState.value = UiState()
+        if (activeOBDManager.connectionState.value is ConnectionState.Connected) {
+            onAdapterConnected()
+        }
     }
 }

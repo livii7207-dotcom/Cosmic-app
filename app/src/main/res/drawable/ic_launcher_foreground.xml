@@ -1,39 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground: one thick diagonal key, solid colours.
+     Solid fills only — some launchers render vector <gradient> fills as
+     transparent, which can leave the icon looking blank. The key is
+     drawn big and bold inside the 66dp safe zone of the 108dp viewport:
+     a thick violet bow + shaft (#7C6CFF) with two cyan teeth (#4DD8FF).
+     No text, no car, no orb, no neon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    
-    <!-- Soft Cyan Outer Glow -->
+    <!-- Key bow: thick ring, top-left -->
     <path
-        android:pathData="M54,54m-28,0a28,28 0,1 1,56 0a28,28 0,1 1,-56 0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="54"
-                android:centerY="54"
-                android:gradientRadius="28"
-                android:type="radial">
-                <item android:offset="0.0" android:color="#00FFFF" />
-                <item android:offset="1.0" android:color="#0000FFFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- White Inner Core -->
+        android:fillColor="#7C6CFF"
+        android:fillType="evenOdd"
+        android:pathData="M37,23
+            a14,14 0 1,1 -0.01,0
+            Z
+            M37,30.5
+            a6.5,6.5 0 1,1 -0.01,0
+            Z" />
+    <!-- Key shaft: thick diagonal bar -->
     <path
-        android:pathData="M54,54m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="54"
-                android:centerY="54"
-                android:gradientRadius="14"
-                android:type="radial">
-                <item android:offset="0.0" android:color="#FFFFFF" />
-                <item android:offset="1.0" android:color="#00FFFFFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    
+        android:fillColor="#7C6CFF"
+        android:pathData="M48.9,41.1
+            L83.9,76.1
+            L76.1,83.9
+            L41.1,48.9
+            Z" />
+    <!-- Teeth at the tip, cyan accent -->
+    <path
+        android:fillColor="#4DD8FF"
+        android:pathData="M58.6,66.4
+            L62.8,70.6
+            L58.9,74.5
+            L54.7,70.3
+            Z" />
+    <path
+        android:fillColor="#4DD8FF"
+        android:pathData="M66.3,74.1
+            L70.5,78.3
+            L66.6,82.2
+            L62.4,78.0
+            Z" />
 </vector>

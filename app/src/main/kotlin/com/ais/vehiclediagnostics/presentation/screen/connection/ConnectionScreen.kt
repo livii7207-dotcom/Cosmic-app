@@ -16,8 +16,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,38 +23,49 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
-import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.obd.AdapterCompatibilityCatalog
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.AdapterCompatibility
 import com.ais.vehiclediagnostics.presentation.components.AIOrb
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
@@ -66,16 +75,13 @@ import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.AISBlueDark
-import com.ais.vehiclediagnostics.presentation.theme.AISVioletLight
-import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
-import com.ais.vehiclediagnostics.presentation.theme.DividerColor
+import com.ais.vehiclediagnostics.presentation.theme.CosmicColors
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
 import com.ais.vehiclediagnostics.presentation.theme.StatusGood
-import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
-import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import com.ais.vehiclediagnostics.presentation.theme.StatusWarning
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
+import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.accompanist.permissions.shouldShowRationale
 
 @OptIn(ExperimentalPermissionsApi::class)
@@ -85,12 +91,24 @@ fun ConnectionScreen(
     viewModel: ConnectionViewModel = hiltViewModel()
 ) {
     val screenState by viewModel.screenState.collectAsStateWithLifecycle()
-    val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
+    // Classic Bluetooth needs BLUETOOTH_CONNECT, BLE scanning needs
+    // BLUETOOTH_SCAN. Both are also requested at startup by
+    // MainActivity; this re-requests them here if still missing.
+    // No location permission is needed for BLE scanning: minSdk is
+    // 33 and BLUETOOTH_SCAN is declared neverForLocation.
+    val bluetoothPermissionsState = rememberMultiplePermissionsState(
+        listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+    )
+    val hasConnectPermission = bluetoothPermissionsState.permissions
+        .any { it.permission == Manifest.permission.BLUETOOTH_CONNECT && it.status.isGranted }
+    val hasScanPermission = bluetoothPermissionsState.permissions
+        .any { it.permission == Manifest.permission.BLUETOOTH_SCAN && it.status.isGranted }
 
     LaunchedEffect(screenState.uiState) {
         if (screenState.uiState is ConnectionUiState.Connected) {
             navController.navigate("dashboard") {
-                popUpTo("connection") { inclusive = true }
+                popUpTo("dashboard") { inclusive = false }
+                launchSingleTop = true
             }
         }
     }
@@ -98,24 +116,8 @@ fun ConnectionScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundDark)
+            .background(CosmicColors.background)
     ) {
-        // Ambient radial glow behind the logo area
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            AISBlue.copy(alpha = 0.06f),
-                            Color.Transparent
-                        ),
-                        radius = 700f
-                    )
-                )
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -130,6 +132,16 @@ fun ConnectionScreen(
 
             Spacer(modifier = Modifier.height(48.dp))
 
+            screenState.statusMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+
             AnimatedContent(
                 targetState = screenState.uiState,
                 transitionSpec = {
@@ -142,14 +154,25 @@ fun ConnectionScreen(
                     is ConnectionUiState.Scanning -> {
                         DisconnectedContent(
                             pairedDevices = screenState.pairedDevices,
+                            bleDevices = screenState.bleDevices,
+                            bleScanning = screenState.bleScanning,
                             usbDevices = screenState.usbDevices,
-                            hasPermission = bluetoothPermissionState.status.isGranted,
-                            shouldShowRationale = bluetoothPermissionState.status.shouldShowRationale,
-                            onRequestPermission = { bluetoothPermissionState.launchPermissionRequest() },
-                            onScanClick = { viewModel.getPairedDevices() },
+                            selectedTransport = screenState.selectedTransport,
+                            wifiHost = screenState.wifiHost,
+                            wifiPort = screenState.wifiPort,
+                            hasConnectPermission = hasConnectPermission,
+                            hasScanPermission = hasScanPermission,
+                            shouldShowRationale = bluetoothPermissionsState.shouldShowRationale,
+                            onRequestPermission = { bluetoothPermissionsState.launchMultiplePermissionRequest() },
+                            onSelectTransport = { viewModel.selectTransport(it) },
+                            onScanClick = { viewModel.scanForAdapters() },
                             onDeviceClick = { device -> viewModel.connectToDevice(device) },
+                            onBleScanClick = { viewModel.scanForAdapters() },
+                            onBleDeviceClick = { device -> viewModel.connectToBleDevice(device) },
+                            onWifiHostChange = { viewModel.updateWifiHost(it) },
+                            onWifiPortChange = { viewModel.updateWifiPort(it) },
+                            onWifiConnectClick = { viewModel.connectToWifi() },
                             onUsbDeviceClick = { device -> viewModel.connectToUsbDevice(device) },
-                            onDemoMode = { viewModel.enterDemoMode() },
                             onScanVin = { navController.navigate(Routes.VIN_SCAN) }
                         )
                     }
@@ -163,7 +186,8 @@ fun ConnectionScreen(
                             capability = uiState.capability,
                             onContinue = {
                                 navController.navigate("dashboard") {
-                                    popUpTo("connection") { inclusive = true }
+                                    popUpTo("dashboard") { inclusive = false }
+                                    launchSingleTop = true
                                 }
                             }
                         )
@@ -174,7 +198,19 @@ fun ConnectionScreen(
                             message = uiState.message,
                             onRetry = {
                                 viewModel.clearError()
-                                viewModel.getPairedDevices()
+                                if (!hasConnectPermission) {
+                                    // Retry used to call
+                                    // getPairedDevices() straight
+                                    // into a SecurityException
+                                    // crash when permission was
+                                    // missing. Ask for it instead;
+                                    // the permission card / Scan
+                                    // button takes it from there.
+                                    bluetoothPermissionsState
+                                        .launchMultiplePermissionRequest()
+                                } else {
+                                    viewModel.scanForAdapters()
+                                }
                             }
                         )
                     }
@@ -204,7 +240,7 @@ private fun AppLogoSection() {
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 4.sp
             ),
-            color = TextPrimary
+            color = CosmicColors.textPrimary
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -220,7 +256,7 @@ private fun AppLogoSection() {
         Text(
             text = "Connect your OBD-II adapter to begin",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = CosmicColors.textSecondary,
             textAlign = TextAlign.Center
         )
     }
@@ -234,157 +270,221 @@ private fun AppLogoSection() {
 @Composable
 private fun DisconnectedContent(
     pairedDevices: List<BluetoothDevice>,
+    bleDevices: List<BluetoothDevice>,
+    bleScanning: Boolean,
     usbDevices: List<UsbDevice>,
-    hasPermission: Boolean,
+    selectedTransport: ConnectionTransport,
+    wifiHost: String,
+    wifiPort: String,
+    hasConnectPermission: Boolean,
+    hasScanPermission: Boolean,
     shouldShowRationale: Boolean,
     onRequestPermission: () -> Unit,
+    onSelectTransport: (ConnectionTransport) -> Unit,
     onScanClick: () -> Unit,
     onDeviceClick: (BluetoothDevice) -> Unit,
+    onBleScanClick: () -> Unit,
+    onBleDeviceClick: (BluetoothDevice) -> Unit,
+    onWifiHostChange: (String) -> Unit,
+    onWifiPortChange: (String) -> Unit,
+    onWifiConnectClick: () -> Unit,
     onUsbDeviceClick: (UsbDevice) -> Unit,
-    onDemoMode: () -> Unit,
     onScanVin: () -> Unit
 ) {
+    // Only the Bluetooth transports need a runtime permission:
+    // classic needs BLUETOOTH_CONNECT, BLE scanning needs
+    // BLUETOOTH_SCAN. WiFi and USB work without either.
+    val needsPermission = when (selectedTransport) {
+        ConnectionTransport.CLASSIC -> !hasConnectPermission
+        ConnectionTransport.BLE -> !hasScanPermission || !hasConnectPermission
+        ConnectionTransport.WIFI,
+        ConnectionTransport.USB -> false
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Slim status strip — one line, no card chrome.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(CosmicColors.surfaceVariant)
+                .border(1.dp, CosmicColors.divider, RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(CosmicColors.textDim)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Not connected — pick a transport to begin",
+                style = MaterialTheme.typography.bodySmall,
+                color = CosmicColors.textSecondary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         // First-run guide — three plain steps, no jargon.
         GuideCard()
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        if (!hasPermission) {
+        // Orion_2.pdf: which adapters work, shown before the user
+        // buys or picks one.
+        AdapterCompatibilityCard()
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        TransportPicker(
+            selected = selectedTransport,
+            onSelect = onSelectTransport
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (needsPermission) {
             PermissionRequiredCard(
                 shouldShowRationale = shouldShowRationale,
                 onRequestPermission = onRequestPermission
             )
         } else {
-            Button(
-                onClick = onScanClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AISBlue,
-                    contentColor = Color(0xFF080C10)
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.BluetoothSearching,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "SCAN FOR ADAPTERS",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp
-                    )
-                )
-            }
-
-            // USB OBD devices (detected automatically, no scan needed)
-            AnimatedVisibility(
-                visible = usbDevices.isNotEmpty(),
-                enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
-                exit = fadeOut(tween(200))
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    Text(
-                        text = "USB DEVICES",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 2.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = TextSecondary,
+            when (selectedTransport) {
+                ConnectionTransport.CLASSIC -> {
+                    Button(
+                        onClick = onScanClick,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 10.dp)
-                    )
-
-                    AISCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            usbDevices.forEachIndexed { index, device ->
-                                UsbDeviceRow(
-                                    device = device,
-                                    onClick = { onUsbDeviceClick(device) }
-                                )
-                                if (index < usbDevices.lastIndex) {
-                                    HorizontalDivider(
-                                        color = DividerColor,
-                                        thickness = 1.dp,
-                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                    )
-                                }
-                            }
-                        }
+                            .height(56.dp),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AISBlue,
+                            contentColor = Color(0xFF080C10)
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BluetoothSearching,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "SCAN FOR ADAPTERS",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp
+                            )
+                        )
                     }
+
+                    UnifiedDeviceList(
+                        pairedDevices = pairedDevices,
+                        bleDevices = bleDevices,
+                        onClassicClick = onDeviceClick,
+                        onBleClick = onBleDeviceClick
+                    )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            OutlinedButton(
-                onClick = onDemoMode,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    Brush.horizontalGradient(listOf(AISVioletLight.copy(0.6f), AISBlue.copy(0.4f)))
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = AISVioletLight)
-            ) {
-                Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Try Demo Mode",
-                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.5.sp),
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            AnimatedVisibility(
-                visible = pairedDevices.isNotEmpty(),
-                enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
-                exit = fadeOut(tween(200))
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    Text(
-                        text = "PAIRED DEVICES",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 2.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = TextSecondary,
+                ConnectionTransport.BLE -> {
+                    Button(
+                        onClick = onBleScanClick,
+                        enabled = !bleScanning,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 10.dp)
+                            .height(56.dp),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AISBlue,
+                            contentColor = Color(0xFF080C10)
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BluetoothSearching,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (bleScanning) "SCANNING…" else "SCAN FOR ADAPTERS",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.5.sp
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "BLE adapters advertise themselves — no pairing needed. " +
+                            "Only adapters exposing an ELM327 BLE service appear here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CosmicColors.textSecondary,
+                        textAlign = TextAlign.Center
                     )
 
-                    AISCard(modifier = Modifier.fillMaxWidth()) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth(),
-                            userScrollEnabled = false
-                        ) {
-                            items(pairedDevices, key = { it.address }) { device ->
-                                BluetoothDeviceRow(
-                                    device = device,
-                                    onClick = { onDeviceClick(device) }
-                                )
-                                if (device != pairedDevices.last()) {
-                                    HorizontalDivider(
-                                        color = DividerColor,
-                                        thickness = 1.dp,
-                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                    )
+                    UnifiedDeviceList(
+                        pairedDevices = pairedDevices,
+                        bleDevices = bleDevices,
+                        onClassicClick = onDeviceClick,
+                        onBleClick = onBleDeviceClick
+                    )
+                }
+
+                ConnectionTransport.WIFI -> {
+                    WifiConnectSection(
+                        host = wifiHost,
+                        port = wifiPort,
+                        onHostChange = onWifiHostChange,
+                        onPortChange = onWifiPortChange,
+                        onConnectClick = onWifiConnectClick
+                    )
+                }
+
+                ConnectionTransport.USB -> {
+                    // USB OBD devices (detected automatically, no scan needed)
+                    if (usbDevices.isEmpty()) {
+                        Text(
+                            text = "No USB OBD adapter detected. Plug one in and " +
+                                "it will appear here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CosmicColors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "USB DEVICES",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 2.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = CosmicColors.textSecondary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 10.dp)
+                            )
+
+                            AISCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    usbDevices.forEachIndexed { index, device ->
+                                        UsbDeviceRow(
+                                            device = device,
+                                            onClick = { onUsbDeviceClick(device) }
+                                        )
+                                        if (index < usbDevices.lastIndex) {
+                                            HorizontalDivider(
+                                                color = CosmicColors.divider,
+                                                thickness = 1.dp,
+                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -400,9 +500,9 @@ private fun DisconnectedContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, AISBlue.copy(alpha = 0.5f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = AISBlue)
+            shape = RoundedCornerShape(50),
+            border = androidx.compose.foundation.BorderStroke(1.dp, CosmicColors.divider),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = CosmicColors.textPrimary)
         ) {
             Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -415,24 +515,150 @@ private fun DisconnectedContent(
     }
 }
 
+/** Classic Bluetooth / BLE / WiFi / USB picker — one segmented control. */
+@Composable
+private fun TransportPicker(
+    selected: ConnectionTransport,
+    onSelect: (ConnectionTransport) -> Unit
+) {
+    val options = listOf(
+        ConnectionTransport.CLASSIC to "Classic",
+        ConnectionTransport.BLE to "BLE",
+        ConnectionTransport.WIFI to "WiFi",
+        ConnectionTransport.USB to "USB"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(CosmicColors.surfaceVariant)
+            .border(1.dp, CosmicColors.divider, RoundedCornerShape(50))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { (transport, label) ->
+            val isSelected = transport == selected
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSelected) AISBlue else Color.Transparent)
+                    .clickable { onSelect(transport) }
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (isSelected) Color(0xFF0B0E14) else CosmicColors.textSecondary
+                )
+            }
+        }
+    }
+}
+
+/** WiFi endpoint entry — host and port, persisted once connected. */
+@Composable
+private fun WifiConnectSection(
+    host: String,
+    port: String,
+    onHostChange: (String) -> Unit,
+    onPortChange: (String) -> Unit,
+    onConnectClick: () -> Unit
+) {
+    AISCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "WiFi adapter",
+            style = MaterialTheme.typography.titleSmall,
+            color = CosmicColors.textPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Join the adapter's WiFi network in system settings first, " +
+                "then connect here. Most ELM327 WiFi adapters are 192.168.0.10:35000.",
+            style = MaterialTheme.typography.bodySmall,
+            color = CosmicColors.textSecondary
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        OutlinedTextField(
+            value = host,
+            onValueChange = onHostChange,
+            label = { Text("Host") },
+            placeholder = { Text("192.168.0.10") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = port,
+            onValueChange = onPortChange,
+            label = { Text("Port") },
+            placeholder = { Text("35000") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Button(
+            onClick = onConnectClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AISBlue,
+                contentColor = Color(0xFF080C10)
+            )
+        ) {
+            Icon(
+                imageVector = Icons.Default.Wifi,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "CONNECT OVER WIFI",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp
+                )
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "WiFi adapters are diagnostics only — key programming needs " +
+                "a Full adapter over Bluetooth.",
+            style = MaterialTheme.typography.bodySmall,
+            color = CosmicColors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
 @Composable
 private fun GuideCard() {
     AISCard(modifier = Modifier.fillMaxWidth()) {
         Text(
             "Connect your adapter",
             style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary,
+            color = CosmicColors.textPrimary,
             fontWeight = FontWeight.SemiBold
         )
         Spacer(modifier = Modifier.height(10.dp))
         GuideStep("1", "Plug the OBD-II adapter into the port under your dashboard, usually left of the steering wheel.")
-        GuideStep("2", "Pair the adapter in your phone's Bluetooth settings.")
-        GuideStep("3", "Tap Scan for adapters below and pick it from the list.")
+        GuideStep("2", "Pair the adapter in your phone's Bluetooth settings (classic), or join its WiFi network (WiFi adapters). BLE adapters need no pairing.")
+        GuideStep("3", "Pick a transport above, tap Scan, and pick your adapter from the list.")
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             "No adapter yet? You can still scan your VIN with the camera below.",
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
+            color = CosmicColors.textSecondary
         )
     }
 }
@@ -453,11 +679,117 @@ private fun GuideStep(number: String, text: String) {
         Text(
             text,
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = CosmicColors.textSecondary,
             modifier = Modifier.weight(1f)
         )
     }
     Spacer(modifier = Modifier.height(8.dp))
+}
+
+/**
+ * Orion_2.pdf — which adapters work with this app, shown with the
+ * PDF's exact names. OBDLink MX+ works over classic Bluetooth and
+ * BLE; the LX is classic only; WiFi ELM327 adapters connect over
+ * WiFi and are diagnostics only. Cheap BLE-only clones still
+ * cannot do key programming, and the tier on the connected card
+ * — never the transport — decides what the adapter may do.
+ */
+@Composable
+private fun AdapterCompatibilityCard() {
+    // Collapsed to one expandable row by default — the full adapter list
+    // is one tap away instead of taking up the whole first screen.
+    var expanded by remember { mutableStateOf(false) }
+    AISCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Which adapter works?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CosmicColors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    "MX+ and LX are fully compatible — tap to see the full list",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = CosmicColors.textSecondary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    "Pick a transport below. MX+ works over classic Bluetooth and BLE, " +
+                        "the LX is classic only, and WiFi ELM327 adapters connect over WiFi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+
+                AdapterCompatibilitySection(
+                    title = "Fully compatible — everything works",
+                    icon = Icons.Default.CheckCircle,
+                    iconTint = StatusGood,
+                    adapters = AdapterCompatibilityCatalog.fullAdapters
+                )
+                Spacer(Modifier.height(10.dp))
+                AdapterCompatibilitySection(
+                    title = "Diagnostics only — no key programming",
+                    icon = Icons.Default.Warning,
+                    iconTint = StatusWarning,
+                    adapters = AdapterCompatibilityCatalog.diagnosticsOnlyAdapters
+                )
+                Spacer(Modifier.height(10.dp))
+                AdapterCompatibilitySection(
+                    title = "Not compatible — will fail",
+                    icon = Icons.Default.Cancel,
+                    iconTint = StatusCritical,
+                    adapters = AdapterCompatibilityCatalog.notCompatibleAdapters
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdapterCompatibilitySection(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    adapters: List<String>
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = iconTint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = CosmicColors.textPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    adapters.forEach { adapter ->
+        Row(modifier = Modifier.padding(start = 24.dp, bottom = 2.dp)) {
+            Text(
+                "•  $adapter",
+                style = MaterialTheme.typography.bodySmall,
+                color = CosmicColors.textSecondary
+            )
+        }
+    }
 }
 
 @Composable
@@ -480,7 +812,7 @@ private fun PermissionRequiredCard(
             Text(
                 text = "Bluetooth Permission Required",
                 style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
@@ -492,7 +824,7 @@ private fun PermissionRequiredCard(
                     "Grant Bluetooth permission to discover and connect to OBD-II adapters."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(16.dp))
@@ -511,11 +843,91 @@ private fun PermissionRequiredCard(
     }
 }
 
+
+/**
+ * Merged classic + BLE results from the unified scan, each row
+ * labeled by transport; tapping routes to the right connect path.
+ * Plain Column (not LazyColumn): parent screen scrolls, and a
+ * nested vertically-scrollable crashes on infinite height.
+ */
+@Composable
+private fun UnifiedDeviceList(
+    pairedDevices: List<BluetoothDevice>,
+    bleDevices: List<BluetoothDevice>,
+    onClassicClick: (BluetoothDevice) -> Unit,
+    onBleClick: (BluetoothDevice) -> Unit
+) {
+    val classic = pairedDevices.distinctBy {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it)
+    }
+    val classicAddresses = classic.map {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it)
+    }.toSet()
+    val ble = bleDevices.distinctBy {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it)
+    }.filter {
+        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(it) !in classicAddresses
+    }
+    AnimatedVisibility(
+        visible = classic.isNotEmpty() || ble.isNotEmpty(),
+        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
+        exit = fadeOut(tween(200))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "ADAPTERS FOUND",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 2.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = CosmicColors.textSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            )
+            AISCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    classic.forEachIndexed { index, device ->
+                        BluetoothDeviceRow(
+                            device = device,
+                            onClick = { onClassicClick(device) },
+                            transportLabel = "Classic"
+                        )
+                        if (index < classic.lastIndex || ble.isNotEmpty()) {
+                            HorizontalDivider(
+                                color = CosmicColors.divider,
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
+                    ble.forEachIndexed { index, device ->
+                        BluetoothDeviceRow(
+                            device = device,
+                            onClick = { onBleClick(device) },
+                            transportLabel = "BLE"
+                        )
+                        if (index < ble.lastIndex) {
+                            HorizontalDivider(
+                                color = CosmicColors.divider,
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @SuppressLint("MissingPermission")
 @Composable
 private fun BluetoothDeviceRow(
     device: BluetoothDevice,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    transportLabel: String = ""
 ) {
     Row(
         modifier = Modifier
@@ -544,18 +956,24 @@ private fun BluetoothDeviceRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = device.name ?: "Unknown Device",
+                text = com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeName(device)
+                    ?: "Unknown Device",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = device.address,
+                text = if (transportLabel.isBlank()) {
+                    com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(device)
+                } else {
+                    transportLabel + " · " +
+                        com.ais.vehiclediagnostics.data.obd.BluetoothPermissions.safeAddress(device)
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
         }
 
@@ -602,7 +1020,7 @@ private fun UsbDeviceRow(
             Text(
                 text = device.productName ?: device.deviceName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -611,7 +1029,7 @@ private fun UsbDeviceRow(
             Text(
                 text = "USB · VID ${device.vendorId.toString(16).uppercase()}:${device.productId.toString(16).uppercase()}",
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary
+                color = CosmicColors.textSecondary
             )
         }
 
@@ -655,7 +1073,7 @@ private fun ConnectingContent(deviceName: String) {
             Text(
                 text = deviceName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -667,7 +1085,7 @@ private fun ConnectingContent(deviceName: String) {
             Text(
                 text = "Establishing OBD-II link...",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center
             )
         }
@@ -686,7 +1104,7 @@ private fun ConnectedContent(
     AISCard(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, StatusGood.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, StatusGood.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
     ) {
         Column(
             modifier = Modifier
@@ -719,7 +1137,7 @@ private fun ConnectedContent(
             Text(
                 text = capability.adapterName,
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
@@ -728,12 +1146,28 @@ private fun ConnectedContent(
 
             AdapterTierBadge(tier = capability.tier)
 
+            // Orion_2.pdf: plain-language note about what this
+            // adapter can and cannot do.
+            if (capability.compatibilityNote.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = capability.compatibilityNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (capability.compatibility) {
+                        AdapterCompatibility.FULL -> StatusGood
+                        AdapterCompatibility.NOT_COMPATIBLE -> StatusCritical
+                        else -> CosmicColors.textSecondary
+                    },
+                    textAlign = TextAlign.Center
+                )
+            }
+
             if (capability.firmwareVersion.isNotBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = capability.firmwareVersion.take(60),
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
+                    color = CosmicColors.textSecondary,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -741,7 +1175,7 @@ private fun ConnectedContent(
             }
 
             HorizontalDivider(
-                color = DividerColor,
+                color = CosmicColors.divider,
                 modifier = Modifier.padding(top = 16.dp, bottom = 14.dp)
             )
 
@@ -761,8 +1195,8 @@ private fun ConnectedContent(
                 onClick = onContinue,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp),
+                    .height(56.dp),
+                shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AISBlue,
                     contentColor = Color(0xFF080C10)
@@ -791,14 +1225,14 @@ private fun CapabilityChip(label: String, enabled: Boolean) {
                 .size(8.dp)
                 .clip(CircleShape)
                 .background(
-                    if (enabled) StatusGood else TextSecondary.copy(alpha = 0.28f)
+                    if (enabled) StatusGood else CosmicColors.textSecondary.copy(alpha = 0.28f)
                 )
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = if (enabled) TextPrimary else TextSecondary.copy(alpha = 0.45f)
+            color = if (enabled) CosmicColors.textPrimary else CosmicColors.textSecondary.copy(alpha = 0.45f)
         )
     }
 }
@@ -815,7 +1249,7 @@ private fun ErrorContent(
     AISCard(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, StatusCritical.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .border(1.dp, StatusCritical.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
     ) {
         Column(
             modifier = Modifier
@@ -848,7 +1282,7 @@ private fun ErrorContent(
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis

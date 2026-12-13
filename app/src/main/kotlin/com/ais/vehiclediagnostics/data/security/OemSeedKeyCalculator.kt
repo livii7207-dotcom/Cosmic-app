@@ -14,6 +14,11 @@ enum class VehicleOem(val displayName: String) {
     VOLVO("Volvo"),
     MAZDA("Mazda"),
     SUBARU("Subaru"),
+    // Detected from the VIN; no validated key profile (see
+    // ValidatedKeyProfiles — currently none for any OEM).
+    MERCEDES("Mercedes-Benz"),
+    FERRARI("Ferrari"),
+    MASERATI("Maserati"),
     GENERIC("Unknown / Generic");
 }
 
@@ -31,7 +36,9 @@ object OemSeedKeyCalculator {
         put("1F", VehicleOem.FORD)
 
         // Stellantis (Chrysler / Dodge / Ram / Jeep / Fiat)
-        for (wmi in listOf("1C3","1C4","1C6","1C8","2C3","2C4","3C4","4C1","ZAM","ZFF","ZAR")) put(wmi, VehicleOem.STELLANTIS)
+        // ZAR is Alfa Romeo, which is Stellantis. ZAM (Maserati) and
+        // ZFF (Ferrari) are NOT Stellantis — they have their own entries below.
+        for (wmi in listOf("1C3","1C4","1C6","1C8","1J4","1J8","2C3","2C4","3C4","4C1","ZAR")) put(wmi, VehicleOem.STELLANTIS)
         put("1C", VehicleOem.STELLANTIS); put("2C", VehicleOem.STELLANTIS)
 
         // Toyota
@@ -49,8 +56,8 @@ object OemSeedKeyCalculator {
         // Audi
         for (wmi in listOf("WAU","WA1","AAU","TRU")) put(wmi, VehicleOem.AUDI)
 
-        // BMW
-        for (wmi in listOf("WBA","WBX","WBS","WBY","WBN","WDD","WMW")) put(wmi, VehicleOem.BMW)
+        // BMW — WDD is Mercedes-Benz, not BMW; it has its own entry below.
+        for (wmi in listOf("WBA","WBX","WBS","WBY","WBN","WMW")) put(wmi, VehicleOem.BMW)
 
         // Hyundai / Kia
         for (wmi in listOf("KM8","KMH","KNA","KND","KNE","5NP","5NPE","5XY")) put(wmi, VehicleOem.HYUNDAI_KIA)
@@ -63,6 +70,13 @@ object OemSeedKeyCalculator {
 
         // Subaru
         for (wmi in listOf("JF1","JF2","4S3","4S4")) put(wmi, VehicleOem.SUBARU)
+
+        // Mercedes-Benz (WDD/WDB/WDC — previously misfiled under BMW)
+        for (wmi in listOf("WDD","WDB","WDC")) put(wmi, VehicleOem.MERCEDES)
+
+        // Ferrari (ZFF) and Maserati (ZAM) — previously misfiled under Stellantis
+        put("ZFF", VehicleOem.FERRARI)
+        put("ZAM", VehicleOem.MASERATI)
     }
 
     fun detectFromVin(vin: String): VehicleOem {
@@ -75,90 +89,38 @@ object OemSeedKeyCalculator {
     }
 
     /**
-     * Dispatches to OEM-specific seed-key algorithms.
-     *
-     * These are simplified/documented public variants. Real-world ECUs (especially
-     * post-2018 vehicles with enhanced security) use OEM-proprietary algorithms that
-     * may require licensed tool access or module-specific reverse engineering.
-     * The algorithms below work on a large subset of pre-2018 vehicles.
+     * Honest coverage level for OBD key programming, per OEM.
+     * - LISTED_UNVALIDATED: the brand is on the roadmap, but Cosmic
+     *   has NO proven seed-key algorithm / routine for it. The fixed
+     *   formulas that used to live here were unverified and have been
+     *   removed — sending a guessed key can waste security attempts
+     *   and lock a module. Enrollment refuses (see
+     *   [ValidatedKeyProfiles]).
+     * - NOT_LISTED: not even on the roadmap; enrollment refuses.
+     * There is deliberately no "SUPPORTED" level until a profile is
+     * proven on a real car and added to [ValidatedKeyProfiles].
      */
-    fun calculateKey(seed: ByteArray, oem: VehicleOem): ByteArray = when (oem) {
-        VehicleOem.GM          -> calculateGmKey(seed)
-        VehicleOem.FORD        -> calculateFordKey(seed)
-        VehicleOem.STELLANTIS  -> calculateStellantisKey(seed)
-        VehicleOem.VW,
-        VehicleOem.AUDI        -> calculateVagKey(seed)
-        VehicleOem.TOYOTA      -> calculateToyotaKey(seed)
-        VehicleOem.BMW         -> calculateBmwKey(seed)
-        else                   -> calculateGenericKey(seed)
+    enum class SeedKeySupport(val label: String) {
+        LISTED_UNVALIDATED("Listed, unvalidated — OBD key programming not proven for this brand yet"),
+        NOT_LISTED("Not listed — OBD key programming not available for this brand")
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    // OEM-specific algorithms
-    // ──────────────────────────────────────────────────────────────────────────
-
-    // GM Level 1: nibble swap + XOR mask (common on pre-2015 ECM/BCM)
-    private fun calculateGmKey(seed: ByteArray): ByteArray {
-        return ByteArray(seed.size) { i ->
-            val b = seed[i].toInt() and 0xFF
-            val nibbleSwapped = ((b shl 4) or (b ushr 4)) and 0xFF
-            (nibbleSwapped xor 0x8C).toByte()
-        }
+    fun seedKeySupport(oem: VehicleOem): SeedKeySupport = when (oem) {
+        VehicleOem.GM, VehicleOem.FORD, VehicleOem.STELLANTIS,
+        VehicleOem.VW, VehicleOem.AUDI, VehicleOem.TOYOTA, VehicleOem.BMW ->
+            SeedKeySupport.LISTED_UNVALIDATED
+        else -> SeedKeySupport.NOT_LISTED
     }
 
-    // Ford PATS / PCM Level 1: 16-bit XOR mask (documented in Ford factory service)
-    private fun calculateFordKey(seed: ByteArray): ByteArray {
-        if (seed.size < 2) return calculateGenericKey(seed)
-        val s = ((seed[0].toInt() and 0xFF) shl 8) or (seed[1].toInt() and 0xFF)
-        val key = s xor 0xB988
-        return byteArrayOf((key ushr 8).toByte(), (key and 0xFF).toByte())
-    }
-
-    // Stellantis / FCA: 32-bit rotate-left(5) + XOR (Chrysler common Level 1)
-    private fun calculateStellantisKey(seed: ByteArray): ByteArray {
-        val padded = seed.copyOf(4)
-        var s32 = ((padded[0].toInt() and 0xFF) shl 24) or
-                  ((padded[1].toInt() and 0xFF) shl 16) or
-                  ((padded[2].toInt() and 0xFF) shl 8) or
-                   (padded[3].toInt() and 0xFF)
-        s32 = Integer.rotateLeft(s32, 5) xor 0x84CF724F.toInt()
-        return byteArrayOf(
-            (s32 ushr 24).toByte(),
-            (s32 ushr 16).toByte(),
-            (s32 ushr 8).toByte(),
-            s32.toByte()
-        ).copyOf(seed.size)
-    }
-
-    // VAG (VW/Audi) Level 1: bitwise complement (NOT) — used on many pre-2015 modules
-    private fun calculateVagKey(seed: ByteArray): ByteArray {
-        return ByteArray(seed.size) { i -> (seed[i].toInt().inv() and 0xFF).toByte() }
-    }
-
-    // Toyota Level 1: XOR with rolling constant derived from seed length
-    private fun calculateToyotaKey(seed: ByteArray): ByteArray {
-        val mask = byteArrayOf(0x3A.toByte(), 0x7F.toByte(), 0x5C.toByte(), 0x91.toByte())
-        return ByteArray(seed.size) { i ->
-            (seed[i].toInt() xor mask[i % mask.size].toInt() and 0xFF).toByte()
-        }
-    }
-
-    // BMW Level 1: right-rotate by 4 + constant XOR (pre-F-series modules)
-    private fun calculateBmwKey(seed: ByteArray): ByteArray {
-        return ByteArray(seed.size) { i ->
-            val b = seed[i].toInt() and 0xFF
-            val rotated = ((b ushr 4) or (b shl 4)) and 0xFF
-            (rotated xor 0x57).toByte()
-        }
-    }
-
-    // Generic fallback: XOR with well-known mask
-    private fun calculateGenericKey(seed: ByteArray): ByteArray {
-        val mask = byteArrayOf(0x12, 0x34, 0x56, 0x78)
-        return ByteArray(seed.size) { i ->
-            (seed[i].toInt() xor mask[i % mask.size].toInt() and 0xFF).toByte()
-        }
-    }
+    /**
+     * Calculates the security key for [seed] ONLY from a validated
+     * profile's documented algorithm. Returns null when no validated
+     * profile exists — including the generic/unknown OEM, which must
+     * refuse enrollment rather than attempt a fallback key. There is
+     * no generic fallback anymore.
+     */
+    fun calculateKey(seed: ByteArray, oem: VehicleOem, modelYear: Int? = null): ByteArray? =
+        ValidatedKeyProfiles.forOem(oem, modelYear)?.seedKeyAlgorithm?.invoke(seed)
 
     fun parseVinFromRawResponse(response: String): String {
         // Mode 09 PID 02 response: "49 02 01 XX XX XX..." across multiple frames
@@ -179,21 +141,5 @@ object OemSeedKeyCalculator {
             .joinToString("")
             .take(17)
             .trim()
-    }
-
-    /**
-     * GM GMLAN security-access key from seed. TODO(reference-car): pin down the
-     * exact variant on one real pre-2018 GM (they differ by module). Guarded so
-     * a wrong variant degrades to NeedsSlowMode, never a brick.
-     */
-    fun gmKeyFromSeed(seedHex: String): String? {
-        return runCatching {
-            val seed = seedHex.chunked(2).mapIndexed { i, b ->
-                b.toInt(16).let { if (i % 2 == 0) it else it.inv() and 0xFF }
-            }
-            // Placeholder variant A (XOR-chain). Replace after bench test.
-            val k = seed.reduce { acc, b -> acc xor b }
-            "%02X%02X".format(k, k.inv() and 0xFF)
-        }.getOrNull()
     }
 }
