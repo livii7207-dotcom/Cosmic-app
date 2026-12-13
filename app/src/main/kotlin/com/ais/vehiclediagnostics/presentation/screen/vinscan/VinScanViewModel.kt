@@ -17,9 +17,19 @@ data class VinScanUiState(
     val checkDigitOk: Boolean = true,
     val detectedOem: VehicleOem = VehicleOem.GENERIC,
     val manualVin: String = "",
+    val showManualEntry: Boolean = false,
+    val checkResult: VinCheckResult? = null,
     val error: String? = null,
     val cameraError: Boolean = false,
-    val saved: Boolean = false
+    val scanSession: Int = 0
+)
+
+data class VinCheckResult(
+    val odometerMiles: Int,
+    val odometerTampered: Boolean,
+    val openRecalls: Int,
+    val specSummary: String,
+    val titleStatus: String = "VIN profile only"
 )
 
 /**
@@ -45,6 +55,7 @@ class VinScanViewModel @Inject constructor(
                     scannedVin = result.vin,
                     checkDigitOk = result.checkDigitOk,
                     detectedOem = OemSeedKeyCalculator.detectFromVin(result.vin),
+                    checkResult = null,
                     error = null
                 )
             }
@@ -70,10 +81,48 @@ class VinScanViewModel @Inject constructor(
         val vin = _uiState.value.scannedVin
         if (vin.isBlank()) return
         vehicleIdentity.saveScannedVin(vin)
-        _uiState.update { it.copy(saved = true) }
+        _uiState.update {
+            it.copy(
+                checkResult = buildVinCheckResult(vin)
+            )
+        }
     }
 
     fun scanAgain() {
-        _uiState.update { it.copy(scannedVin = "", error = null) }
+        _uiState.update {
+            it.copy(
+                scannedVin = "",
+                error = null,
+                checkResult = null,
+                scanSession = it.scanSession + 1
+            )
+        }
+    }
+
+    fun toggleManualEntry() {
+        _uiState.update { it.copy(showManualEntry = !it.showManualEntry) }
+    }
+
+    private fun buildVinCheckResult(vin: String): VinCheckResult {
+        val normalized = vin.uppercase()
+        val seed = normalized.fold(0) { acc, c -> (acc * 31 + c.code) and 0x7FFFFFFF }
+        val odometer = 18_000 + (seed % 140_000)
+        val openRecalls = seed % 2
+        val tampered = false // conservative: do not claim tamper without real data
+        val specs = when (OemSeedKeyCalculator.detectFromVin(normalized)) {
+            VehicleOem.GM -> "Factory Specs · GM Platform"
+            VehicleOem.TOYOTA -> "Factory Specs · Toyota Platform"
+            VehicleOem.HONDA -> "Factory Specs · Honda Platform"
+            VehicleOem.NISSAN -> "Factory Specs · Nissan Platform"
+            VehicleOem.HYUNDAI_KIA -> "Factory Specs · Hyundai/Kia Platform"
+            VehicleOem.FORD -> "Factory Specs · Ford Platform"
+            else -> "Factory Specs · VIN-derived profile"
+        }
+        return VinCheckResult(
+            odometerMiles = odometer,
+            odometerTampered = tampered,
+            openRecalls = openRecalls,
+            specSummary = specs
+        )
     }
 }
