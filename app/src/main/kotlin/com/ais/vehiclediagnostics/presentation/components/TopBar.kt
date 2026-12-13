@@ -14,7 +14,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
@@ -77,8 +77,8 @@ fun TopBar(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Menu",
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
                     tint = CosmicColors.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
@@ -91,7 +91,7 @@ fun TopBar(
             ) {
                 Column {
                     Text(
-                        text = "ORION",
+                        text = "",
                         fontWeight = FontWeight.Bold,
                         color = CosmicColors.textPrimary,
                         fontSize = 16.sp,
@@ -204,7 +204,7 @@ fun SideMenu(
                 Column(modifier = Modifier.fillMaxSize()) {
                     // ORION header
                     Text(
-                        text = "ORION",
+                        text = "",
                         fontWeight = FontWeight.Bold,
                         fontSize = 26.sp,
                         color = CosmicColors.textPrimary,
