@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -157,6 +158,15 @@ private enum class HomeModule(
 }
 
 private data class HudReadout(val value: String, val label: String, val color: Color)
+
+/** Each card's signature colour — card glow and HUD arc share it. */
+private fun moduleColor(module: HomeModule): Color = when (module) {
+    HomeModule.SETTINGS -> CosmicTokens.AccentTint
+    HomeModule.LIVE_DATA -> CosmicTokens.AccentCyan
+    HomeModule.SCAN -> CosmicTokens.Amber
+    HomeModule.PROGRAM_KEY -> CosmicTokens.AccentViolet
+    HomeModule.VIN_SEARCH -> CosmicTokens.Green
+}
 private data class StatusRowData(val text: String, val color: Color, val route: String?)
 
 // ── Wrap-around carousel math ────────────────────────────────────────────────
@@ -331,8 +341,8 @@ fun DashboardScreen(
                     }
             ) {
                 TelemetryHud(
-                    module = centered,
-                    readouts = hudReadouts(centered, uiState),
+                    position = activePosition,
+                    uiState = uiState,
                     isConnected = uiState.isConnected,
                     motionOn = motionOn
                 )
@@ -588,11 +598,32 @@ private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () 
 
 @Composable
 private fun TelemetryHud(
-    module: HomeModule,
-    readouts: List<HudReadout>,
+    position: Float,
+    uiState: DashboardUiState,
     isConnected: Boolean,
     motionOn: Boolean
 ) {
+    // 1:1 coupling with the carousel (Liv: "the thing at the top
+    // changes with each card to match that card"). The HUD is driven
+    // by the SAME continuous, unbounded position as the cards — not
+    // the discrete centred index — so during a swipe the arc colour
+    // blends from the leaving card's colour to the arriving card's,
+    // and the readouts cross-fade/slide with the drag. Wrap-safe:
+    // past VIN Search the "next" module folds back to Settings, so
+    // green blends into violet exactly like the cards wrap.
+    val normalized = normalizedPosition(position)
+    val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
+    val rawFraction = (normalized - baseIndex).coerceIn(0f, 1f)
+    // Smoothstep so the morph eases at both ends of the swipe.
+    val fraction = if (motionOn) {
+        rawFraction * rawFraction * (3f - 2f * rawFraction)
+    } else {
+        if (rawFraction < 0.5f) 0f else 1f
+    }.coerceIn(0f, 1f)
+    val fromModule = HomeModule.entries[baseIndex]
+    val toModule = HomeModule.entries[(baseIndex + 1) % MODULE_COUNT]
+    val accent = lerp(moduleColor(fromModule), moduleColor(toModule), fraction)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -610,17 +641,20 @@ private fun TelemetryHud(
                 topLeft = topLeft, size = arcSize,
                 style = Stroke(width = 1.5f, cap = StrokeCap.Round)
             )
-            val accent = if (isConnected) CosmicTokens.AccentCyan else CosmicTokens.Amber
-            // Glow pass under the main arc.
+            // Glow pass under the main arc, in the blended card colour.
             drawArc(
-                color = accent.copy(alpha = 0.18f),
+                color = accent.copy(alpha = 0.22f),
                 startAngle = 195f, sweepAngle = 150f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
-                style = Stroke(width = 7f, cap = StrokeCap.Round)
+                style = Stroke(width = 8f, cap = StrokeCap.Round)
             )
             drawArc(
                 brush = Brush.horizontalGradient(
-                    listOf(CosmicTokens.AccentViolet, accent, CosmicTokens.Amber)
+                    listOf(
+                        accent.copy(alpha = 0.45f),
+                        lerp(accent, Color.White, 0.35f),
+                        accent
+                    )
                 ),
                 startAngle = 195f, sweepAngle = 150f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
@@ -635,7 +669,7 @@ private fun TelemetryHud(
                 size.height - echoHeight + 34f
             )
             drawArc(
-                color = accent.copy(alpha = 0.30f),
+                color = accent.copy(alpha = 0.35f),
                 startAngle = 205f, sweepAngle = 130f, useCenter = false,
                 topLeft = echoTopLeft, size = Size(echoWidth, echoHeight),
                 style = Stroke(width = 1.5f, cap = StrokeCap.Round)
@@ -647,7 +681,7 @@ private fun TelemetryHud(
                 val r1 = echoWidth / 2f - 5f
                 val r2 = echoWidth / 2f + if (i % 6 == 0) 4f else 0f
                 drawLine(
-                    color = Color.White.copy(alpha = 0.16f),
+                    color = accent.copy(alpha = 0.28f),
                     start = Offset(
                         ecx + (r1 * cos(angle)).toFloat(),
                         ecy + (r1 * sin(angle) * (echoHeight / echoWidth)).toFloat()
@@ -666,63 +700,108 @@ private fun TelemetryHud(
                 val r1 = arcWidth / 2f - 7f
                 val r2 = arcWidth / 2f + if (i % 6 == 0) 5f else 1f
                 drawLine(
-                    color = Color.White.copy(alpha = 0.20f),
+                    color = accent.copy(alpha = 0.30f),
                     start = Offset(cx + (r1 * cos(angle)).toFloat(), cy + (r1 * sin(angle) * (arcHeight / arcWidth)).toFloat()),
                     end = Offset(cx + (r2 * cos(angle)).toFloat(), cy + (r2 * sin(angle) * (arcHeight / arcWidth)).toFloat()),
                     strokeWidth = 1f
                 )
             }
         }
-        // Readouts cross-fade + 6px slide when the centred card settles.
-        AnimatedContent(
-            // Readouts travel WITH the target state so the exiting
-            // layer keeps its own values instead of rendering the new
-            // ones underneath the entering layer (doubled text).
-            targetState = module to readouts,
-            transitionSpec = {
-                (fadeIn(tween(200, delayMillis = 110)) +
-                    slideInVertically(tween(200, delayMillis = 110)) { 6 }) togetherWith
-                    (fadeOut(tween(110)) + slideOutVertically(tween(110)) { -6 })
-            },
-            label = "hud_morph",
+
+        // Module dots: the centred card's dot lights in its colour
+        // and hands over continuously as the ring turns.
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 4.dp)
-        ) { (_, stateReadouts) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                stateReadouts.forEach { readout ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = readout.value,
-                            style = CosmicTokens.TelemetryValue,
-                            color = readout.color,
-                            maxLines = 1
+                .align(Alignment.TopCenter)
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HomeModule.entries.forEach { module ->
+                val closeness = (1f - abs(wrappedOffset(module, position)))
+                    .coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .size((5f + 4f * closeness).dp)
+                        .clip(CircleShape)
+                        .background(
+                            moduleColor(module).copy(
+                                alpha = 0.25f + 0.75f * closeness
+                            )
                         )
-                        Text(
-                            text = readout.label,
-                            style = CosmicTokens.TelemetryLabel,
-                            color = CosmicTokens.TextTertiary,
-                            maxLines = 1
-                        )
-                    }
-                }
+                )
             }
         }
+
         if (!isConnected) {
             Text(
                 text = "Not connected yet",
-                color = CosmicTokens.Amber,
+                color = accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 2.dp)
+                    .padding(top = 22.dp)
             )
+        }
+
+        // Readout layers cross-fade + slide with drag progress: the
+        // leaving card's values drift left and fade as the arriving
+        // card's drift in from the right (mirrored automatically
+        // when swiping the other way, since fraction runs backwards).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
+        ) {
+            if (fraction < 0.99f) {
+                HudReadoutRow(
+                    readouts = hudReadouts(fromModule, uiState),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = (1f - fraction).coerceIn(0f, 1f)
+                        translationX = -fraction * 40f
+                    }
+                )
+            }
+            if (fraction > 0.01f) {
+                HudReadoutRow(
+                    readouts = hudReadouts(toModule, uiState),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = fraction.coerceIn(0f, 1f)
+                        translationX = (1f - fraction) * 40f
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudReadoutRow(
+    readouts: List<HudReadout>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        readouts.forEach { readout ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = readout.value,
+                    style = CosmicTokens.TelemetryValue,
+                    color = readout.color,
+                    maxLines = 1
+                )
+                Text(
+                    text = readout.label,
+                    style = CosmicTokens.TelemetryLabel,
+                    color = CosmicTokens.TextTertiary,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -998,13 +1077,7 @@ private fun CoverCard(
         label = "card_press"
     )
 
-    val glowColor = when (module) {
-        HomeModule.SCAN -> CosmicTokens.Amber
-        HomeModule.PROGRAM_KEY -> CosmicTokens.AccentViolet
-        HomeModule.LIVE_DATA -> CosmicTokens.AccentCyan
-        HomeModule.VIN_SEARCH -> CosmicTokens.Green
-        HomeModule.SETTINGS -> CosmicTokens.AccentTint
-    }
+    val glowColor = moduleColor(module)
     // Glow belongs to the centred card and fades in as a card
     // approaches centre, so swiping hands the light over smoothly.
     val glowAlpha = glowBreathe * heroAmount
