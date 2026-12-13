@@ -20,7 +20,7 @@ workflows:
           echo "AI_API_KEY length: ${#AI_API_KEY}"
           # Inject the AI_API_KEY from environment variables into gradle.properties
           if [ ! -z "$AI_API_KEY" ] && [ "$AI_API_KEY" != "PLACEHOLDER_KEY" ]; then
-            sed -i "s/AI_API_KEY=.*/AI_API_KEY=$AI_API_KEY/" gradle.properties
+            python3 -c "import os,re; p='gradle.properties'; s=open(p).read(); k=os.environ['AI_API_KEY']; s=re.sub(r'^AI_API_KEY=.*$', lambda m: 'AI_API_KEY='+k, s, flags=re.M) if re.search(r'^AI_API_KEY=', s, re.M) else s.rstrip('\n')+'\nAI_API_KEY='+k+'\n'; open(p,'w').write(s)"
           fi
       - name: Build Android APK
         script: |
@@ -56,7 +56,7 @@ workflows:
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           echo "AI_API_KEY length: ${#AI_API_KEY}"
           if [ ! -z "$AI_API_KEY" ] && [ "$AI_API_KEY" != "PLACEHOLDER_KEY" ]; then
-            sed -i "s/AI_API_KEY=.*/AI_API_KEY=$AI_API_KEY/" gradle.properties
+            python3 -c "import os,re; p='gradle.properties'; s=open(p).read(); k=os.environ['AI_API_KEY']; s=re.sub(r'^AI_API_KEY=.*$', lambda m: 'AI_API_KEY='+k, s, flags=re.M) if re.search(r'^AI_API_KEY=', s, re.M) else s.rstrip('\n')+'\nAI_API_KEY='+k+'\n'; open(p,'w').write(s)"
           fi
       - name: Build signed release APK
         script: |
