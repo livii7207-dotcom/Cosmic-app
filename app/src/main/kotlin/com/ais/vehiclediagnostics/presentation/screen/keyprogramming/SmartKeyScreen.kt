@@ -84,7 +84,8 @@ fun SmartKeyScreen(
                     )
                     SmartKeyViewModel.Phase.DONE -> DoneScreen(
                         onDone = { navController.popBackStack() },
-                        onAnotherKey = viewModel::retry
+                        onAnotherKey = viewModel::retry,
+                        message = state.doneMessage
                     )
                 }
             }
@@ -256,6 +257,10 @@ private fun PicturesScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(12.dp))
+        if (state.quickModeActive) {
+            QuickModeBanner()
+            Spacer(Modifier.height(20.dp))
+        }
         Text(
             "Step ${state.currentStepIndex + 1} of ${state.steps.size}",
             style = MaterialTheme.typography.labelMedium,
@@ -290,7 +295,9 @@ private fun PicturesScreen(
 
         Spacer(Modifier.weight(1f))
 
-        if (step?.durationSeconds == null) {
+        if (state.quickModeActive) {
+            LoadingSpinner(size = 28.dp)
+        } else if (step?.durationSeconds == null) {
             Button(
                 onClick = onNext,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -307,7 +314,36 @@ private fun PicturesScreen(
 }
 
 @Composable
-private fun DoneScreen(onDone: () -> Unit, onAnotherKey: () -> Unit) {
+private fun QuickModeBanner() {
+    val transition = rememberInfiniteTransition(label = "quick_mode_pulse")
+    val alpha by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "quick_mode_alpha"
+    )
+    AISCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("⚡", style = MaterialTheme.typography.titleLarge, color = AISBlue.copy(alpha = alpha))
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    "Trying the quick way…",
+                    color = TextPrimary.copy(alpha = alpha),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Some cars can learn a key in under a minute — give it a moment before we start the full steps.",
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DoneScreen(onDone: () -> Unit, onAnotherKey: () -> Unit, message: String? = null) {
     BigCenter {
         Icon(Icons.Default.CheckCircle, null, tint = StatusGood, modifier = Modifier.size(72.dp))
         Spacer(Modifier.height(20.dp))
@@ -319,8 +355,8 @@ private fun DoneScreen(onDone: () -> Unit, onAnotherKey: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Your new key should now start the car. If it doesn't, try the steps again — " +
-                "or a locksmith can finish the job from here.",
+            message ?: ("Your new key should now start the car. If it doesn't, try the steps again — " +
+                "or a locksmith can finish the job from here."),
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center

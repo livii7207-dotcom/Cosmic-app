@@ -2,8 +2,10 @@ package com.ais.vehiclediagnostics.presentation.screen.keyprogramming
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.security.KeyProgrammingOrchestrator
 import com.ais.vehiclediagnostics.data.security.OBDConnection
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
+import com.ais.vehiclediagnostics.data.security.ProgramOutcome
 import com.ais.vehiclediagnostics.data.security.SimpleKeyGuide
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,7 +20,8 @@ import javax.inject.Inject
 @HiltViewModel
 class SmartKeyViewModel @Inject constructor(
     private val guide: SimpleKeyGuide,
-    private val obd: OBDConnection
+    private val obd: OBDConnection,
+    private val orchestrator: KeyProgrammingOrchestrator
 ) : ViewModel() {
 
     enum class Phase { PLUG_IN, READING, FOUND, PICTURES, DONE }
@@ -27,11 +30,16 @@ class SmartKeyViewModel @Inject constructor(
         val phase: Phase = Phase.PLUG_IN,
         val vin: String = "",
         val oem: VehicleOem = VehicleOem.GENERIC,
+        val vehicleName: String = "",
         val batteryVoltage: Double? = null,
         val smartKey: Boolean = false,
         val guide: SimpleKeyGuide.Guide? = null,
         val steps: List<SimpleKeyGuide.Step> = emptyList(),
         val currentStepIndex: Int = 0,
+        /** True while the fast ("quick mode") programming attempt is running, before the timed steps start. */
+        val quickModeActive: Boolean = false,
+        /** Custom completion message when the fast path succeeds; null uses the default DONE copy. */
+        val doneMessage: String? = null,
         val error: String? = null
     )
 
@@ -62,6 +70,7 @@ class SmartKeyViewModel @Inject constructor(
                     phase = Phase.FOUND,
                     vin = vin,
                     oem = oem,
+                    vehicleName = guide.friendlyName(oem),
                     batteryVoltage = voltage,
                     guide = resolvedGuide
                 )
@@ -87,11 +96,34 @@ class SmartKeyViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             phase = Phase.PICTURES,
             steps = currentGuide.steps,
-            currentStepIndex = 0
+            currentStepIndex = 0,
+            quickModeActive = true,
+            error = null
         )
 
         pictureJob?.cancel()
         pictureJob = viewModelScope.launch {
+            val state = _uiState.value
+            when (val fast = orchestrator.addKey(state.oem, state.vin, state.vehicleName)) {
+                is ProgramOutcome.FastSuccess -> {
+                    _uiState.value = _uiState.value.copy(
+                        phase = Phase.DONE,
+                        quickModeActive = false,
+                        doneMessage = "DONE! The car learned your new key in ${fast.elapsedSeconds} " +
+                            "second${if (fast.elapsedSeconds != 1) "s" else ""}. Try starting it! \uD83C\uDF89"
+                    )
+                    return@launch
+                }
+                is ProgramOutcome.Failure -> {
+                    // Fallback is not a failure of the whole flow — the timed guide below
+                    // is still the retry path, "your car likes the careful way."
+                    _uiState.value = _uiState.value.copy(quickModeActive = false, error = fast.friendly)
+                }
+                is ProgramOutcome.NeedsTimerFallback, null -> {
+                    _uiState.value = _uiState.value.copy(quickModeActive = false)
+                }
+            }
+
             guide.runSteps(
                 steps = currentGuide.steps,
                 onStep = { index, _ ->
