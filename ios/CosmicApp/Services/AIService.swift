@@ -132,7 +132,7 @@ enum OrionImageURLValidator {
         let parts = h.split(separator: ".")
         if parts.count == 4,
            parts.allSatisfy({ Int($0).map { (0...255).contains($0) } ?? false }) {
-            let a = Int(parts[0])!, b = Int(parts[1])!
+            let a = Int(parts[0]) ?? 0, b = Int(parts[1]) ?? 0
             switch (a, b) {
             case (0, _), (10, _), (127, _): return false          // this-host, private, loopback
             case (100, 64...127): return false                    // CGNAT
@@ -437,7 +437,12 @@ final class AIRepository: ObservableObject {
     }
 
     private func callAPI(request: GeminiRequest) async throws -> GeminiResponse {
-        let url = URL(string: "\(baseURL)/\(model):generateContent?key=\(apiKey)")!
+        // Percent-encode the key: a stray space/symbol in the
+        // configured key used to make URL(string:) nil and the
+        // force-unwrap crashed on send.
+        var components = URLComponents(string: "\(baseURL)/\(model):generateContent")
+        components?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
+        guard let url = components?.url else { throw URLError(.badURL) }
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")

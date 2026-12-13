@@ -41,9 +41,9 @@ struct TripsView: View {
                             .padding()
                             .background(AppTheme.surfaceVariant)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
-                            Text(trips.gasPrice == nil
-                                 ? "No gas price set — trip costs will show as “—”."
-                                 : "Using $\(String(format: "%.2f", trips.gasPrice!)) per gallon for trip costs.")
+                            Text(trips.gasPrice.map {
+                                    "Using $\(String(format: "%.2f", $0)) per gallon for trip costs."
+                                 } ?? "No gas price set — trip costs will show as “—”.")
                                 .font(.system(size: 12))
                                 .foregroundColor(AppTheme.textDim)
                         }

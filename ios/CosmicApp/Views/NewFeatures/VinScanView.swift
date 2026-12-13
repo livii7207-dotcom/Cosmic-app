@@ -434,9 +434,8 @@ struct VinScanView: View {
                 // itself proves. Title, odometer, recalls & value
                 // are not checked here and no numbers are invented
                 // for them.
-                let check = (checkResult?.vin == vin)
-                    ? checkResult!
-                    : VinCheckResult(vin: vin, checkDigitOk: checkDigitOk)
+                let check = checkResult.flatMap { $0.vin == vin ? $0 : nil }
+                    ?? VinCheckResult(vin: vin, checkDigitOk: checkDigitOk)
                 if let year = check.modelYear {
                     Text("Model year (from the VIN's year code): \(year)")
                         .font(.system(size: 13))

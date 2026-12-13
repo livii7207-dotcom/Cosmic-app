@@ -186,9 +186,9 @@ enum ValidatedKeyProfiles {
 
     static func profile(oem: VehicleOem, modelYear: Int? = nil, vin: String? = nil) -> ValidatedKeyProfile? {
         profiles.first { profile in
-            profile.oem == oem &&
-                (profile.modelYears == nil || modelYear == nil ||
-                    profile.modelYears!.contains(modelYear!))
+            guard profile.oem == oem else { return false }
+            guard let years = profile.modelYears, let modelYear else { return true }
+            return years.contains(modelYear)
         } ?? VerifiedProcedureStore.shared.profile(oem: oem, modelYear: modelYear, vin: vin)
     }
 
@@ -303,17 +303,29 @@ final class VerifiedProcedureStore {
 
     func profile(oem: VehicleOem, modelYear: Int?, vin: String?) -> ValidatedKeyProfile? {
         guard let entry = installed.first(where: { e in
-            e.oem.uppercased() == oem.rawValue &&
-                (e.modelYears.count < 2 || modelYear == nil ||
-                    (e.modelYears.first!...e.modelYears.last!).contains(modelYear!)) &&
-                (vin == nil || vin!.isEmpty || Self.vinMatches(pattern: e.vinPattern, vin: vin!))
+            guard e.oem.uppercased() == oem.rawValue else { return false }
+            if e.modelYears.count >= 2, let modelYear,
+               let first = e.modelYears.first, let last = e.modelYears.last,
+               first <= last, !(first...last).contains(modelYear) {
+                return false
+            }
+            if let vin, !vin.isEmpty,
+               !Self.vinMatches(pattern: e.vinPattern, vin: vin) {
+                return false
+            }
+            return true
         }),
         let algorithm = Self.algorithms[entry.algorithmId],
         let routine = Int(entry.learningRoutineIdHex, radix: 16) else { return nil }
         return ValidatedKeyProfile(
             oem: oem,
-            modelYears: entry.modelYears.count >= 2
-                ? entry.modelYears.first!...entry.modelYears.last! : nil,
+            modelYears: (entry.modelYears.count >= 2)
+                ? entry.modelYears.first.flatMap { first in
+                    entry.modelYears.last.flatMap { last in
+                        first <= last ? first...last : nil
+                    }
+                  }
+                : nil,
             seedRequestSubFunction: Int(entry.seedRequestSubFunction, radix: 16) ?? 0x01,
             keySendSubFunction: Int(entry.keySendSubFunction, radix: 16) ?? 0x02,
             seedKeyAlgorithm: algorithm,
@@ -338,7 +350,9 @@ final class VerifiedProcedureStore {
         if (try? NSRegularExpression(pattern: entry.vinPattern)) == nil { return false }
         if entry.modelYears.count == 1 { return false }
         if entry.modelYears.count >= 2,
-           entry.modelYears.first! > entry.modelYears.last! { return false }
+           let first = entry.modelYears.first,
+           let last = entry.modelYears.last,
+           first > last { return false }
         if Int(entry.learningRoutineIdHex, radix: 16) == nil { return false }
         if !["none", "readMemoryByAddress", "userEntered"].contains(entry.pinMethod) { return false }
         if entry.pinMethod == "readMemoryByAddress",

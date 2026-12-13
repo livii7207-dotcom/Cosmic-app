@@ -49,15 +49,22 @@ enum OrionDiagram: String, CaseIterable {
     static func detect(in text: String) -> OrionDiagram? {
         let lower = text.lowercased()
         let rules: [(OrionDiagram, [String])] = [
-            (.alternator, ["alternator"]),
-            (.obdPort,    ["obd-ii port", "obd port", "dlc", "diagnostic port"]),
-            (.keyFob,     ["key fob", "transponder", "immobilizer", "spare key",
-                           "program a key", "programming a key"]),
-            (.coolant,    ["coolant", "radiator", "overheat", "thermostat"]),
-            (.brakes,     ["brake", "caliper", "rotor"]),
-            (.tires,      ["tire", "tyre", "tpms", "tread"]),
-            (.battery,    ["battery", "voltage", "jump start", "jump-start"]),
-            (.engine,     ["engine", "misfire", "spark plug", "catalytic", "p0"]),
+            (.alternator, ["alternator", "charging system", "not charging"]),
+            (.obdPort,    ["obd-ii port", "obd port", "obd-ii", "obd2", "dlc",
+                           "diagnostic port", "adapter"]),
+            (.keyFob,     ["key fob", "fob", "transponder", "immobilizer",
+                           "spare key", "program a key", "programming a key",
+                           "program a fob", "key programming", "my key",
+                           "the key", "a key"]),
+            (.coolant,    ["coolant", "radiator", "overheat", "thermostat",
+                           "antifreeze"]),
+            (.brakes,     ["brake", "caliper", "rotor", "braking"]),
+            (.tires,      ["tire", "tyre", "tpms", "tread", "wheel"]),
+            (.battery,    ["battery", "voltage", "jump start", "jump-start",
+                           "12v", "dead battery", "crank"]),
+            (.engine,     ["engine", "misfire", "spark plug", "catalytic",
+                           "check engine", "fault code", "trouble code",
+                           "dtc", "p0"]),
         ]
         return rules.first { _, words in words.contains { lower.contains($0) } }?.0
     }
@@ -65,8 +72,55 @@ enum OrionDiagram: String, CaseIterable {
 
 struct OrionDiagramCard: View {
     let diagram: OrionDiagram
+    /// Voice-chat centrepiece: big picture, big label — this is
+    /// what ORION shows while talking/listening instead of an orb.
+    var big: Bool = false
 
     var body: some View {
+        if big {
+            bigBody
+        } else {
+            smallBody
+        }
+    }
+
+    private var bigBody: some View {
+        VStack(spacing: 10) {
+            Canvas { context, size in
+                draw(in: &context, size: size)
+            }
+            .frame(width: 230, height: 230)
+            .accessibilityHidden(true)
+
+            Text(diagram.title)
+                .font(.system(size: 24, weight: .bold))
+                .foregroundColor(AppTheme.textPrimary)
+            Text(diagram.caption)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.cardElevated.opacity(0.92))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24)
+                .stroke(
+                    LinearGradient(
+                        colors: [AppTheme.accent, AppTheme.orionCyan],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.5
+                )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Diagram: \(diagram.title). \(diagram.caption)")
+    }
+
+    private var smallBody: some View {
         HStack(spacing: 12) {
             Canvas { context, size in
                 draw(in: &context, size: size)
@@ -111,7 +165,7 @@ struct OrionDiagramCard: View {
         let h = size.height
         let violet = AppTheme.accent
         let cyan = AppTheme.orionCyan
-        let stroke = StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+        let stroke = StrokeStyle(lineWidth: max(3, w * 0.04), lineCap: .round, lineJoin: .round)
 
         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: w * x, y: h * y)
@@ -175,7 +229,7 @@ struct OrionDiagramCard: View {
             )
             context.stroke(
                 arc, with: .color(violet),
-                style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                style: StrokeStyle(lineWidth: max(7, w * 0.09), lineCap: .round)
             )
 
         case .tires:

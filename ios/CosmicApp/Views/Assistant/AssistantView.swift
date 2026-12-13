@@ -7,9 +7,15 @@ import SwiftUI
 // over a dark void. Mirrors the Android AssistantScreen.
 
 struct AssistantView: View {
+    /// True when the home mic button sent her here: open straight
+    /// into full-screen voice chat, already listening.
+    var startInVoiceChat: Bool = false
     @EnvironmentObject private var obdManager: ActiveOBDManager
     @EnvironmentObject private var voiceManager: VoiceManager
     @StateObject private var vm = AssistantViewModel()
+    @State private var showVoiceChat = false
+    @State private var didAutoOpenVoice = false
+    @FocusState private var inputFocused: Bool
     @State private var scrollProxy: ScrollViewProxy? = nil
     @State private var showMechanic = false
     @State private var showConnection = false
@@ -167,6 +173,18 @@ struct AssistantView: View {
             }
         .onAppear {
             vm.inject(voice: voiceManager, obd: obdManager)
+            if startInVoiceChat, !didAutoOpenVoice {
+                didAutoOpenVoice = true
+                showVoiceChat = true
+            }
+        }
+        .fullScreenCover(isPresented: $showVoiceChat) {
+            VoiceChatView(vm: vm, voice: voiceManager) {
+                // Keyboard icon: back to chat, keyboard up.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    inputFocused = true
+                }
+            }
         }
         .sheet(isPresented: $showMechanic) { NavigationStack { MechanicView() } }
         .sheet(isPresented: $showConnection) { ConnectionView(showAsSheet: true) }
@@ -265,21 +283,20 @@ struct AssistantView: View {
                 .background(AppTheme.divider)
 
             HStack(spacing: 10) {
-                // Mic button
+                // Mic button: ONE tap → full-screen voice chat,
+                // already listening. Never just focuses typing.
                 Button {
-                    if vm.orbState == .listening {
-                        vm.stopListening()
-                    } else {
-                        vm.startListening()
-                    }
+                    inputFocused = false
+                    showVoiceChat = true
                 } label: {
-                    Image(systemName: vm.orbState == .listening ? "mic.fill" : "mic")
+                    Image(systemName: "mic.fill")
                         .font(.system(size: 18))
-                        .foregroundColor(vm.orbState == .listening ? AppTheme.statusGood : AppTheme.textSecondary)
+                        .foregroundColor(AppTheme.accent)
                         .frame(width: 36, height: 36)
-                        .background(vm.orbState == .listening ? AppTheme.statusGood.opacity(0.15) : Color.clear)
+                        .background(AppTheme.accent.opacity(0.15))
                         .clipShape(Circle())
                 }
+                .accessibilityLabel("Voice chat with ORION")
 
                 // Text field
                 TextField("Ask ORION anything...", text: $vm.inputText, axis: .vertical)
@@ -287,6 +304,7 @@ struct AssistantView: View {
                     .font(.system(size: 14))
                     .foregroundColor(AppTheme.textPrimary)
                     .tint(AppTheme.accent)
+                    .focused($inputFocused)
                     .onSubmit {
                         Task { await vm.sendMessage() }
                     }
@@ -302,15 +320,20 @@ struct AssistantView: View {
                     }
                 }
 
-                // Mute toggle
+                // Speaker button: ORION voice mode — same one-tap
+                // full-screen voice chat (with its own mic button
+                // to talk back). Mute lives in the ⋯ menu and in
+                // voice chat itself.
                 Button {
-                    vm.toggleMute()
+                    inputFocused = false
+                    showVoiceChat = true
                 } label: {
-                    Image(systemName: vm.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    Image(systemName: "speaker.wave.2.fill")
                         .font(.system(size: 18))
-                        .foregroundColor(vm.isMuted ? AppTheme.textDim : AppTheme.textSecondary)
+                        .foregroundColor(AppTheme.textSecondary)
                         .frame(width: 36, height: 36)
                 }
+                .accessibilityLabel("Voice chat with ORION")
 
                 // Send button
                 Button {

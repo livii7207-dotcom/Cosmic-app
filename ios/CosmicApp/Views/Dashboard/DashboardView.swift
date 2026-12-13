@@ -94,7 +94,9 @@ private func finiteOr(_ value: Double, _ fallback: Double) -> Double {
 
 /// Index of the centred module for any (unbounded) position.
 private func centeredIndex(_ position: Double) -> Int {
-    let safe = finiteOr(position, Double(HomeModule.scan.rawValue))
+    // Clamp before Int(): a huge finite position (runaway fling
+    // math) would trap on conversion. The ring only needs mod 5.
+    let safe = min(max(finiteOr(position, Double(HomeModule.scan.rawValue)), -10_000), 10_000)
     let rounded = Int(safe.rounded())
     return ((rounded % moduleCount) + moduleCount) % moduleCount
 }
@@ -274,6 +276,20 @@ struct DashboardView: View {
         if path.last != module.destination {
             path.append(module.destination)
         }
+    }
+
+    /// One navigation push per 700ms, never the same destination
+    /// twice in a row. Rapid tapping used to stack duplicate
+    /// pushes (status rows, drawer links, capsule had no guard at
+    /// all) — pushing during a transition is a classic SwiftUI
+    /// navigation crash/jank source.
+    private func navigate(to destination: HomeDestination) {
+        let now = Date()
+        guard now.timeIntervalSince(lastLaunchAt) > 0.7 else { return }
+        guard path.last != destination else { return }
+        lastLaunchAt = now
+        cosmicHapticTick()
+        path.append(destination)
     }
 
     /// Centre a module by the shortest way around the ring.
@@ -599,7 +615,7 @@ struct DashboardView: View {
                     color: vm.isConnected ? Color(hex: "34D399") : tertiary
                 ),
                 HudReadout(
-                    value: activeProfile?.nickname.isEmpty == false ? activeProfile!.nickname : dash,
+                    value: activeProfile.flatMap { $0.nickname.isEmpty ? nil : $0.nickname } ?? dash,
                     label: "GARAGE", color: primary
                 )
             ]
@@ -905,12 +921,12 @@ struct DashboardView: View {
                 text: vm.isScanning ? "Scanning…" : "No scan yet — tap Scan My Car",
                 color: secondary, destination: .diagnostics
             )
-        } else if scan!.dtcReadFailed {
+        } else if scan?.dtcReadFailed == true {
             dtcRow = StatusRowData(
                 text: "Fault codes couldn't be read — try the scan again",
                 color: amber, isWarning: true, destination: .diagnostics
             )
-        } else if scan!.totalDTCs > 0, let firstDtc {
+        } else if let scan, scan.totalDTCs > 0, let firstDtc {
             dtcRow = StatusRowData(
                 text: "\(firstDtc.code) · \(firstDtc.description.isEmpty ? "Fault code found" : firstDtc.description) (DTC)",
                 color: amber, isWarning: true, destination: .diagnostics
@@ -970,7 +986,7 @@ struct DashboardView: View {
             ForEach(Array(statusRowData(for: centered).enumerated()), id: \.offset) { _, row in
                 Button {
                     if let destination = row.destination {
-                        if path.last != destination { path.append(destination) }
+                        navigate(to: destination)
                     } else {
                         onConnectionTap()
                     }
@@ -1018,23 +1034,46 @@ struct DashboardView: View {
             Capsule()
                 .fill(Color.white.opacity(0.25))
                 .frame(width: 44, height: 4)
-            Button {
-                if path.last != .assistant { path.append(.assistant) }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "sparkles")
+            HStack(spacing: 10) {
+                // Capsule body: type to ORION.
+                Button {
+                    navigate(to: .assistant(startInVoiceChat: false))
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(Color(hex: "A99BFF"))
+                        Text(centered == .scan
+                             ? "Search codes, tools, or ask ORION…"
+                             : "Ask ORION anything…")
+                            .font(.cosmic(15, weight: .medium))
+                            .foregroundColor(Color(hex: "9AA3B2"))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ask ORION")
+
+                // Mic: ONE tap → full-screen voice chat, already
+                // listening. Not typing, not a keyboard.
+                Button {
+                    navigate(to: .assistant(startInVoiceChat: true))
+                } label: {
+                    Image(systemName: "mic.fill")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(Color(hex: "A99BFF"))
-                    Text(centered == .scan
-                         ? "Search codes, tools, or ask ORION…"
-                         : "Ask ORION anything…")
-                        .font(.cosmic(15, weight: .medium))
-                        .foregroundColor(Color(hex: "9AA3B2"))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "mic")
-                        .font(.system(size: 17))
-                        .foregroundColor(Color(hex: "9AA3B2"))
+                        .frame(width: 36, height: 36)
+                        .background(Color(hex: "8B7CFF").opacity(0.18))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Voice chat with ORION")
+
+                Button {
+                    navigate(to: .assistant(startInVoiceChat: false))
+                } label: {
                     ZStack {
                         Circle()
                             .fill(LinearGradient(
@@ -1047,27 +1086,28 @@ struct DashboardView: View {
                             .foregroundColor(.white)
                     }
                 }
-                .padding(.horizontal, 18)
-                .frame(height: 52)
-                .background(Color(hex: "0E121C").opacity(0.72))
-                .overlay(
-                    Capsule().strokeBorder(
-                        LinearGradient(
-                            colors: [Color(hex: "8B7CFF"), Color(hex: "4FD1FF")],
-                            startPoint: .leading, endPoint: .trailing
-                        ),
-                        lineWidth: 1.5
-                    )
-                )
-                .clipShape(Capsule())
-                .shadow(color: Color(hex: "8B7CFF").opacity(0.45), radius: 16, y: 6)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ask ORION")
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+            .frame(height: 52)
+            .background(Color(hex: "0E121C").opacity(0.72))
+            .overlay(
+                Capsule().strokeBorder(
+                    LinearGradient(
+                        colors: [Color(hex: "8B7CFF"), Color(hex: "4FD1FF")],
+                        startPoint: .leading, endPoint: .trailing
+                    ),
+                    lineWidth: 1.5
+                )
+            )
+            .clipShape(Capsule())
+            .shadow(color: Color(hex: "8B7CFF").opacity(0.45), radius: 16, y: 6)
             .gesture(
                 DragGesture(minimumDistance: 24)
                     .onEnded { value in
-                        if value.translation.height < -48, path.last != .assistant {
-                            path.append(.assistant)
+                        if value.translation.height < -48 {
+                            navigate(to: .assistant(startInVoiceChat: false))
                         }
                     }
             )
@@ -1247,7 +1287,12 @@ struct DashboardView: View {
     private func drawerLink(icon: String, title: String, destination: HomeDestination) -> some View {
         Button {
             closeDrawer()
-            if path.last != destination { path.append(destination) }
+            // Let the drawer finish closing before pushing —
+            // animating the drawer and the navigation stack in
+            // the same runloop turn is asking for trouble.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                navigate(to: destination)
+            }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: icon)

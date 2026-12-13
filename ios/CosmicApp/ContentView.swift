@@ -9,7 +9,7 @@ import SwiftUI
 // example the AI chat's PROGRAM KEY chip) can navigate to another one.
 
 enum HomeDestination: Hashable {
-    case assistant
+    case assistant(startInVoiceChat: Bool)
     case diagnostics
     case liveData
     case emissions
@@ -47,7 +47,7 @@ struct ContentView: View {
                     DashboardView(path: $path, onConnectionTap: { showConnection = true })
                         .navigationDestination(for: HomeDestination.self) { destination in
                             switch destination {
-                            case .assistant: AssistantView()
+                            case .assistant(let voice): AssistantView(startInVoiceChat: voice)
                             case .diagnostics: DiagnosticsView()
                             case .liveData: LiveDataView()
                             case .emissions: EmissionsView()

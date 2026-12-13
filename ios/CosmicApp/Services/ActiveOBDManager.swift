@@ -196,9 +196,9 @@ final class ActiveOBDManager: ObservableObject {
             connectionType = .bluetooth
             isDemoMode = false
             userDisconnectedThisSession = false
-            let adapterName = (name == nil || name == "Unknown Device")
-                ? manager.adapterName
-                : name!
+            let adapterName = name.flatMap {
+                $0 == "Unknown Device" ? nil : $0
+            } ?? manager.adapterName
             CosmicPreferences.saveLastBLEAdapter(uuid: identifier, name: adapterName)
             NotificationManager.shared.connectionRestored(adapterName: adapterName)
             await detectAdapterCapability(deviceName: adapterName, transport: .bluetooth, generation: generation)
@@ -616,7 +616,10 @@ final class ActiveOBDManager: ObservableObject {
                 try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 throw OBDError.timeout
             }
-            let result = try await group.next()!
+            guard let result = try await group.next() else {
+                group.cancelAll()
+                throw OBDError.timeout
+            }
             group.cancelAll()
             return result
         }

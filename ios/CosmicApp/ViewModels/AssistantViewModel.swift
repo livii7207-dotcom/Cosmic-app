@@ -61,6 +61,10 @@ final class AssistantViewModel: ObservableObject {
     @Published var showClearConfirmation: Bool = false
     /// Screen ORION offered to open (Key / Diagnostics / Live Data).
     @Published var suggestedDestination: AssistantDestination?
+    /// Full-screen voice chat is up: ORION speaks every reply and
+    /// the mic re-opens by itself after each reply (tap to
+    /// interrupt / talk again, X to close).
+    @Published var voiceMode: Bool = false
 
     /// The one-line greeting shown in the empty state before the first exchange.
     static let greeting = "Hi, I'm ORION. Connect your adapter and ask me about your car — or tap a suggestion below."
@@ -75,12 +79,80 @@ final class AssistantViewModel: ObservableObject {
 
     func toggleMute() {
         autoSpeak.toggle()
-        if !autoSpeak { voiceManager?.stopSpeaking() }
+        if !autoSpeak { stopSpeaking() }
     }
 
     func stopSpeaking() {
+        suppressAutoListen = true
         voiceManager?.stopSpeaking()
         if orbState == .speaking { orbState = .idle }
+    }
+
+    // MARK: - Voice chat
+
+    /// Set when the user interrupts/closes so the speaking-finished
+    /// callback doesn't immediately re-open the mic behind them.
+    private var suppressAutoListen = false
+    /// A spoken question that arrived while a reply was loading.
+    private var pendingVoiceText: String?
+    private var voiceCancellables: Set<AnyCancellable> = []
+
+    /// Live caption of what she just said (partial while listening).
+    var userCaption: String {
+        if let voiceManager, voiceManager.isListening,
+           !voiceManager.transcribedText.isEmpty {
+            return voiceManager.transcribedText
+        }
+        return messages.last(where: { $0.role == .user })?.content ?? ""
+    }
+
+    /// Live caption of ORION's latest reply.
+    var replyCaption: String {
+        messages.last(where: { $0.role != .user })?.content ?? ""
+    }
+
+    /// One tap on mic or speaker → voice chat, already listening.
+    func enterVoiceMode() {
+        voiceMode = true
+        autoSpeak = true // voice chat always talks back
+        suppressAutoListen = false
+        startListening()
+    }
+
+    /// X / keyboard: leave voice chat, stop both directions.
+    func exitVoiceMode() {
+        voiceMode = false
+        suppressAutoListen = true
+        voiceManager?.stopListening(send: false)
+        voiceManager?.stopSpeaking()
+        if orbState == .listening || orbState == .speaking {
+            orbState = .idle
+        }
+    }
+
+    /// Big mic button in voice chat, by state: listening → send
+    /// what was heard (or pause if nothing); speaking → interrupt
+    /// and listen; idle → listen. Thinking ignores taps.
+    func voiceMicTapped() {
+        guard let voiceManager else { return }
+        if voiceManager.isListening {
+            let heard = voiceManager.transcribedText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if heard.isEmpty {
+                suppressAutoListen = true
+                voiceManager.stopListening(send: false)
+                orbState = .idle
+            } else {
+                voiceManager.stopListening(send: true)
+            }
+        } else if voiceManager.isSpeaking || orbState == .speaking {
+            suppressAutoListen = true
+            voiceManager.stopSpeaking()
+            orbState = .idle
+            startListening()
+        } else if !isLoading {
+            startListening()
+        }
     }
 
     private let ai = AIRepository.shared
@@ -92,10 +164,52 @@ final class AssistantViewModel: ObservableObject {
         self.obdManager = obd
         voice.onSpeechResult = { [weak self] text in
             Task { @MainActor in
-                self?.inputText = text
-                await self?.sendMessage(text)
+                guard let self else { return }
+                if self.isLoading {
+                    // Never drop a spoken question on the floor.
+                    self.pendingVoiceText = text
+                    return
+                }
+                await self.sendMessage(text)
             }
         }
+        voice.onSpeakingFinished = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.orbState == .speaking { self.orbState = .idle }
+                // Two-way voice chat: mic re-opens by itself once
+                // ORION finishes, unless she interrupted/closed or
+                // a reply is still loading.
+                if self.voiceMode, !self.suppressAutoListen, !self.isLoading {
+                    self.startListening()
+                }
+                self.suppressAutoListen = false
+            }
+        }
+        // Keep the orb honest about the real audio state — it used
+        // to stick on .speaking forever after a reply, which made
+        // the mic button dead (startListening required .idle).
+        voiceCancellables.removeAll()
+        voice.$isListening
+            .sink { [weak self] listening in
+                Task { @MainActor in
+                    guard let self, !self.isLoading else { return }
+                    if listening {
+                        self.orbState = .listening
+                    } else if self.orbState == .listening {
+                        self.orbState = .idle
+                    }
+                }
+            }
+            .store(in: &voiceCancellables)
+        voice.$voiceError
+            .sink { [weak self] error in
+                Task { @MainActor in
+                    guard let self, error != nil else { return }
+                    if self.orbState == .listening { self.orbState = .idle }
+                }
+            }
+            .store(in: &voiceCancellables)
     }
 
     var vehicleContext: String {
@@ -128,6 +242,7 @@ final class AssistantViewModel: ObservableObject {
         // they work with no internet — the AI is only for answers.
         if await handleLocalIntent(messageText) {
             isLoading = false
+            await drainPendingVoiceText()
             return
         }
 
@@ -139,6 +254,13 @@ final class AssistantViewModel: ObservableObject {
         )
         postReply(reply.text, imageURLs: reply.imageURLs)
         isLoading = false
+        await drainPendingVoiceText()
+    }
+
+    private func drainPendingVoiceText() async {
+        guard let pending = pendingVoiceText else { return }
+        pendingVoiceText = nil
+        await sendMessage(pending)
     }
 
     func sendSuggestion(_ suggestion: FloatingSuggestion) {
@@ -149,17 +271,27 @@ final class AssistantViewModel: ObservableObject {
     }
 
     func startListening() {
-        guard orbState == .idle || orbState == .success else { return }
+        guard !isLoading else { return }
+        // Interrupting ORION mid-reply is a feature, not a guard
+        // failure: speaking/thinking no longer block the mic.
+        if orbState == .speaking {
+            suppressAutoListen = true
+            voiceManager?.stopSpeaking()
+        }
         orbState = .listening
         voiceManager?.startListening()
+        // If permission was denied / recognizer unavailable the
+        // voiceError sink above drops the orb back to idle and the
+        // voice screen shows the honest reason.
     }
 
     func stopListening() {
-        voiceManager?.stopListening()
+        voiceManager?.stopListening(send: true)
         if orbState == .listening { orbState = .idle }
     }
 
     func clearHistory() {
+        exitVoiceMode()
         messages = []
         orbState = .idle
         streamingMessageID = nil
@@ -177,8 +309,11 @@ final class AssistantViewModel: ObservableObject {
         let message = ChatMessage(role: .assistant, content: reply, imageURLs: imageURLs)
         messages.append(message)
         streamingMessageID = message.id
+        // enterVoiceMode turns autoSpeak on, so voice chat talks
+        // back — and the in-voice speaker mute is still respected.
         orbState = autoSpeak ? .speaking : .idle
         if autoSpeak {
+            suppressAutoListen = false
             voiceManager?.speak(reply)
         }
     }

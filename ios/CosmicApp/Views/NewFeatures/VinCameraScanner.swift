@@ -418,8 +418,10 @@ extension VinCameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
 private final class VinPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer {
-        // Safe: layerClass above guarantees the layer type.
-        layer as! AVCaptureVideoPreviewLayer
+        // layerClass above guarantees the type; fall back to a
+        // detached layer (blank preview, manual entry still works)
+        // rather than ever crashing on a cast.
+        layer as? AVCaptureVideoPreviewLayer ?? AVCaptureVideoPreviewLayer()
     }
 }
 
