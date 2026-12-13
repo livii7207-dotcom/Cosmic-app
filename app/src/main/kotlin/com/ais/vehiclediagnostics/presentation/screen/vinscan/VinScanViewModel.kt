@@ -20,19 +20,7 @@ data class VinScanUiState(
     val checkDigitOk: Boolean = true,
     val detectedOem: VehicleOem = VehicleOem.GENERIC,
     val manualVin: String = "",
-    /**
- * Honest VIN check summary: what the VIN itself proves, and what it
- * does not. Odometer, recalls, title and value are NOT derived from
- * a VIN and are never shown as checked here.
- */
-data class VinCheckResult(
-    val maskedVin: String,
-    val checkDigitOk: Boolean,
-    val oemName: String,
-    val titleStatus: String = "VIN profile only — title, odometer & recalls not checked"
-)
-
-/** Manual-entry section expanded (capture screen toggle). */
+    /** Manual-entry section expanded (capture screen toggle). */
     val showManualEntry: Boolean = false,
     /**
      * Capture -> check result, set once a VIN is accepted. Only facts
@@ -60,6 +48,18 @@ data class VinCheckResult(
      * decode can never appear under a new scan.
      */
     val decodedInfo: VehicleInfo = VehicleInfo()
+)
+
+/**
+ * Honest VIN check summary: what the VIN itself proves, and what it
+ * does not. Odometer, recalls, title and value are NOT derived from
+ * a VIN and are never shown as checked here.
+ */
+data class VinCheckResult(
+    val maskedVin: String,
+    val checkDigitOk: Boolean,
+    val oemName: String,
+    val titleStatus: String = "VIN profile only — title, odometer & recalls not checked"
 )
 
 /**
