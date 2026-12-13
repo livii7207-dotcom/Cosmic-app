@@ -83,6 +83,39 @@ data class SeedKeyTransform(
             constant.toString(16).uppercase()
 }
 
+/**
+ * LFSR-style family:
+ * repeat(rounds): s = ((s >>> 1) xor (poly if lsb==1)); s = (s + addConstant) & mask
+ * key = s xor xorOut
+ */
+data class LfsrTransform(
+    val poly: ULong,
+    val addConstant: ULong,
+    val xorOut: ULong,
+    val rounds: Int,
+    val widthBytes: Int,
+) {
+    private fun mask(): ULong =
+        if (widthBytes >= 8) ULong.MAX_VALUE else (1UL shl (widthBytes * 8)) - 1UL
+
+    fun apply(seed: ByteArray): ByteArray {
+        var s = 0UL
+        for (b in seed.take(widthBytes)) s = (s shl 8) or (b.toULong() and 0xFFUL)
+        val mask = mask()
+        s = s and mask
+        repeat(rounds) {
+            val lsb = s and 1UL
+            s = s shr 1
+            if (lsb == 1UL) s = s xor poly
+            s = (s + addConstant) and mask
+        }
+        val out = (s xor xorOut) and mask
+        return ByteArray(widthBytes) { i ->
+            ((out shr (8 * (widthBytes - 1 - i))) and 0xFFUL).toByte()
+        }
+    }
+}
+
 object SeedKeyCracker {
     fun crack(pairs: List<SeedKeyPair>): SeedKeyTransform? {
         val usable = pairs.filter { it.seedHex.isNotBlank() && it.keyHex.isNotBlank() }
@@ -133,13 +166,56 @@ object SeedKeyCracker {
         }
         return null
     }
+
+    fun crackLfsr(
+        pairs: List<SeedKeyPair>,
+        roundsRange: IntRange = 1..16,
+        polyCandidates: List<ULong> = listOf(
+            0xA001UL, 0x8408UL, 0x1021UL, 0x1D0FUL, 0xB400UL,
+            0x04C11DB7UL, 0x1EDC6F41UL, 0xA3000000UL, 0x80200003UL
+        ),
+        addCandidates: List<ULong> = listOf(
+            0UL, 1UL, 0x5237UL, 0x7D16UL, 0xA5A5UL, 0x11170UL, 0xC6EF3720UL
+        ),
+    ): LfsrTransform? {
+        val usable = pairs.filter { it.seedHex.isNotBlank() && it.keyHex.isNotBlank() }
+        if (usable.size < 2) return null
+        val widthBytes = usable.first().seedHex.length / 2
+        if (widthBytes !in 1..8) return null
+        if (usable.any { it.seedHex.length != widthBytes * 2 || it.keyHex.length != widthBytes * 2 }) {
+            return null
+        }
+        fun toU(hex: String): ULong {
+            var out = 0UL
+            for (b in hex.hexToByteArray()) out = (out shl 8) or (b.toULong() and 0xFFUL)
+            return out
+        }
+        val mask = if (widthBytes >= 8) ULong.MAX_VALUE else (1UL shl (widthBytes * 8)) - 1UL
+        for (rounds in roundsRange) {
+            for (poly in polyCandidates) {
+                for (add in addCandidates) {
+                    val base = LfsrTransform(poly = poly and mask, addConstant = add and mask, xorOut = 0UL, rounds = rounds, widthBytes = widthBytes)
+                    val xorOut = toU(usable[0].keyHex) xor toU(base.apply(usable[0].seedHex.hexToByteArray()).toHexString())
+                    val candidate = base.copy(xorOut = xorOut and mask)
+                    if (usable.all {
+                            candidate.apply(it.seedHex.hexToByteArray())
+                                .contentEquals(it.keyHex.hexToByteArray())
+                        }) {
+                        return candidate
+                    }
+                }
+            }
+        }
+        return null
+    }
 }
 
 data class SeedKeyProfile(
     val oem: String,
     val module: String,
     val secLevelHex: String,
-    val transform: SeedKeyTransform,
+    val transform: SeedKeyTransform?,
+    val rawKeyHex: String? = null,
     val validatedPairCount: Int,
     val capturedAtEpochMs: Long,
     val source: String,
@@ -171,12 +247,15 @@ class PrefsSeedKeyRegistry @Inject constructor(
                 put("oem", profile.oem.uppercase())
                 put("module", profile.module.uppercase())
                 put("secLevel", profile.secLevelHex.uppercase())
-                put("perm", profile.transform.perm.name)
-                put("invert", profile.transform.invert)
-                put("rot", profile.transform.rotBits)
-                put("op", profile.transform.op.name)
-                put("c", profile.transform.constant.toString())
-                put("w", profile.transform.widthBytes)
+                profile.transform?.let {
+                    put("perm", it.perm.name)
+                    put("invert", it.invert)
+                    put("rot", it.rotBits)
+                    put("op", it.op.name)
+                    put("c", it.constant.toString())
+                    put("w", it.widthBytes)
+                }
+                profile.rawKeyHex?.let { put("rawKey", it.uppercase()) }
                 put("pairs", profile.validatedPairCount)
                 put("at", profile.capturedAtEpochMs)
                 put("src", profile.source)
@@ -201,18 +280,24 @@ class PrefsSeedKeyRegistry @Inject constructor(
         return (0 until arr.length()).mapNotNull { i ->
             runCatching {
                 val o = arr.getJSONObject(i)
+                val hasTransform = o.has("perm") && o.has("op") && o.has("c") && o.has("w")
                 SeedKeyProfile(
                     oem = o.getString("oem"),
                     module = o.getString("module"),
                     secLevelHex = o.getString("secLevel"),
-                    transform = SeedKeyTransform(
-                        perm = Perm.valueOf(o.getString("perm")),
-                        invert = o.optBoolean("invert", false),
-                        rotBits = o.getInt("rot"),
-                        op = Op.valueOf(o.getString("op")),
-                        constant = o.getString("c").toULong(),
-                        widthBytes = o.getInt("w"),
-                    ),
+                    transform = if (hasTransform) {
+                        SeedKeyTransform(
+                            perm = Perm.valueOf(o.getString("perm")),
+                            invert = o.optBoolean("invert", false),
+                            rotBits = o.getInt("rot"),
+                            op = Op.valueOf(o.getString("op")),
+                            constant = o.getString("c").toULong(),
+                            widthBytes = o.getInt("w"),
+                        )
+                    } else {
+                        null
+                    },
+                    rawKeyHex = o.optString("rawKey", "").ifBlank { null },
                     validatedPairCount = o.getInt("pairs"),
                     capturedAtEpochMs = o.getLong("at"),
                     source = o.getString("src"),
@@ -238,9 +323,88 @@ abstract class SeedKeyModule {
 }
 
 sealed class CrackOutcome {
-    data class Found(val transform: SeedKeyTransform) : CrackOutcome()
+    data class Found(val transform: SeedKeyTransform? = null, val rawKeyHex: String? = null) : CrackOutcome()
     object AlreadyUnlocked : CrackOutcome()
     object NotFound : CrackOutcome()
+}
+
+object BuiltInKnowns {
+    private data class BuiltInPairSet(
+        val oem: String,
+        val module: String,
+        val secLevelHex: String,
+        val pairs: List<SeedKeyPair>,
+    )
+
+    private val documentedPairSets = listOf(
+        BuiltInPairSet(
+            oem = "OPEL",
+            module = "7E0",
+            secLevelHex = "01",
+            pairs = listOf(
+                SeedKeyPair("4F3C", "2DDA", "builtin"),
+                SeedKeyPair("1234", "6AE2", "builtin"),
+                SeedKeyPair("0000", "7D16", "builtin"),
+            ),
+        ),
+        BuiltInPairSet(
+            oem = "GM",
+            module = "24B",
+            secLevelHex = "03",
+            pairs = listOf(
+                SeedKeyPair("32E0", "7204", "builtin"),
+                SeedKeyPair("0102", "5035", "builtin"),
+                SeedKeyPair("FFFF", "5237", "builtin"),
+            ),
+        ),
+    )
+
+    fun buildProfiles(nowEpochMs: Long = System.currentTimeMillis()): List<SeedKeyProfile> {
+        val mathProfiles = documentedPairSets.mapNotNull { set ->
+            val transform = SeedKeyCracker.crack(set.pairs) ?: return@mapNotNull null
+            if (!set.pairs.all {
+                    transform.apply(it.seedHex.hexToByteArray())
+                        .contentEquals(it.keyHex.hexToByteArray())
+                }) {
+                return@mapNotNull null
+            }
+            SeedKeyProfile(
+                oem = set.oem,
+                module = set.module,
+                secLevelHex = set.secLevelHex,
+                transform = transform,
+                rawKeyHex = null,
+                validatedPairCount = set.pairs.size,
+                capturedAtEpochMs = nowEpochMs,
+                source = "built-in",
+            )
+        }
+        val backdoorProfiles = BrandCatalog.entries
+            .filter { !it.backdoorKeyHex.isNullOrBlank() && it.defaultModule.isNotBlank() && it.defaultSecLevelHex.isNotBlank() }
+            .map {
+                SeedKeyProfile(
+                    oem = it.oem,
+                    module = it.defaultModule,
+                    secLevelHex = it.defaultSecLevelHex,
+                    transform = null,
+                    rawKeyHex = it.backdoorKeyHex,
+                    validatedPairCount = 1,
+                    capturedAtEpochMs = nowEpochMs,
+                    source = "built-in-backdoor",
+                )
+            }
+        return mathProfiles + backdoorProfiles
+    }
+
+    fun selfCheck(): Boolean = buildProfiles(nowEpochMs = 0L).isNotEmpty()
+}
+
+fun seedBuiltInsIfAbsent(registry: SeedKeyRegistry) {
+    BuiltInKnowns.buildProfiles().forEach { profile ->
+        if (registry.find(profile.oem, profile.module, profile.secLevelHex) == null) {
+            registry.save(profile)
+        }
+    }
 }
 
 class SeedKeyLearningTool(
@@ -305,6 +469,7 @@ class SeedKeyLearningTool(
         oem: String,
         module: String,
         secLevel: Int,
+        backdoorKeyHex: String? = null,
         maxAttempts: Int = 120,
         onAttempt: suspend (attempt: String, accepted: Boolean) -> Unit = { _, _ -> },
         onEvent: suspend (String) -> Unit = {},
@@ -318,6 +483,31 @@ class SeedKeyLearningTool(
                     onEvent("seed all zeros — module already unlocked at level $secLevel")
                     return CrackOutcome.AlreadyUnlocked
                 }
+
+                backdoorKeyHex
+                    ?.uppercase()
+                    ?.replace(" ", "")
+                    ?.takeIf { it.isNotBlank() && it.length % 2 == 0 }
+                    ?.let { raw ->
+                        val accepted = tryKey(secLevel, raw)
+                        onAttempt("raw key $raw", accepted)
+                        if (accepted) {
+                            registry.save(
+                                SeedKeyProfile(
+                                    oem = oem.uppercase(),
+                                    module = module.uppercase(),
+                                    secLevelHex = "%02X".format(secLevel),
+                                    transform = null,
+                                    rawKeyHex = raw,
+                                    validatedPairCount = 1,
+                                    capturedAtEpochMs = System.currentTimeMillis(),
+                                    source = "on-car-backdoor",
+                                )
+                            )
+                            return CrackOutcome.Found(transform = null, rawKeyHex = raw)
+                        }
+                    }
+
                 val widthBytes = seed.length / 2
                 if (widthBytes !in 1..8) return CrackOutcome.NotFound
                 for (candidate in candidates(widthBytes)) {
@@ -336,12 +526,13 @@ class SeedKeyLearningTool(
                                 module = module.uppercase(),
                                 secLevelHex = "%02X".format(secLevel),
                                 transform = candidate,
+                                rawKeyHex = null,
                                 validatedPairCount = 1,
                                 capturedAtEpochMs = System.currentTimeMillis(),
                                 source = "on-car",
                             )
                         )
-                        return CrackOutcome.Found(candidate)
+                        return CrackOutcome.Found(transform = candidate, rawKeyHex = null)
                     }
                 }
                 return CrackOutcome.NotFound
@@ -356,20 +547,37 @@ class SeedKeyLearningTool(
 class SeedKeyOracle @Inject constructor(
     private val registry: SeedKeyRegistry,
 ) {
+    @Volatile
+    private var builtInsSeeded = false
+
+    private fun seedBuiltInsOnce() {
+        if (builtInsSeeded) return
+        synchronized(this) {
+            if (builtInsSeeded) return
+            seedBuiltInsIfAbsent(registry)
+            builtInsSeeded = true
+        }
+    }
+
     suspend fun keyFor(
         oem: String,
         module: String,
         secLevel: Int,
         seedHex: String?,
         send: suspend (String) -> String,
+        backdoorKeyHex: String? = null,
         startSession: (suspend () -> Unit)? = null,
         endSession: (suspend () -> Unit)? = null,
         onAttempt: suspend (attempt: String, accepted: Boolean) -> Unit = { _, _ -> },
         onEvent: suspend (String) -> Unit = {},
     ): String? {
+        seedBuiltInsOnce()
         registry.find(oem, module, "%02X".format(secLevel))?.let { profile ->
-            if (seedHex != null && seedHex.length == profile.transform.widthBytes * 2) {
-                return profile.transform.apply(seedHex.hexToByteArray()).toHexString()
+            profile.rawKeyHex?.let { return it.uppercase() }
+            profile.transform?.let { transform ->
+                if (seedHex != null && seedHex.length == transform.widthBytes * 2) {
+                    return transform.apply(seedHex.hexToByteArray()).toHexString()
+                }
             }
         }
 
@@ -379,14 +587,14 @@ class SeedKeyOracle @Inject constructor(
                 oem = oem,
                 module = module,
                 secLevel = secLevel,
+                backdoorKeyHex = backdoorKeyHex ?: BrandCatalog.byOem(oem)?.backdoorKeyHex,
                 onAttempt = onAttempt,
                 onEvent = onEvent,
             )
         ) {
-            is CrackOutcome.Found -> seedHex?.let {
-                outcome.transform.apply(it.hexToByteArray()).toHexString()
-            }
-            CrackOutcome.AlreadyUnlocked -> "0".repeat(16)
+            is CrackOutcome.Found -> outcome.rawKeyHex
+                ?: seedHex?.let { s -> outcome.transform?.apply(s.hexToByteArray())?.toHexString() }
+            CrackOutcome.AlreadyUnlocked -> "0".repeat(seedHex?.length ?: 16)
             CrackOutcome.NotFound -> null
         }
     }

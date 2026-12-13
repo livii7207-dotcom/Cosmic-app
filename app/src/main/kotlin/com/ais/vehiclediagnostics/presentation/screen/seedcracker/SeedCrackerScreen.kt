@@ -1,6 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.seedcracker
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,14 +16,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.background
 import androidx.compose.material3.Button
 import androidx.compose.material3.Divider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +41,8 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
+import com.ais.vehiclediagnostics.data.security.AccessPath
+import com.ais.vehiclediagnostics.data.security.BrandCatalog
 import com.ais.vehiclediagnostics.data.security.CrackOutcome
 import com.ais.vehiclediagnostics.data.security.SeedKeyCracker
 import com.ais.vehiclediagnostics.data.security.SeedKeyLearningTool
@@ -44,10 +50,12 @@ import com.ais.vehiclediagnostics.data.security.SeedKeyPair
 import com.ais.vehiclediagnostics.data.security.SeedKeyProfile
 import com.ais.vehiclediagnostics.data.security.SeedKeyRegistry
 import com.ais.vehiclediagnostics.data.security.SeedKeyTransform
+import com.ais.vehiclediagnostics.data.security.seedBuiltInsIfAbsent
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
 import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
 import com.ais.vehiclediagnostics.presentation.theme.TextDim
@@ -86,6 +94,7 @@ class SeedCrackerViewModel @Inject constructor(
     var endSession: (suspend () -> Unit)? = null
 
     init {
+        seedBuiltInsIfAbsent(registry)
         viewModelScope.launch {
             activeOBDManager.connectionState.collect { state ->
                 val connected = state is ConnectionState.Connected
@@ -113,6 +122,17 @@ class SeedCrackerViewModel @Inject constructor(
         _ui.update {
             it.copy(
                 pairs = it.pairs + SeedKeyPair(seed, key),
+                result = null,
+                resultError = false,
+                saved = false,
+            )
+        }
+    }
+
+    fun loadCapturedPairs() {
+        _ui.update {
+            it.copy(
+                pairs = (it.pairs + BrandCatalog.capturedCorpus).distinctBy { p -> "${p.seedHex}|${p.keyHex}" },
                 result = null,
                 resultError = false,
                 saved = false,
@@ -150,6 +170,7 @@ class SeedCrackerViewModel @Inject constructor(
                 module = module.uppercase(),
                 secLevelHex = "%02X".format(secLevel),
                 transform = transform,
+                rawKeyHex = null,
                 validatedPairCount = _ui.value.pairs.size,
                 capturedAtEpochMs = System.currentTimeMillis(),
                 source = "cracker",
@@ -158,7 +179,7 @@ class SeedCrackerViewModel @Inject constructor(
         _ui.update { it.copy(saved = true) }
     }
 
-    fun runOnCar(oem: String, module: String, secLevel: Int) {
+    fun runOnCar(oem: String, module: String, secLevel: Int, backdoorKeyHex: String?) {
         val send = onCarSend ?: return
         if (_ui.value.runningOnCar) return
         viewModelScope.launch {
@@ -174,6 +195,7 @@ class SeedCrackerViewModel @Inject constructor(
                 oem = oem,
                 module = module,
                 secLevel = secLevel,
+                backdoorKeyHex = backdoorKeyHex,
                 onAttempt = { desc, ok ->
                     log.add(0, (if (ok) "ACCEPTED " else "Rejected ") + desc)
                     _ui.update { state -> state.copy(onCarLog = log.toList()) }
@@ -189,7 +211,11 @@ class SeedCrackerViewModel @Inject constructor(
                     runningOnCar = false,
                     onCarLog = log + when (outcome) {
                         is CrackOutcome.Found -> listOf(
-                            "Found and saved. This module can now use the learned math profile."
+                            if (outcome.rawKeyHex != null) {
+                                "Raw key accepted and saved for this module."
+                            } else {
+                                "Found and saved. This module can now use the learned math profile."
+                            }
                         )
                         CrackOutcome.AlreadyUnlocked -> listOf(
                             "Module already unlocked. It can accept any key at this level."
@@ -212,9 +238,23 @@ fun SeedCrackerScreen(
     val state by vm.ui.collectAsStateWithLifecycle()
     var seedIn by rememberSaveable { mutableStateOf("") }
     var keyIn by rememberSaveable { mutableStateOf("") }
+
+    val brands = rememberSaveable { BrandCatalog.entries.map { it.oem }.toSet().sorted() }
+    var selectedBrand by rememberSaveable { mutableStateOf("GM") }
+    var customAdvanced by rememberSaveable { mutableStateOf(false) }
     var oemIn by rememberSaveable { mutableStateOf("GM") }
     var moduleIn by rememberSaveable { mutableStateOf("24B") }
     var secLevelIn by rememberSaveable { mutableStateOf("03") }
+    var brandExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val brand = BrandCatalog.byOem(selectedBrand)
+    LaunchedEffect(selectedBrand, customAdvanced) {
+        if (!customAdvanced && brand != null) {
+            oemIn = brand.oem
+            moduleIn = brand.defaultModule
+            secLevelIn = brand.defaultSecLevelHex
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -227,7 +267,7 @@ fun SeedCrackerScreen(
         CosmicBackdrop(motionOn = motionEnabled())
         AISTopBar(
             title = "Seed Cracker",
-            subtitle = "Teach this module's key math once",
+            subtitle = "Brand-aware seed/key pack (v4)",
             onBackClick = { navController.popBackStack() },
         )
 
@@ -237,10 +277,79 @@ fun SeedCrackerScreen(
         ) {
             AISCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    "Add at least two seed/key pairs, then crack and save.",
+                    "No fake success. We either unlock with known math, learned math, PIN/timed path, or we stop.",
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { brandExpanded = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Brand: $selectedBrand")
+                }
+                DropdownMenu(
+                    expanded = brandExpanded,
+                    onDismissRequest = { brandExpanded = false },
+                ) {
+                    brands.forEach { oem ->
+                        DropdownMenuItem(
+                            text = { Text(oem) },
+                            onClick = {
+                                selectedBrand = oem
+                                brandExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+
+            brand?.let { b ->
+                AISCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "${b.family} · ${b.path.name.replace("_", " ")}",
+                        color = AISBlue,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        b.note,
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = { customAdvanced = !customAdvanced },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (customAdvanced) "Hide advanced custom fields" else "Show advanced custom fields")
+            }
+
+            if (customAdvanced) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = oemIn,
+                        onValueChange = { oemIn = it.uppercase() },
+                        label = { Text("OEM") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = moduleIn,
+                        onValueChange = { moduleIn = it.uppercase() },
+                        label = { Text("Module") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = secLevelIn,
+                        onValueChange = { secLevelIn = it.uppercase().take(2) },
+                        label = { Text("27 level") },
+                        modifier = Modifier.weight(0.7f),
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -270,12 +379,19 @@ fun SeedCrackerScreen(
                 Text(if (needed > 0) "Add Pair ($needed more to crack)" else "Add Pair")
             }
 
+            OutlinedButton(
+                onClick = vm::loadCapturedPairs,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Load captured pairs") }
+
             AISCard(modifier = Modifier.fillMaxWidth()) {
                 if (state.pairs.isEmpty()) {
                     Text("No pairs yet.", color = TextDim)
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().height((state.pairs.size * 34).coerceAtMost(220).dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((state.pairs.size * 34).coerceAtMost(220).dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(state.pairs) { index, pair ->
@@ -295,27 +411,6 @@ fun SeedCrackerScreen(
                         }
                     }
                 }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = oemIn,
-                    onValueChange = { oemIn = it.uppercase() },
-                    label = { Text("OEM") },
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = moduleIn,
-                    onValueChange = { moduleIn = it.uppercase() },
-                    label = { Text("Module") },
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = secLevelIn,
-                    onValueChange = { secLevelIn = it.uppercase().take(2) },
-                    label = { Text("27 level") },
-                    modifier = Modifier.weight(0.7f),
-                )
             }
 
             Button(
@@ -352,8 +447,43 @@ fun SeedCrackerScreen(
 
             Divider(color = Color.White.copy(alpha = 0.18f))
 
+            when (brand?.path) {
+                AccessPath.TIMED -> {
+                    Button(
+                        onClick = { navController.navigate(Routes.ONBOARD_KEY) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Open timed onboard procedure") }
+                }
+
+                AccessPath.PIN -> {
+                    Button(
+                        onClick = { navController.navigate(Routes.SECURITY) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Open PIN / NATS flow") }
+                }
+
+                AccessPath.VENDOR -> {
+                    AISCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Vendor-managed flow. Pair using the car manufacturer's official procedure.",
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                else -> Unit
+            }
+
             Button(
-                onClick = { vm.runOnCar(oemIn, moduleIn, secLevelIn.toIntOrNull(16) ?: 3) },
+                onClick = {
+                    vm.runOnCar(
+                        oem = oemIn,
+                        module = moduleIn,
+                        secLevel = secLevelIn.toIntOrNull(16) ?: 3,
+                        backdoorKeyHex = brand?.backdoorKeyHex,
+                    )
+                },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = state.adapterConnected && !state.runningOnCar,
             ) {

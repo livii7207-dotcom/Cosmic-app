@@ -88,7 +88,7 @@ class SeedKeyCrackerV3Test {
         assertTrue(outcome is CrackOutcome.Found)
         assertEquals(
             correctKey,
-            reg.find("OPEL", "7E0", "03")!!.transform.apply(seed.hexToByteArray()).toHexString()
+            reg.find("OPEL", "7E0", "03")!!.transform!!.apply(seed.hexToByteArray()).toHexString()
         )
     }
 
@@ -129,6 +129,7 @@ class SeedKeyCrackerV3Test {
                 module = "24B",
                 secLevelHex = "03",
                 transform = transform,
+                rawKeyHex = null,
                 validatedPairCount = 3,
                 capturedAtEpochMs = 0L,
                 source = "cracker",
