@@ -695,6 +695,23 @@ private fun VoiceChatScreen(state: AssistantUiState, onClose: () -> Unit, onMicT
             Text(text = status, color = if (error) Color(0xFFFF8A8A) else Color(0xFFB388FF), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             if (error) Text(text = "Tap the mic to try again", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             Waveform(active = listening || speaking, rmsLevel = voice.rmsLevel, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp))
+            // Pinned live transcript (iOS parity): partials update
+            // word-by-word while Liv talks, then stay as YOU SAID
+            // while ORION thinks/speaks. Never buried in scroll.
+            val liveTranscript = when {
+                listening && voice.recognizedText.isNotBlank() -> voice.recognizedText
+                state.voiceCaption.isNotBlank() -> state.voiceCaption
+                voice.recognizedText.isNotBlank() -> voice.recognizedText
+                else -> ""
+            }
+            if (listening || liveTranscript.isNotBlank()) {
+                Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF171A2E).copy(alpha = 0.92f)).border(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.45f), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(text = if (listening) "YOU'RE SAYING" else "YOU SAID", color = Color(0xFF2DD4BF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(text = liveTranscript.ifBlank { "…" }, color = Color.White, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                 items(state.messages, key = { it.timestamp.toString() + it.content.hashCode().toString() }) { message -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { VoiceBubble(text = message.content, isUser = message.role == com.ais.vehiclediagnostics.data.ai.MessageRole.USER, timestamp = message.timestamp, voiceLabel = message.role == com.ais.vehiclediagnostics.data.ai.MessageRole.USER); val visual = if (message.role == com.ais.vehiclediagnostics.data.ai.MessageRole.ASSISTANT) CarVisualDetector.detect(message.content) else null; if (visual != null) VoiceDiagramCard(visual = visual) } }
                 if (extraCaption != null) item(key = "voice-caption") { VoiceBubble(text = extraCaption, isUser = true, timestamp = System.currentTimeMillis(), voiceLabel = true) }
