@@ -31,6 +31,7 @@ struct VoiceChatView: View {
             VStack(spacing: 12) {
                 topBar
                 listeningRow
+                liveTranscript
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 12) {
@@ -45,18 +46,6 @@ struct VoiceChatView: View {
                                     .foregroundColor(AppTheme.textSecondary)
                                     .multilineTextAlignment(.center)
                                     .padding(.top, 8)
-                            }
-                            if voice.isListening && !voice.transcribedText.isEmpty {
-                                HStack {
-                                    Spacer(minLength: 48)
-                                    Text(voice.transcribedText)
-                                        .font(.system(size: 15))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 14).padding(.vertical, 10)
-                                        .background(AppTheme.accent.opacity(0.75))
-                                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                                }
-                                .padding(.horizontal, 12)
                             }
                             // Labeled picture card in the flow, not an orb.
                             OrionDiagramCard(diagram: diagram, big: true)
@@ -153,6 +142,38 @@ struct VoiceChatView: View {
             .frame(height: 26)
             .accessibilityHidden(true)
         }
+    }
+
+    /// Dec 14 overhaul: what Liv is saying, big and pinned, word
+    /// by word as she speaks — never buried in the scroll. Shows
+    /// the live partial while listening, then stays as her last
+    /// question while ORION thinks/speaks.
+    private var liveTranscript: some View {
+        let heard = voice.transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = !heard.isEmpty ? heard : vm.userCaption
+        return VStack(spacing: 4) {
+            Text(voice.isListening ? "YOU'RE SAYING" : "YOU SAID")
+                .font(.system(size: 11, weight: .heavy)).tracking(1.5)
+                .foregroundColor(AppTheme.orionCyan)
+            Text(shown.isEmpty
+                 ? (voice.isListening ? "Say something — your words appear here as you talk…"
+                                      : "Tap the mic and talk — your words appear here.")
+                 : shown)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundColor(shown.isEmpty ? AppTheme.textDim : .white)
+                .multilineTextAlignment(.center)
+                .lineLimit(4)
+                .minimumScaleFactor(0.7)
+                .animation(.easeOut(duration: 0.15), value: shown)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .background(AppTheme.surface.opacity(0.85))
+        .overlay(RoundedRectangle(cornerRadius: 20)
+            .stroke(voice.isListening ? AppTheme.orionCyan : AppTheme.border, lineWidth: voice.isListening ? 2 : 1))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 20)
+        .accessibilityLabel(shown.isEmpty ? "Live transcript, nothing heard yet" : "You said: \(shown)")
     }
 
     private var bottomControls: some View {
