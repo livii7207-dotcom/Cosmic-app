@@ -204,7 +204,15 @@ fun ConnectionScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(110.dp))
+        }
+        // Sticky CONNECT / SCAN bar (iOS parity): always visible,
+        // never buried below the hero/device list.
+        if (screenState.uiState is ConnectionUiState.Idle || screenState.uiState is ConnectionUiState.Scanning) {
+            val needsPermission = !hasConnectPermission || !hasScanPermission
+            Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+                Button(onClick = { if (needsPermission) bluetoothPermissionsState.launchMultiplePermissionRequest() else viewModel.scanForAdapters() }, enabled = !screenState.bleScanning, modifier = Modifier.fillMaxWidth().height(62.dp), shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED), contentColor = Color.White)) { Icon(imageVector = Icons.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(10.dp)); Text(text = if (screenState.bleScanning) "SCANNING..." else "CONNECT / SCAN FOR ADAPTER", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp) }
+            }
         }
     }
 }
@@ -313,7 +321,6 @@ private fun DisconnectedContent(
         Spacer(Modifier.height(8.dp))
         Text(text = "Plug your adapter into the OBD-II port, turn the ignition on, then scan.", color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
-        Button(onClick = { if (needsPermission) onRequestPermission() else onScanClick() }, enabled = !bleScanning, modifier = Modifier.fillMaxWidth().height(62.dp), shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED), contentColor = Color.White)) { Icon(imageVector = Icons.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(10.dp)); Text(text = if (bleScanning) "SCANNING..." else "SCAN FOR ADAPTER", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp) }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = onScanVin, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(50)) { Icon(imageVector = Icons.Filled.CameraAlt, contentDescription = null, tint = Color(0xFF2DD4BF)); Spacer(Modifier.width(9.dp)); Text(text = "Scan VIN with Camera", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         TextButton(onClick = { showPortGuide = !showPortGuide }) { Text(text = "Where is my OBD-II port?", color = Color(0xFF2DD4BF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
