@@ -476,12 +476,11 @@ struct VinCameraView: View {
         ZStack {
             VinCameraPreview(controller: controller)
 
-            // Guide frame: line the barcode or printed VIN up inside it.
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(controller.foundVin != nil ? AppTheme.statusGood : AppTheme.accent,
-                        lineWidth: controller.foundVin != nil ? 3 : 2)
-                .frame(maxWidth: .infinity)
-                .frame(height: 110)
+            // Dec 14 overhaul: green corner-bracket lock frame +
+            // laser line (Liv's VIN mockup), dimmed outside.
+            Color.black.opacity(0.35).ignoresSafeArea()
+            VinLockFrame(locked: controller.foundVin != nil)
+                .frame(maxWidth: .infinity).frame(height: 130)
                 .padding(.horizontal, 18)
 
             if controller.foundVin != nil {
@@ -526,7 +525,7 @@ struct VinCameraView: View {
             }
             .padding(12)
         }
-        .frame(height: 320)
+        .frame(height: 430)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .contentShape(Rectangle())
         .gesture(
@@ -553,7 +552,7 @@ struct VinCameraView: View {
     private var statusBar: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let foundVin = controller.foundVin {
-                Text("VIN captured")
+                Text("VIN Locked · 17/17 chars")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(AppTheme.statusGood)
                 Text(foundVin)
@@ -567,8 +566,16 @@ struct VinCameraView: View {
                 Text(controller.liveHint)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.white)
+                // 17-char progress: fills as readable VIN chars appear.
+                HStack(spacing: 3) {
+                    ForEach(0..<17, id: \.self) { i in
+                        Capsule().fill(i < min(17, controller.lastSeenText.filter { $0.isLetter || $0.isNumber }.count)
+                                       ? AppTheme.statusGood : Color.white.opacity(0.25))
+                            .frame(width: 10, height: 4)
+                    }
+                }
                 Text(controller.lastSeenText.isEmpty
-                     ? "Camera sees: nothing readable yet"
+                     ? "Searching for VIN — line it up in the green frame"
                      : "Camera sees: \(controller.lastSeenText)")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundColor(.white.opacity(0.75))
@@ -609,5 +616,40 @@ struct VinCameraView: View {
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .cosmicCard()
+    }
+}
+
+
+/// Corner brackets + laser line for the VIN lock frame.
+private struct VinLockFrame: View {
+    var locked: Bool
+    @State private var laserUp = false
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height, len: CGFloat = 34
+            let color = locked ? AppTheme.statusGood : Color(hex: "2EE66B")
+            ZStack {
+                ForEach(0..<4, id: \.self) { corner in
+                    Path { p in
+                        let x: CGFloat = corner % 2 == 0 ? 0 : w
+                        let y: CGFloat = corner < 2 ? 0 : h
+                        let dx: CGFloat = corner % 2 == 0 ? len : -len
+                        let dy: CGFloat = corner < 2 ? len : -len
+                        p.move(to: CGPoint(x: x + dx, y: y))
+                        p.addLine(to: CGPoint(x: x, y: y))
+                        p.addLine(to: CGPoint(x: x, y: y + dy))
+                    }
+                    .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                }
+                if !locked {
+                    Capsule().fill(color.opacity(0.85)).frame(width: w * 0.92, height: 2)
+                        .shadow(color: color, radius: 6)
+                        .offset(y: laserUp ? -h * 0.38 : h * 0.38)
+                        .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: laserUp)
+                        .onAppear { laserUp = true }
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
