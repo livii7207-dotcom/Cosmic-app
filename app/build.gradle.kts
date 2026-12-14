@@ -16,8 +16,8 @@ android {
         applicationId = "com.orion.vehiclediagnostics"
         minSdk = 26
         targetSdk = 35
-        versionCode = 91
-        versionName = "1.0.91"
+        versionCode = 97
+        versionName = "1.0.97"
 ndk{
 abiFilters+="arm64-v8a"
 }
