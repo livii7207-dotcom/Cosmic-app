@@ -59,6 +59,30 @@ struct ConnectionView: View {
                     .padding(.vertical, 12)
                 }
             }
+            // Dec 14: connect action moved to a sticky bottom bar —
+            // always visible, never buried under the hero/scroll.
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    scannedOnce = true
+                    Task { await vm.model.startBleScan() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if vm.model.isScanning { ProgressView().tint(.white) }
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                        Text(connected ? "CONNECTED" : vm.model.isScanning ? "SCANNING..." : "CONNECT / SCAN FOR ADAPTER")
+                            .font(.system(size: 17, weight: .heavy)).tracking(0.5)
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 18)
+                    .background(LinearGradient(colors: [AppTheme.accent, Color(hex: "C44DFF")],
+                                               startPoint: .leading, endPoint: .trailing))
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .shadow(color: AppTheme.accent.opacity(0.5), radius: 14, y: 4)
+                }
+                .disabled(vm.model.isScanning || connected)
+                .padding(.horizontal, 20).padding(.vertical, 10)
+                .background(AppTheme.background.opacity(0.92))
+            }
             .toolbar(.hidden, for: .navigationBar)
             .overlay(alignment: .topLeading) {
                 // Back arrow top-left, never a hamburger.
@@ -116,24 +140,6 @@ struct ConnectionView: View {
                 .font(.system(size: 14))
                 .foregroundColor(AppTheme.textSecondary)
                 .multilineTextAlignment(.center)
-            Button {
-                scannedOnce = true
-                Task { await vm.model.startBleScan() }
-            } label: {
-                HStack(spacing: 8) {
-                    if vm.model.isScanning { ProgressView().tint(.white) }
-                    Text(vm.model.isScanning ? "SCANNING..." : "SCAN FOR ADAPTER")
-                        .font(.system(size: 16, weight: .heavy)).tracking(1)
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity).padding(.vertical, 16)
-                .background(LinearGradient(
-                    colors: [AppTheme.accent, Color(hex: "C44DFF")],
-                    startPoint: .leading, endPoint: .trailing))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-            }
-            .disabled(vm.model.isScanning || connected)
-            .padding(.horizontal, 24)
             Button { showVinScan = true } label: {
                 Label("Scan VIN with Camera", systemImage: "camera.viewfinder")
                     .font(.system(size: 15, weight: .semibold))
