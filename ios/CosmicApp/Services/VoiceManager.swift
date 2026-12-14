@@ -37,6 +37,9 @@ final class VoiceManager: NSObject, ObservableObject {
     private var recognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    /// True while WE are stopping on purpose: the recognizer's
+    /// cancel error must never show as a speech hiccup (#96).
+    private var intentionalStop = false
     private let audioEngine = AVAudioEngine()
     private var selectedVoice: AVSpeechSynthesisVoice?
     private var currentUtterance: AVSpeechUtterance?
@@ -197,6 +200,7 @@ final class VoiceManager: NSObject, ObservableObject {
                     }
                 }
                 if error != nil {
+                    if self.intentionalStop { return }
                     // End-of-speech errors are normal after a pause:
                     // send what was heard; only complain if nothing was.
                     let heard = self.transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -222,6 +226,7 @@ final class VoiceManager: NSObject, ObservableObject {
         audioEngine.prepare()
         do {
             try audioEngine.start()
+            intentionalStop = false
             isListening = true
             armSilenceTimer(generation: gen)
         } catch {
@@ -251,6 +256,8 @@ final class VoiceManager: NSObject, ObservableObject {
     /// Idempotent and safe to call in any state (close, interrupt,
     /// interruption, error) — this is what rapid tapping hits.
     func stopListening(send: Bool) {
+        intentionalStop = true
+        voiceError = nil
         generation += 1 // invalidate in-flight callbacks/timers
         startInFlight = false
         let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
