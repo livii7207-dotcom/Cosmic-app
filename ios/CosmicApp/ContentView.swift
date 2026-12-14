@@ -48,15 +48,15 @@ struct ContentView: View {
                         .navigationDestination(for: HomeDestination.self) { destination in
                             switch destination {
                             case .assistant(let voice): AssistantView(startInVoiceChat: voice)
-                            case .diagnostics: DiagnosticsView()
-                            case .liveData: LiveDataView()
-                            case .emissions: EmissionsView()
-                            case .security: SecurityView()
-                            case .settings: SettingsView()
-                            case .trips: TripsView()
-                            case .keyVault: KeyVaultView()
-                            case .prePurchase: PrePurchaseView()
-                            case .vinScan: VinScanView()
+                            case .diagnostics: DiagnosticsView().cosmicBackArrow()
+                            case .liveData: LiveDataView().cosmicBackArrow()
+                            case .emissions: EmissionsView().cosmicBackArrow()
+                            case .security: SecurityView().cosmicBackArrow()
+                            case .settings: SettingsView().cosmicBackArrow()
+                            case .trips: TripsView().cosmicBackArrow()
+                            case .keyVault: KeyVaultView().cosmicBackArrow()
+                            case .prePurchase: PrePurchaseView().cosmicBackArrow()
+                            case .vinScan: VinScanView().cosmicBackArrow()
                             }
                         }
                 }
