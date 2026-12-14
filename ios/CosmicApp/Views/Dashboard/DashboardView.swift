@@ -162,8 +162,10 @@ struct DashboardView: View {
 
     @State private var entered = false
     @State private var drawerOpen = false
-    // Continuous cover-flow position; starts centred on Scan My Car.
-    @State private var position: Double = Double(HomeModule.scan.rawValue)
+    // Continuous cover-flow position. Fresh process starts on Scan;
+    // returning home restores the card she left from (#96).
+    private static var lastCenteredRaw: Int = HomeModule.scan.rawValue
+    @State private var position: Double = Double(DashboardView.lastCenteredRaw)
     @State private var dragStartPosition: Double?
     @State private var lastLaunchAt: Date = .distantPast
 
@@ -267,6 +269,7 @@ struct DashboardView: View {
         let now = Date()
         guard now.timeIntervalSince(lastLaunchAt) > 0.7 else { return }
         lastLaunchAt = now
+        DashboardView.lastCenteredRaw = module.rawValue
         cosmicHapticTick()
         // Scan with no adapter goes to pairing first — never a fake scan.
         if module == .scan && !vm.isConnected {
@@ -313,6 +316,7 @@ struct DashboardView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
             if dragStartPosition == nil {
                 position = normalizedPosition(position)
+                DashboardView.lastCenteredRaw = centered.rawValue
             }
         }
     }
