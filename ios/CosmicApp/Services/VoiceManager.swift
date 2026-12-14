@@ -186,6 +186,13 @@ final class VoiceManager: NSObject, ObservableObject {
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
+        // Live words as she speaks (Dec 14 overhaul): on-device
+        // recognition reports partials fastest where supported;
+        // otherwise server partials still stream in.
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+        request.taskHint = .dictation
         recognitionRequest = request
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
@@ -295,7 +302,12 @@ final class VoiceManager: NSObject, ObservableObject {
         if isListening { stopListening(send: false) }
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
 
-        let utterance = AVSpeechUtterance(string: clean)
+        // Speak plain words only: markdown/links/emoji read aloud
+        // as gibberish or silence on some voices.
+        let spoken = clean
+            .replacingOccurrences(of: "https?://\\S+", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "[#*_`>\\[\\]]", with: "", options: .regularExpression)
+        let utterance = AVSpeechUtterance(string: spoken.isEmpty ? clean : spoken)
         utterance.voice = selectedVoice
         utterance.rate = 0.52
         utterance.pitchMultiplier = 1.05
@@ -337,6 +349,10 @@ final class VoiceManager: NSObject, ObservableObject {
             options: [.defaultToSpeaker, .allowBluetooth, .duckOthers]
         )
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
+        // Dec 14: ORION was inaudible — playAndRecord alone can
+        // route to the earpiece at call volume. Force loudspeaker
+        // every time the session is configured (listen + speak).
+        try? session.overrideOutputAudioPort(.speaker)
     }
 }
 
