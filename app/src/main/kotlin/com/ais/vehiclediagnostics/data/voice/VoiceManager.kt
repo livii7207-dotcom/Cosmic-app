@@ -56,7 +56,7 @@ class VoiceManager @Inject constructor(
     private val audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
         )
@@ -117,6 +117,7 @@ class VoiceManager @Inject constructor(
                         }
                     }
                     selectedVoice?.let { tts.voice = it }
+                    runCatching { tts.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()) }
                     tts.setPitch(1.0f)
                     tts.setSpeechRate(1.0f)
 
@@ -303,6 +304,8 @@ class VoiceManager @Inject constructor(
             .replace(Regex("\\*(.*?)\\*"), "$1")
             .replace(Regex("_(.*?)_"), "$1")
             .replace(Regex("#+ "), "")
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("www\\.\\S+"), "")
             .replace(Regex("\\[(.*?)\\]\\(.*?\\)"), "$1")
             .replace(Regex("(?m)^\\d+\\.\\s+"), "")
             .replace(Regex("(?m)^[•\\-\\*]\\s+"), "")
