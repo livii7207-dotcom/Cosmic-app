@@ -92,7 +92,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -635,10 +635,10 @@ private fun VinCameraScreen(
             val fw = size.width * 0.84f; val fh = fw / 2.15f
             val left = (size.width - fw) / 2f; val top = size.height / 2f - fh / 2f - 72.dp.toPx()
             val dim = Color.Black.copy(alpha = 0.45f)
-            drawRect(dim, Offset(0f, 0f), Size(size.width, top.coerceAtLeast(0f)))
-            drawRect(dim, Offset(0f, top + fh), Size(size.width, (size.height - top - fh).coerceAtLeast(0f)))
-            drawRect(dim, Offset(0f, top), Size(left, fh))
-            drawRect(dim, Offset(left + fw, top), Size(size.width - left - fw, fh))
+            drawRect(dim, Offset(0f, 0f), ComposeSize(size.width, top.coerceAtLeast(0f)))
+            drawRect(dim, Offset(0f, top + fh), ComposeSize(size.width, (size.height - top - fh).coerceAtLeast(0f)))
+            drawRect(dim, Offset(0f, top), ComposeSize(left, fh))
+            drawRect(dim, Offset(left + fw, top), ComposeSize(size.width - left - fw, fh))
         }
 
         // ── Scan frame: green brackets, grid, laser ─────────────────
