@@ -92,6 +92,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -629,6 +630,17 @@ private fun VinCameraScreen(
                 )
         )
 
+        // Dim everything outside the lock frame (iOS parity).
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val fw = size.width * 0.84f; val fh = fw / 2.15f
+            val left = (size.width - fw) / 2f; val top = size.height / 2f - fh / 2f - 72.dp.toPx()
+            val dim = Color.Black.copy(alpha = 0.45f)
+            drawRect(dim, Offset(0f, 0f), Size(size.width, top.coerceAtLeast(0f)))
+            drawRect(dim, Offset(0f, top + fh), Size(size.width, (size.height - top - fh).coerceAtLeast(0f)))
+            drawRect(dim, Offset(0f, top), Size(left, fh))
+            drawRect(dim, Offset(left + fw, top), Size(size.width - left - fw, fh))
+        }
+
         // ── Scan frame: green brackets, grid, laser ─────────────────
         Box(
             modifier = Modifier
@@ -820,6 +832,18 @@ private fun VinCameraScreen(
                     maxLines = 1
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            // 17-char progress capsules: filled only for characters
+            // actually read (candidate, else last-seen text).
+            val progressCount = state.candidateVin.length.takeIf { it > 0 }
+                ?: state.lastSeenText.uppercase().filter { it.isLetterOrDigit() }.take(17).length
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (i in 0 until 17) {
+                    Box(modifier = Modifier.width(12.dp).height(5.dp).clip(RoundedCornerShape(50)).background(if (i < progressCount) CosmicTokens.Green else Color.White.copy(alpha = 0.25f)))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(text = "$progressCount/17 chars", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(12.dp))
 
             // Large monospace VIN readout card.
