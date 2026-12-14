@@ -43,6 +43,22 @@ enum OrionDiagram: String, CaseIterable {
         }
     }
 
+
+    /// Labeled part pills shown on the scene (Android #96 rich
+    /// labeled scenes; drawn in-app, no external photo assets).
+    var labels: [String] {
+        switch self {
+        case .engine:     return ["Engine block", "Intake", "Oil cap", "Belt"]
+        case .battery:    return ["12V battery", "+ terminal", "- terminal", "Cables"]
+        case .brakes:     return ["Brake disc", "Caliper", "Pads", "Wheel hub"]
+        case .tires:      return ["Tire", "Wheel", "Tread", "Valve stem"]
+        case .keyFob:     return ["Key fob", "Lock", "Unlock", "Chip inside"]
+        case .obdPort:    return ["OBD-II port", "16 pins", "Under dash", "Adapter plugs here"]
+        case .coolant:    return ["Radiator", "Fan", "Coolant hoses", "Reservoir"]
+        case .alternator: return ["Alternator", "Pulley", "Belt", "Charges battery"]
+        }
+    }
+
     /// Most specific first, so "alternator not charging the battery"
     /// shows the alternator, not the battery. Returns at most one
     /// diagram, so a reply never gets more than one card.
@@ -86,11 +102,33 @@ struct OrionDiagramCard: View {
 
     private var bigBody: some View {
         VStack(spacing: 10) {
-            Canvas { context, size in
-                draw(in: &context, size: size)
+            ZStack {
+                // Engine-bay style scene backdrop (illustration).
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(LinearGradient(
+                        colors: [AppTheme.surfaceVariant, AppTheme.background],
+                        startPoint: .top, endPoint: .bottom))
+                Canvas { context, size in
+                    draw(in: &context, size: size)
+                }
+                .padding(14)
             }
-            .frame(width: 230, height: 230)
+            .frame(width: 250, height: 230)
             .accessibilityHidden(true)
+
+            // Labeled part pills.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)],
+                      spacing: 6) {
+                ForEach(diagram.labels, id: \.self) { label in
+                    Text(label)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(AppTheme.textPrimary)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(AppTheme.accent.opacity(0.22))
+                        .overlay(Capsule().stroke(AppTheme.accent.opacity(0.55), lineWidth: 1))
+                        .clipShape(Capsule())
+                }
+            }
 
             Text(diagram.title)
                 .font(.system(size: 24, weight: .bold))
@@ -100,6 +138,9 @@ struct OrionDiagramCard: View {
                 .foregroundColor(AppTheme.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            Text("Illustration only - not a scan of your vehicle.")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(AppTheme.textDim)
         }
         .padding(20)
         .frame(maxWidth: .infinity)

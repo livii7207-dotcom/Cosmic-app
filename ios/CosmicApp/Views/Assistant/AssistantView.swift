@@ -22,6 +22,7 @@ struct AssistantView: View {
     @State private var showSecurity = false
     @State private var showDiagnostics = false
     @State private var showLiveData = false
+    @Environment(\.dismiss) private var dismiss
 
     /// No real conversation yet: either nothing at all, or just the
     /// greeting. While the first reply is being typed, and once
@@ -186,16 +187,16 @@ struct AssistantView: View {
                 }
             }
         }
-        .sheet(isPresented: $showMechanic) { NavigationStack { MechanicView() } }
+        .sheet(isPresented: $showMechanic) { NavigationStack { MechanicView().cosmicBackArrow() } }
         .sheet(isPresented: $showConnection) { ConnectionView(showAsSheet: true) }
         .navigationDestination(isPresented: $showSecurity) {
-            SecurityView()
+            SecurityView().cosmicBackArrow()
         }
         .navigationDestination(isPresented: $showDiagnostics) {
-            DiagnosticsView()
+            DiagnosticsView().cosmicBackArrow()
         }
         .navigationDestination(isPresented: $showLiveData) {
-            LiveDataView()
+            LiveDataView().cosmicBackArrow()
         }
         // Clearing codes is never done on the first ask.
         .confirmationDialog(
@@ -218,22 +219,22 @@ struct AssistantView: View {
 
     private var orionHeader: some View {
         HStack(spacing: 10) {
-            AIOrb(state: vm.orbState, size: 30)
-                .frame(width: 42, height: 42)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("ORION")
-                    .font(.system(size: 17, weight: .bold))
-                    .tracking(1.5)
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundColor(AppTheme.textPrimary)
-                Text("Cosmic · Automotive Intelligence")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(AppTheme.orionCyan)
+                    .frame(width: 38, height: 38)
+                    .background(AppTheme.surfaceVariant.opacity(0.9))
+                    .clipShape(Circle())
             }
+            .accessibilityLabel("Back")
+            Text("ORION")
+                .font(.system(size: 17, weight: .bold)).tracking(1.5)
+                .foregroundColor(AppTheme.textPrimary)
+            Circle().fill(AppTheme.orionCyan).frame(width: 8, height: 8)
             Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(AppTheme.surface)
+        .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     // MARK: - Connection bar
@@ -370,53 +371,71 @@ private struct AssistantEmptyState: View {
     var onSuggestion: (String) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            Text("COSMIC")
-                .font(.system(size: 26, weight: .heavy))
-                .tracking(6)
-                .foregroundColor(AppTheme.textPrimary)
-            Text("AUTOMOTIVE INTELLIGENCE")
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(3)
-                .foregroundColor(AppTheme.orionCyan)
-                .padding(.top, 4)
-            Text(AssistantViewModel.greeting)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundColor(AppTheme.textPrimary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-                .padding(.top, 24)
-
-            HStack(spacing: 8) {
-                ForEach(AssistantViewModel.suggestionChips, id: \.self) { chip in
-                    Button {
-                        onSuggestion(chip)
-                    } label: {
-                        Text(chip)
-                            .font(.system(size: 10, weight: .bold))
-                            .tracking(0.5)
-                            .foregroundColor(AppTheme.accent)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                    }
-                    .background(AppTheme.accent.opacity(0.08))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20)
-                            .stroke(AppTheme.accent.opacity(0.3), lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
+        ScrollView {
+            VStack(spacing: 14) {
+                // Ringed planet
+                ZStack {
+                    Circle().fill(LinearGradient(
+                        colors: [AppTheme.accent, AppTheme.orionCyan],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 84, height: 84)
+                    Ellipse().stroke(AppTheme.orionCyan.opacity(0.8), lineWidth: 3)
+                        .frame(width: 150, height: 44)
+                        .rotationEffect(.degrees(-16))
                 }
+                .padding(.top, 18)
+                .accessibilityHidden(true)
+                Text("COSMIC")
+                    .font(.system(size: 34, weight: .heavy)).tracking(6)
+                    .foregroundStyle(LinearGradient(
+                        colors: [AppTheme.accent, AppTheme.orionCyan],
+                        startPoint: .leading, endPoint: .trailing))
+                Text("AUTOMOTIVE INTELLIGENCE")
+                    .font(.system(size: 11, weight: .semibold)).tracking(3)
+                    .foregroundColor(AppTheme.orionCyan)
+                Text(AssistantViewModel.greeting)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(AppTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 28).padding(.top, 6)
+                // 3 glass tiles (mockup)
+                HStack(spacing: 10) {
+                    tile(icon: "waveform.path.ecg", title: "Health Scan",
+                         color: AppTheme.statusGood, chip: "HEALTH SCAN")
+                    tile(icon: "key.fill", title: "Program Key",
+                         color: AppTheme.accent, chip: "PROGRAM KEY")
+                    tile(icon: "chart.line.uptrend.xyaxis", title: "Live Data",
+                         color: AppTheme.orionCyan, chip: "LIVE DATA")
+                }
+                .padding(.horizontal, 16).padding(.top, 10)
+                Text("Ask about a code, your battery, or programming a key.")
+                    .font(.system(size: 13))
+                    .foregroundColor(AppTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
             }
-            .padding(.top, 28)
-
-            Text("Ask about a code, your battery, or programming a key.")
-                .font(.system(size: 13))
-                .foregroundColor(AppTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.top, 16)
-            Spacer()
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func tile(icon: String, title: String, color: Color, chip: String) -> some View {
+        Button { onSuggestion(chip) } label: {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundColor(color)
+                Text(title)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(AppTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 18)
+            .background(AppTheme.surface.opacity(0.72))
+            .overlay(RoundedRectangle(cornerRadius: 18)
+                .stroke(color.opacity(0.55), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+        }
+        .accessibilityLabel(title)
     }
 }
