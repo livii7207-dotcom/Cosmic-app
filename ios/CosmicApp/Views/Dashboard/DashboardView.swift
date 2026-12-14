@@ -8,8 +8,8 @@ import SwiftUI
 // to the swipe), then the Cover Flow — exactly ONE centred hero card
 // (~64% width, 3:4) with a module-colour glow, ONE angled neighbour
 // peeking cut off at each screen edge, the rest fully off-screen
-// until a swipe brings them in. Five modules: Settings, Live Data,
-// Scan My Car, Program a Key, VIN Search — starts on Scan. The
+// until a swipe brings them in. Six modules: Settings, Live Data,
+// Connect Adapter, Scan My Car, Program a Key, VIN Search — starts on Scan. The
 // carousel WRAPS forever like an iPod: past VIN Search comes Settings
 // again, backwards past Settings comes VIN Search. Position is an
 // unbounded Double; every index/offset is derived with floor-modulo
@@ -30,6 +30,7 @@ import SwiftUI
 private enum HomeModule: Int, CaseIterable {
     case settings
     case liveData
+    case connect
     case scan
     case programKey
     case vinSearch
@@ -38,6 +39,7 @@ private enum HomeModule: Int, CaseIterable {
         switch self {
         case .settings: return "Settings"
         case .liveData: return "Live Data"
+        case .connect: return "Connect Adapter"
         case .scan: return "Scan My Car"
         case .programKey: return "Program a Key"
         case .vinSearch: return "VIN Search"
@@ -48,6 +50,7 @@ private enum HomeModule: Int, CaseIterable {
         switch self {
         case .settings: return "Adapter · Garage · Alerts"
         case .liveData: return "RPM · Coolant · Real-time"
+        case .connect: return "OBD-II · Bluetooth · WiFi"
         case .scan: return "Read DTCs · Live Diagnostics"
         case .programKey: return "Add · Pair · Manage Keys"
         case .vinSearch: return "VIN lookup · Camera scan"
@@ -58,6 +61,7 @@ private enum HomeModule: Int, CaseIterable {
         switch self {
         case .settings: return .settings
         case .liveData: return .liveData
+        case .connect: return .settings // launch() intercepts: opens connection
         case .scan: return .diagnostics
         case .programKey: return .security
         case .vinSearch: return .vinScan
@@ -71,6 +75,7 @@ private enum HomeModule: Int, CaseIterable {
         switch self {
         case .settings: return Color(hex: "A99BFF")
         case .liveData: return Color(hex: "4FD1FF")
+        case .connect: return Color(hex: "C44DFF")
         case .scan: return Color(hex: "FBBF24")
         case .programKey: return Color(hex: "8B7CFF")
         case .vinSearch: return Color(hex: "34D399")
@@ -272,7 +277,7 @@ struct DashboardView: View {
         DashboardView.lastCenteredRaw = module.rawValue
         cosmicHapticTick()
         // Scan with no adapter goes to pairing first — never a fake scan.
-        if module == .scan && !vm.isConnected {
+        if module == .connect || (module == .scan && !vm.isConnected) {
             onConnectionTap()
             return
         }
@@ -561,6 +566,14 @@ struct DashboardView: View {
                         return s.dtcReadFailed ? tertiary : Color(hex: "34D399")
                     } ?? tertiary
                 )
+            ]
+        case .connect:
+            return [
+                HudReadout(value: vm.isConnected ? "CONNECTED" : "NOT CONNECTED YET",
+                           label: "ADAPTER",
+                           color: vm.isConnected ? Color(hex: "34D399") : Color(hex: "FBBF24")),
+                HudReadout(value: voltsText, label: "BATT", color: primary),
+                HudReadout(value: "BLE · WiFi", label: "IPHONE ROUTES", color: tertiary)
             ]
         case .liveData:
             // iOS home has no live PID stream (that lives in Live
@@ -954,6 +967,11 @@ struct DashboardView: View {
                     destination: vm.isConnected ? .liveData : nil
                 )
             }
+        case .connect:
+            second = StatusRowData(
+                text: vm.isConnected ? "Adapter connected — tap to manage" : "Tap to scan for your adapter",
+                color: Color(hex: "C44DFF"), destination: nil
+            )
         case .liveData:
             second = StatusRowData(
                 text: vm.batteryVolts.map { String(format: "Battery %.1fV", $0) } ?? "Battery: not read",
@@ -1336,7 +1354,31 @@ private struct ModuleIconView: View {
             case .programKey: Self.drawFob(&context, size)
             case .vinSearch: Self.drawShield(&context, size)
             case .settings: Self.drawGear(&context, size)
+            case .connect: Self.drawAdapter(&context, size)
             }
+        }
+    }
+
+
+    /// OBD-II adapter dongle with pins + wireless arcs (Connect card).
+    private static func drawAdapter(_ context: inout GraphicsContext, _ size: CGSize) {
+        let w = size.width, h = size.height
+        let violet = Color(hex: "C44DFF"), cyan = Color(hex: "4FD1FF")
+        let body = Path(roundedRect: CGRect(x: w*0.14, y: h*0.30, width: w*0.52, height: h*0.38), cornerRadius: w*0.07)
+        context.fill(body, with: .color(violet.opacity(0.22)))
+        context.stroke(body, with: .color(violet), lineWidth: max(3, w*0.035))
+        for i in 0..<4 {
+            var pin = Path()
+            let x = w * (0.24 + Double(i) * 0.11)
+            pin.move(to: CGPoint(x: x, y: h*0.68)); pin.addLine(to: CGPoint(x: x, y: h*0.82))
+            context.stroke(pin, with: .color(cyan), lineWidth: max(3, w*0.03))
+        }
+        context.fill(Path(ellipseIn: CGRect(x: w*0.36, y: h*0.44, width: w*0.08, height: w*0.08)), with: .color(cyan))
+        for r in [0.10, 0.18, 0.26] {
+            var arc = Path()
+            arc.addArc(center: CGPoint(x: w*0.70, y: h*0.49), radius: w*r,
+                       startAngle: .degrees(-55), endAngle: .degrees(55), clockwise: false)
+            context.stroke(arc, with: .color(cyan), lineWidth: max(3, w*0.03))
         }
     }
 
