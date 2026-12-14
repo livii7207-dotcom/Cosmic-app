@@ -155,6 +155,23 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
+    /// Big red stop (talk-screen mockup): listening -> send what
+    /// was heard (or pause cleanly if nothing); speaking -> stop
+    /// ORION and stay idle, mic does NOT auto-reopen.
+    func voiceStopTapped() {
+        guard let voiceManager else { return }
+        suppressAutoListen = true
+        if voiceManager.isListening {
+            let heard = voiceManager.transcribedText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            voiceManager.stopListening(send: !heard.isEmpty)
+            if heard.isEmpty { orbState = .idle }
+        } else if voiceManager.isSpeaking || orbState == .speaking {
+            voiceManager.stopSpeaking()
+            orbState = .idle
+        }
+    }
+
     private let ai = AIRepository.shared
     private var voiceManager: VoiceManager?
     private var obdManager: ActiveOBDManager?
