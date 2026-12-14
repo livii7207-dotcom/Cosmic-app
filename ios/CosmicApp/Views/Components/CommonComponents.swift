@@ -381,3 +381,31 @@ struct CosmicSpinner: View {
         .onAppear { rotation = 360 }
     }
 }
+
+// MARK: - Back arrow (Android #96: back arrow on every non-home
+// page, top-left, never a hamburger, no app-name-only header)
+
+struct CosmicBackArrow: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(AppTheme.textPrimary)
+                            .frame(width: 36, height: 36)
+                            .background(AppTheme.surface.opacity(0.85))
+                            .clipShape(Circle())
+                    }
+                    .accessibilityLabel("Back")
+                }
+            }
+    }
+}
+
+extension View {
+    func cosmicBackArrow() -> some View { modifier(CosmicBackArrow()) }
+}
