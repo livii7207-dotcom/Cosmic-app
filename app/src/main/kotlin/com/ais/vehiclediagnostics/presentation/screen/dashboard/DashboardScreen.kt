@@ -158,6 +158,7 @@ private enum class HomeModule(
 ) {
     SETTINGS("Settings", "Adapter · Garage · Alerts", "settings"),
     LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "livedata"),
+    CONNECT("Connect Adapter", "Pair · Bluetooth · OBD-II", "connection"),
     SCAN("Scan My Car", "Read DTCs · Live Diagnostics", "diagnostics"),
     PROGRAM_KEY("Program a Key", "Add · Pair · Manage Keys", "security"),
     VIN_SEARCH("VIN Search", "VIN lookup · Camera scan", "vinscan")
@@ -169,6 +170,7 @@ private data class HudReadout(val value: String, val label: String, val color: C
 private fun moduleColor(module: HomeModule): Color = when (module) {
     HomeModule.SETTINGS -> CosmicTokens.AccentTint
     HomeModule.LIVE_DATA -> CosmicTokens.AccentCyan
+    HomeModule.CONNECT -> Color(0xFF9B5CFF)
     HomeModule.SCAN -> CosmicTokens.Amber
     HomeModule.PROGRAM_KEY -> CosmicTokens.AccentViolet
     HomeModule.VIN_SEARCH -> CosmicTokens.Green
@@ -871,6 +873,20 @@ private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadou
                 }
             )
         )
+        HomeModule.CONNECT -> listOf(
+            HudReadout(
+                if (s.isConnected) "CONNECTED" else dash,
+                "ADAPTER",
+                if (s.isConnected) CosmicTokens.Green else CosmicTokens.TextTertiary
+            ),
+            HudReadout(
+                s.adapterCapability.adapterName
+                    .takeIf { it.isNotBlank() && it != "Unknown" }
+                    ?: s.lastAdapterName.ifBlank { dash },
+                "NAME", CosmicTokens.TextPrimary
+            ),
+            HudReadout(voltsText, "BATT", CosmicTokens.TextPrimary)
+        )
         HomeModule.LIVE_DATA -> listOf(
             HudReadout(
                 s.liveValues[PID.ENGINE_RPM]?.value?.let { "%,.0f".format(it) } ?: dash,
@@ -1295,11 +1311,23 @@ private fun ModuleIcon(module: HomeModule, modifier: Modifier = Modifier) {
         when (module) {
             HomeModule.SCAN -> drawEngineIcon()
             HomeModule.LIVE_DATA -> drawGaugeIcon()
+            HomeModule.CONNECT -> drawAdapterIcon()
             HomeModule.PROGRAM_KEY -> drawFobIcon()
             HomeModule.VIN_SEARCH -> drawShieldIcon()
             HomeModule.SETTINGS -> drawGearIcon()
         }
     }
+}
+
+/** Violet OBD-II dongle with pins + wireless arcs — Connect. */
+private fun DrawScope.drawAdapterIcon() {
+    val w = size.width; val h = size.height
+    val violet = Color(0xFF9B5CFF)
+    drawRoundRect(color = Color(0xFF232B42), topLeft = Offset(w*0.22f,h*0.30f), size = Size(w*0.56f,h*0.42f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w*0.10f,w*0.10f))
+    drawRoundRect(color = violet, topLeft = Offset(w*0.22f,h*0.30f), size = Size(w*0.56f,h*0.42f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w*0.10f,w*0.10f), style = Stroke(width = w*0.035f))
+    for (i in 0..3) drawLine(color = violet.copy(alpha=0.85f), start = Offset(w*(0.34f+i*0.11f),h*0.72f), end = Offset(w*(0.34f+i*0.11f),h*0.88f), strokeWidth = w*0.045f, cap = StrokeCap.Round)
+    drawCircle(color = CosmicTokens.Green, radius = w*0.055f, center = Offset(w*0.50f,h*0.51f))
+    for (i in 0..2) { val r=w*(0.16f+i*0.11f); drawArc(color = CosmicTokens.AccentCyan.copy(alpha=0.9f-i*0.25f), startAngle=-140f, sweepAngle=100f, useCenter=false, topLeft=Offset(w*0.50f-r/2f,h*0.30f-r/2f), size=Size(r,r), style=Stroke(width=w*0.035f,cap=StrokeCap.Round)) }
 }
 
 /** Amber check-engine outline, like the dash light itself. */
@@ -1656,6 +1684,12 @@ private fun statusRows(module: HomeModule, s: DashboardUiState): List<StatusRowD
                 else -> "Live Data needs an adapter — tap to pair"
             },
             CosmicTokens.AccentCyan, if (s.isConnected) "livedata" else "connection"
+        )
+        HomeModule.CONNECT -> StatusRowData(
+            if (s.isConnected) "Adapter connected — tap to manage"
+            else "No adapter connected — tap to pair",
+            if (s.isConnected) CosmicTokens.Green else CosmicTokens.Amber,
+            "connection"
         )
         HomeModule.LIVE_DATA -> StatusRowData(
             s.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value?.let {
