@@ -1,381 +1,271 @@
 import SwiftUI
 import Combine
 
+// Connection page — Liv's mockup only (Android #96 port). The old
+// wordy page (tabs, transport picker, demo, compatibility cards)
+// is taken out entirely. Hero: ringed planet, Cosmic, POWERED BY
+// ORION, "Connect your OBD-II adapter to begin", adapter+phone
+// illustration, amber "No adapter connected", big purple SCAN FOR
+// ADAPTER, Scan VIN with Camera, "Where is my OBD-II port?".
+// Real BLE scan underneath; adapters list / errors / WiFi fields
+// appear only when relevant. iOS note: classic Bluetooth needs
+// MFi, so BLE + WiFi adapters are the real iPhone routes.
+
 struct ConnectionView: View {
     var showAsSheet: Bool = false
     @EnvironmentObject private var obdManager: ActiveOBDManager
     @StateObject private var vm = ConnectionViewModelWrapper()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showVinScan = false
+    @State private var showPortHelp = false
+    @State private var showWiFi = false
+    @State private var scannedOnce = false
+
+    private var connected: Bool { obdManager.connectionState.isConnected }
+    private var isConnecting: Bool {
+        if case .connecting = obdManager.connectionState { return true }
+        return false
+    }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
-                AppTheme.backgroundDark.ignoresSafeArea()
-                backgroundStars
-
+                AppTheme.background.ignoresSafeArea()
+                CosmicBackdropView(motionEnabled: !reduceMotion).ignoresSafeArea()
                 ScrollView {
-                    VStack(spacing: 24) {
-                        header
+                    VStack(spacing: 18) {
+                        hero
                         if let message = vm.model.errorMessage ?? obdManager.lastConnectionError {
                             infoBox(icon: "exclamationmark.triangle.fill", text: message)
                         }
-                        connectionTabs
-                        connectionContent
-                        disconnectSection
+                        if connected || isConnecting {
+                            CosmicButton(title: isConnecting ? "Cancel / Disconnect" : "Disconnect",
+                                         icon: "xmark.circle", style: .destructive) {
+                                vm.model.disconnect()
+                            }
+                            .padding(.horizontal, 24)
+                        }
+                        if scannedOnce && !vm.model.isScanning
+                            && vm.model.discoveredDevices.isEmpty && !connected {
+                            infoBox(icon: "magnifyingglass",
+                                    text: "No adapters found. Bluetooth LE adapters only on iPhone (classic-Bluetooth-only adapters need Apple MFi certification and won't appear). WiFi adapters work too — tap \"WiFi adapter instead\" below.")
+                        }
+                        if !vm.model.discoveredDevices.isEmpty {
+                            adaptersFound
+                        }
+                        if showWiFi { wifiFields }
                     }
-                    .padding(.vertical)
+                    .padding(.vertical, 12)
                 }
             }
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if showAsSheet {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("Done") { dismiss() }
-                            .foregroundColor(AppTheme.neonBlue)
-                    }
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topLeading) {
+                // Back arrow top-left, never a hamburger.
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(AppTheme.textPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(AppTheme.surface.opacity(0.85)).clipShape(Circle())
                 }
+                .accessibilityLabel("Back")
+                .padding(.leading, 16).padding(.top, 8)
             }
         }
         .onAppear {
             vm.model.obdManager = obdManager
             Task { await vm.model.autoConnectIfNeeded() }
         }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        VStack(spacing: 12) {
-            AIOrb(state: connectionOrbState, size: 80)
-
-            VStack(spacing: 4) {
-                Text("ORION")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundStyle(
-                        LinearGradient(colors: [AppTheme.neonBlue, AppTheme.violet],
-                                       startPoint: .leading, endPoint: .trailing)
-                    )
-                Text("Onboard Real-time Intelligence & Optimization Network")
-                    .font(.system(size: 12))
-                    .foregroundColor(AppTheme.textDim)
-                    .multilineTextAlignment(.center)
-            }
-
-            // Connection status pill
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                Text(obdManager.connectionState.displayText)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(statusColor)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .background(statusColor.opacity(0.1))
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(statusColor.opacity(0.3), lineWidth: 1))
-        }
-        .padding(.horizontal)
-        .padding(.top, showAsSheet ? 0 : 20)
-    }
-
-    // MARK: - Tabs
-
-    private var connectionTabs: some View {
-        Picker("Connection Type", selection: $vm.model.selectedTab) {
-            ForEach(ConnectionViewModel.ConnectionTab.allCases, id: \.self) { tab in
-                Text(tab.rawValue).tag(tab)
-            }
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal)
-    }
-
-    // MARK: - Content per tab
-
-    @ViewBuilder
-    private var connectionContent: some View {
-        switch vm.model.selectedTab {
-        case .wifi:
-            wifiContent
-        case .bluetooth:
-            bleContent
-        case .demo:
-            demoContent
+        .sheet(isPresented: $showVinScan) { NavigationStack { VinScanView() } }
+        .alert("Where is my OBD-II port?", isPresented: $showPortHelp) {
+            Button("Got it", role: .cancel) {}
+        } message: {
+            Text("Usually under the dashboard by the driver's knees, sometimes behind a small cover. Plug the adapter in firmly, then turn the ignition on.")
         }
     }
 
-    private var wifiContent: some View {
-        VStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("WiFi Adapter Settings")
-                    .font(.system(size: 13, weight: .semibold))
+    private var hero: some View {
+        VStack(spacing: 14) {
+            planetRing.padding(.top, 26)
+            Text("Cosmic")
+                .font(.system(size: 40, weight: .heavy))
+                .foregroundStyle(LinearGradient(
+                    colors: [AppTheme.accent, AppTheme.orionCyan],
+                    startPoint: .leading, endPoint: .trailing))
+            Text("POWERED BY ORION")
+                .font(.system(size: 11, weight: .bold)).tracking(2)
+                .foregroundColor(AppTheme.orionCyan)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .overlay(Capsule().stroke(AppTheme.orionCyan.opacity(0.6), lineWidth: 1))
+                .clipShape(Capsule())
+            Text("Connect your OBD-II adapter to begin")
+                .font(.system(size: 19, weight: .bold))
+                .foregroundColor(AppTheme.textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28)
+            adapterPhoneIllustration
+            HStack(spacing: 7) {
+                Circle().fill(connected ? AppTheme.statusGood : AppTheme.statusWarning)
+                    .frame(width: 9, height: 9)
+                Text(connected ? "Adapter connected" : "No adapter connected")
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(AppTheme.textSecondary)
-                    .textCase(.uppercase)
-                    .tracking(1)
-
-                HStack {
-                    Label("Host", systemImage: "wifi")
-                        .foregroundColor(AppTheme.textDim)
-                        .font(.system(size: 13))
-                    Spacer()
-                    TextField("192.168.0.10", text: $vm.model.wifiHost)
-                        .foregroundColor(AppTheme.textPrimary)
-                        .font(.system(size: 14, design: .monospaced))
-                        .multilineTextAlignment(.trailing)
-                        .keyboardType(.decimalPad)
-                }
-                .padding()
-                .cosmicCard()
-
-                HStack {
-                    Label("Port", systemImage: "number")
-                        .foregroundColor(AppTheme.textDim)
-                        .font(.system(size: 13))
-                    Spacer()
-                    TextField("35000", text: $vm.model.wifiPort)
-                        .foregroundColor(AppTheme.textPrimary)
-                        .font(.system(size: 14, design: .monospaced))
-                        .multilineTextAlignment(.trailing)
-                        .keyboardType(.numberPad)
-                }
-                .padding()
-                .cosmicCard()
             }
-            .padding(.horizontal)
-
-            if vm.model.hasLastWiFiAdapter, !obdManager.connectionState.isConnected {
-                lastAdapterCard(
-                    name: vm.model.lastWiFiAdapterName ?? "WiFi adapter",
-                    detail: vm.model.autoConnectEnabled
-                        ? "Auto-connect is on (Settings). Cosmic reconnects to it on launch when your iPhone is on its WiFi network."
-                        : "Auto-connect is off (Settings). Join its WiFi network, then tap Reconnect."
-                )
+            Text("Plug your adapter into your car's port and tap below")
+                .font(.system(size: 14))
+                .foregroundColor(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+            Button {
+                scannedOnce = true
+                Task { await vm.model.startBleScan() }
+            } label: {
+                HStack(spacing: 8) {
+                    if vm.model.isScanning { ProgressView().tint(.white) }
+                    Text(vm.model.isScanning ? "SCANNING..." : "SCAN FOR ADAPTER")
+                        .font(.system(size: 16, weight: .heavy)).tracking(1)
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, 16)
+                .background(LinearGradient(
+                    colors: [AppTheme.accent, Color(hex: "C44DFF")],
+                    startPoint: .leading, endPoint: .trailing))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
             }
+            .disabled(vm.model.isScanning || connected)
+            .padding(.horizontal, 24)
+            Button { showVinScan = true } label: {
+                Label("Scan VIN with Camera", systemImage: "camera.viewfinder")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(AppTheme.textPrimary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 13)
+                    .background(AppTheme.surface.opacity(0.85))
+                    .overlay(RoundedRectangle(cornerRadius: 16)
+                        .stroke(AppTheme.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+            }
+            .padding(.horizontal, 24)
+            Button("Where is my OBD-II port?") { showPortHelp = true }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(AppTheme.orionCyan)
+            Button(showWiFi ? "Hide WiFi adapter" : "WiFi adapter instead") {
+                withAnimation { showWiFi.toggle() }
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundColor(AppTheme.textDim)
+        }
+    }
 
-            infoBox(
-                icon: "info.circle",
-                text: "Connect your iPhone to the OBD adapter's WiFi network first, then tap Connect. Most WiFi adapters use host 192.168.0.10 on port 35000."
-            )
+    private var planetRing: some View {
+        ZStack {
+            Circle().fill(LinearGradient(
+                colors: [AppTheme.accent, AppTheme.orionCyan],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 74, height: 74)
+            Ellipse().stroke(AppTheme.orionCyan.opacity(0.8), lineWidth: 3)
+                .frame(width: 132, height: 38)
+                .rotationEffect(.degrees(-16))
+        }
+        .accessibilityHidden(true)
+    }
 
-            CosmicButton(
-                title: "Connect via WiFi",
-                icon: "wifi",
-                isLoading: isConnecting
-            ) {
+    private var adapterPhoneIllustration: some View {
+        HStack(spacing: 26) {
+            VStack(spacing: 4) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundColor(AppTheme.accent)
+                Text("Adapter").font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.textDim)
+            }
+            Image(systemName: "wave.3.right")
+                .font(.system(size: 20)).foregroundColor(AppTheme.orionCyan)
+            VStack(spacing: 4) {
+                Image(systemName: "iphone")
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundColor(AppTheme.orionCyan)
+                Text("Your iPhone").font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.textDim)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var adaptersFound: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ADAPTERS FOUND")
+                .font(.system(size: 12, weight: .bold)).tracking(1.5)
+                .foregroundColor(AppTheme.textSecondary)
+            ForEach(vm.model.discoveredDevices, id: \.identifier) { device in
+                Button { Task { await vm.model.connectBLE(device) } } label: {
+                    HStack {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .foregroundColor(AppTheme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(device.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(AppTheme.textPrimary)
+                            if vm.model.isLastAdapter(device) {
+                                Text("Last used").font(.caption)
+                                    .foregroundColor(AppTheme.textDim)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundColor(AppTheme.textDim).font(.caption)
+                    }
+                    .padding().cosmicCard()
+                }
+                .disabled(isConnecting)
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private var wifiFields: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Label("Host", systemImage: "wifi").foregroundColor(AppTheme.textDim)
+                Spacer()
+                TextField("192.168.0.10", text: $vm.model.wifiHost)
+                    .foregroundColor(AppTheme.textPrimary)
+                    .font(.system(size: 14, design: .monospaced))
+                    .multilineTextAlignment(.trailing).keyboardType(.decimalPad)
+            }.padding().cosmicCard()
+            HStack {
+                Label("Port", systemImage: "number").foregroundColor(AppTheme.textDim)
+                Spacer()
+                TextField("35000", text: $vm.model.wifiPort)
+                    .foregroundColor(AppTheme.textPrimary)
+                    .font(.system(size: 14, design: .monospaced))
+                    .multilineTextAlignment(.trailing).keyboardType(.numberPad)
+            }.padding().cosmicCard()
+            infoBox(icon: "info.circle",
+                    text: "Join the adapter's WiFi network in iOS Settings first, then tap Connect. Most WiFi adapters use 192.168.0.10 port 35000.")
+            CosmicButton(title: "Connect via WiFi", icon: "wifi", isLoading: isConnecting) {
                 Task { await vm.model.connectWiFi() }
             }
-            .padding(.horizontal)
-            .disabled(obdManager.connectionState.isConnected)
+            .disabled(connected)
         }
-    }
-
-    private var bleContent: some View {
-        VStack(spacing: 16) {
-            // One unified list of every BLE adapter the scan finds.
-            // Honest iOS limit: classic Bluetooth adapters need MFi
-            // certification, so a classic-only adapter will never
-            // appear here on iPhone — that is an Apple restriction,
-            // not a scan failure. WiFi adapters still work (WiFi tab).
-            infoBox(
-                icon: "antenna.radiowaves.left.and.right",
-                text: "Bluetooth LE adapters only (OBDLink MX+, Viecar, OBDII BLE). Classic-Bluetooth-only adapters won't appear on iPhone — Apple requires MFi certification for those. WiFi adapters still work: use the WiFi tab."
-            )
-
-            if vm.model.hasLastBLEAdapter, !obdManager.connectionState.isConnected {
-                lastAdapterCard(
-                    name: vm.model.lastBLEAdapterName ?? "BLE adapter",
-                    detail: vm.model.autoConnectEnabled
-                        ? "Auto-connect is on (Settings). Cosmic reconnects to it when it's in range."
-                        : "Auto-connect is off (Settings). Tap Reconnect to use it again."
-                )
-            }
-
-            if vm.model.discoveredDevices.isEmpty {
-                infoBox(
-                    icon: "magnifyingglass",
-                    text: "No adapters found yet. Make sure Bluetooth is on, the adapter is plugged into the car, and the ignition is on — then scan."
-                )
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(vm.model.discoveredDevices, id: \.identifier) { device in
-                        Button {
-                            Task { await vm.model.connectBLE(device) }
-                        } label: {
-                            HStack {
-                                Image(systemName: "antenna.radiowaves.left.and.right")
-                                    .foregroundColor(AppTheme.neonBlue)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(device.name)
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundColor(AppTheme.textPrimary)
-                                        Text("BLE")
-                                            .font(.system(size: 10, weight: .bold))
-                                            .foregroundColor(AppTheme.neonBlue)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(AppTheme.neonBlue.opacity(0.12))
-                                            .clipShape(Capsule())
-                                        if vm.model.isLastAdapter(device) {
-                                            Text("Last used")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundColor(AppTheme.textDim)
-                                        }
-                                    }
-                                    Text(device.identifier.uuidString.prefix(8) + "...")
-                                        .font(.caption)
-                                        .foregroundColor(AppTheme.textDim)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundColor(AppTheme.textDim)
-                                    .font(.caption)
-                            }
-                            .padding()
-                            .cosmicCard()
-                        }
-                        .disabled(isConnecting)
-                    }
-                }
-                .padding(.horizontal)
-            }
-
-            CosmicButton(
-                title: vm.model.isScanning ? "Scanning..." : "Scan for Devices",
-                icon: "magnifyingglass",
-                isLoading: vm.model.isScanning
-            ) {
-                Task { await vm.model.startBleScan() }
-            }
-            .padding(.horizontal)
-        }
-    }
-
-    private var demoContent: some View {
-        VStack(spacing: 16) {
-            infoBox(
-                icon: "play.circle",
-                text: "Demo mode uses a simulated Honda Civic with sample DTCs, live data, and AI responses. No OBD adapter required."
-            )
-
-            CosmicButton(title: "Start Demo Mode", icon: "play.fill", style: .secondary) {
-                vm.model.startDemo()
-            }
-            .padding(.horizontal)
-        }
-    }
-
-    // MARK: - Disconnect
-
-    private var disconnectSection: some View {
-        Group {
-            // Also while connecting, so an auto-connect attempt can
-            // be cancelled instead of waited out.
-            if obdManager.connectionState.isConnected || obdManager.isDemoMode || isConnecting {
-                CosmicButton(title: isConnecting ? "Cancel / Disconnect" : "Disconnect", icon: "xmark.circle", style: .destructive) {
-                    vm.model.disconnect()
-                }
-                .padding(.horizontal)
-            }
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func lastAdapterCard(name: String, detail: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "clock.arrow.circlepath")
-                .foregroundColor(AppTheme.neonBlue)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Last adapter: \(name)")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(AppTheme.textPrimary)
-                Text(detail)
-                    .font(.system(size: 12))
-                    .foregroundColor(AppTheme.textSecondary)
-            }
-            Spacer()
-            Button("Reconnect") {
-                Task { await vm.model.reconnectLastAdapter() }
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(AppTheme.neonBlue)
-            .disabled(isConnecting)
-        }
-        .padding()
-        .cosmicCard()
-        .padding(.horizontal)
+        .padding(.horizontal, 24)
     }
 
     private func infoBox(icon: String, text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .foregroundColor(AppTheme.neonBlue)
-                .font(.system(size: 15))
-            Text(text)
-                .font(.system(size: 13))
-                .foregroundColor(AppTheme.textSecondary)
+            Image(systemName: icon).foregroundColor(AppTheme.accent)
+            Text(text).font(.system(size: 13)).foregroundColor(AppTheme.textSecondary)
         }
         .padding()
-        .background(AppTheme.neonBlue.opacity(0.05))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(AppTheme.neonBlue.opacity(0.2), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal)
-    }
-
-    private var backgroundStars: some View {
-        GeometryReader { geo in
-            ForEach(0..<40, id: \.self) { i in
-                Circle()
-                    .fill(.white.opacity(Double.random(in: 0.1...0.5)))
-                    .frame(width: Double.random(in: 1...2.5))
-                    .position(
-                        x: Double.random(in: 0...geo.size.width),
-                        y: Double.random(in: 0...geo.size.height)
-                    )
-            }
-        }
-    }
-
-    private var connectionOrbState: OrbState {
-        switch obdManager.connectionState {
-        case .disconnected: return .idle
-        case .scanning:     return .thinking
-        case .connecting:   return .thinking
-        case .connected:    return .success
-        case .error:        return .alert
-        }
-    }
-
-    private var statusColor: Color {
-        switch obdManager.connectionState {
-        case .connected:    return AppTheme.statusGood
-        case .error:        return AppTheme.statusCritical
-        case .connecting, .scanning: return AppTheme.statusWarning
-        case .disconnected: return AppTheme.statusUnknown
-        }
-    }
-
-    private var isConnecting: Bool {
-        if case .connecting = obdManager.connectionState { return true }
-        return false
+        .background(AppTheme.accent.opacity(0.07))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 24)
     }
 }
 
-// Wrapper to avoid StateObject injection issues with EnvironmentObject.
-// Forwards the model's change notifications: without this, scan
-// results and tab changes inside the model never re-render the view.
 @MainActor
 private class ConnectionViewModelWrapper: ObservableObject {
     var model: ConnectionViewModel
     private var cancellable: AnyCancellable?
-
     init() {
         model = ConnectionViewModel(obdManager: ActiveOBDManager())
         cancellable = model.objectWillChange.sink { [weak self] _ in
