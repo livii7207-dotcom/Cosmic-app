@@ -61,6 +61,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -235,12 +238,26 @@ fun DashboardScreen(
     // Plain float state updated directly by the drag gesture (no queued
     // snapTo coroutines lagging behind the finger); settle animation is
     // a cancellable job so a new grab always wins immediately.
-    var activePosition by rememberSaveable { mutableFloatStateOf(HomeCarouselState.position) }
-    LaunchedEffect(activePosition) { HomeCarouselState.position = activePosition }
+    // PERF: the carousel position lives in a State object that is
+    // passed down and read in the layout/draw/layer phases (offset,
+    // graphicsLayer, Canvas), NOT read in this composition. Reading
+    // it here used to recompose the entire home screen — pill, HUD,
+    // every card, status rows, capsule — on every drag/animation
+    // frame, plus launch an effect per frame. Now a swipe only
+    // invalidates layers and draw, which is what makes it butter.
+    val positionState = rememberSaveable { mutableFloatStateOf(HomeCarouselState.position) }
+    var activePosition by positionState
+    DisposableEffect(Unit) {
+        onDispose { HomeCarouselState.position = positionState.floatValue }
+    }
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var lastLaunchAt by remember { mutableStateOf(0L) }
     // Bounds-safe by construction: floor-modulo, never a raw index.
-    val centered = HomeModule.entries[centeredIndex(activePosition)]
+    // Derived: recomposes dependents only when the centred card
+    // actually changes, not on every position frame.
+    val centered by remember {
+        derivedStateOf { HomeModule.entries[centeredIndex(positionState.floatValue)] }
+    }
 
     BackHandler(enabled = drawerOpen || orionSheetOpen) {
         drawerOpen = false
@@ -261,6 +278,7 @@ fun DashboardScreen(
         val safeVelocity = finiteOr(velocityCardsPerSec, 0f).coerceIn(-8f, 8f)
         if (!motionOn) {
             activePosition = normalizedPosition(safeTarget)
+            HomeCarouselState.position = activePosition
             return
         }
         settleJob = scope.launch {
@@ -277,6 +295,7 @@ fun DashboardScreen(
             // if this settle finished — a new grab cancels the job
             // and animate() throws before reaching here.
             activePosition = normalizedPosition(activePosition)
+            HomeCarouselState.position = activePosition
         }
     }
 
@@ -350,7 +369,7 @@ fun DashboardScreen(
                     }
             ) {
                 TelemetryHud(
-                    position = activePosition,
+                    positionState = positionState,
                     uiState = uiState,
                     isConnected = uiState.isConnected,
                     motionOn = motionOn
@@ -370,7 +389,7 @@ fun DashboardScreen(
                     .staggeredEntrance(entered, 2, motionOn)
             ) {
                 CoverFlow(
-                    activeIndex = activePosition,
+                    positionState = positionState,
                     motionOn = motionOn,
                     onDragStart = {
                         settleJob?.cancel()
@@ -400,8 +419,9 @@ fun DashboardScreen(
             }
 
             // ── Status rows — real state only ───────────────────────────
+            val rows = remember(centered, uiState) { statusRows(centered, uiState) }
             AnimatedContent(
-                targetState = centered to statusRows(centered, uiState),
+                targetState = centered to rows,
                 transitionSpec = {
                     // Sequential, not overlapping: old rows fully fade
                     // out before new rows fade in — no doubled text.
@@ -568,7 +588,9 @@ fun DashboardScreen(
 private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () -> Unit) {
     val color = if (isConnected) CosmicTokens.Green else CosmicTokens.Amber
     val transition = rememberInfiniteTransition(label = "pill_pulse")
-    val pulse by transition.animateFloat(
+    // State, not delegate: read inside graphicsLayer below so the
+    // pulse invalidates only that layer, never recomposes the pill.
+    val pulse = transition.animateFloat(
         initialValue = 0f,
         targetValue = if (motionOn) 1f else 0f,
         animationSpec = infiniteRepeatable(
@@ -598,8 +620,9 @@ private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () 
                     modifier = Modifier
                         .size(8.dp)
                         .graphicsLayer {
-                            val s = 1f + pulse * 0.8f
-                            scaleX = s; scaleY = s; alpha = 1f - pulse
+                            val p = pulse.value
+                            val s = 1f + p * 0.8f
+                            scaleX = s; scaleY = s; alpha = 1f - p
                         }
                         .clip(CircleShape)
                         .background(color.copy(alpha = 0.5f))
@@ -632,31 +655,44 @@ private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () 
 
 @Composable
 private fun TelemetryHud(
-    position: Float,
+    positionState: State<Float>,
     uiState: DashboardUiState,
     isConnected: Boolean,
     motionOn: Boolean
 ) {
     // 1:1 coupling with the carousel (Liv: "the thing at the top
-    // changes with each card to match that card"). The HUD is driven
-    // by the SAME continuous, unbounded position as the cards — not
-    // the discrete centred index — so during a swipe the arc colour
-    // blends from the leaving card's colour to the arriving card's,
-    // and the readouts cross-fade/slide with the drag. Wrap-safe:
-    // past VIN Search the "next" module folds back to Settings, so
-    // green blends into violet exactly like the cards wrap.
-    val normalized = normalizedPosition(position)
-    val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
-    val rawFraction = (normalized - baseIndex).coerceIn(0f, 1f)
-    // Smoothstep so the morph eases at both ends of the swipe.
-    val fraction = if (motionOn) {
-        rawFraction * rawFraction * (3f - 2f * rawFraction)
-    } else {
-        if (rawFraction < 0.5f) 0f else 1f
-    }.coerceIn(0f, 1f)
-    val fromModule = HomeModule.entries[baseIndex]
-    val toModule = HomeModule.entries[(baseIndex + 1) % MODULE_COUNT]
-    val accent = lerp(moduleColor(fromModule), moduleColor(toModule), fraction)
+    // changes with each card to match that card"), driven by the SAME
+    // continuous position as the cards.
+    //
+    // PERF: position is read only in draw/layer phases below. The
+    // from/to module pair is derived state — it changes only when the
+    // swipe crosses an integer, so readout rows recompose a couple of
+    // times per swipe instead of every frame. Fraction, accent blend,
+    // dot closeness and cross-fade alpha are computed inside Canvas /
+    // graphicsLayer lambdas from the state object.
+    val pair by remember {
+        derivedStateOf {
+            val normalized = normalizedPosition(positionState.value)
+            val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
+            HomeModule.entries[baseIndex] to
+                HomeModule.entries[(baseIndex + 1) % MODULE_COUNT]
+        }
+    }
+    val (fromModule, toModule) = pair
+    val centered by remember {
+        derivedStateOf { HomeModule.entries[centeredIndex(positionState.value)] }
+    }
+
+    fun fractionOf(position: Float): Float {
+        val normalized = normalizedPosition(position)
+        val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
+        val raw = (normalized - baseIndex).coerceIn(0f, 1f)
+        return if (motionOn) {
+            raw * raw * (3f - 2f * raw)
+        } else {
+            if (raw < 0.5f) 0f else 1f
+        }.coerceIn(0f, 1f)
+    }
 
     Box(
         modifier = Modifier
@@ -664,18 +700,25 @@ private fun TelemetryHud(
             .height(104.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val position = positionState.value
+            val normalized = normalizedPosition(position)
+            val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
+            val fraction = fractionOf(position)
+            val accent = lerp(
+                moduleColor(HomeModule.entries[baseIndex]),
+                moduleColor(HomeModule.entries[(baseIndex + 1) % MODULE_COUNT]),
+                fraction
+            )
             val arcWidth = size.width * 0.92f
             val arcHeight = size.height * 1.9f
             val topLeft = Offset((size.width - arcWidth) / 2f, size.height - arcHeight + 18f)
             val arcSize = Size(arcWidth, arcHeight)
-            // Base arc + tick marks along it.
             drawArc(
                 color = Color.White.copy(alpha = 0.14f),
                 startAngle = 180f, sweepAngle = 180f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
                 style = Stroke(width = 1.5f, cap = StrokeCap.Round)
             )
-            // Glow pass under the main arc, in the blended card colour.
             drawArc(
                 color = accent.copy(alpha = 0.22f),
                 startAngle = 195f, sweepAngle = 150f, useCenter = false,
@@ -694,8 +737,6 @@ private fun TelemetryHud(
                 topLeft = topLeft, size = arcSize,
                 style = Stroke(width = 2.5f, cap = StrokeCap.Round)
             )
-            // Lower echo arc under the readouts — the mockup's twin
-            // orbital rings framing the telemetry.
             val echoWidth = size.width * 0.80f
             val echoHeight = size.height * 1.55f
             val echoTopLeft = Offset(
@@ -742,8 +783,8 @@ private fun TelemetryHud(
             }
         }
 
-        // Module dots: the centred card's dot lights in its colour
-        // and hands over continuously as the ring turns.
+        // Module dots: fixed layout size; closeness drives layer
+        // scale/alpha only, so dots never trigger relayout mid-swipe.
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -752,17 +793,20 @@ private fun TelemetryHud(
             verticalAlignment = Alignment.CenterVertically
         ) {
             HomeModule.entries.forEach { module ->
-                val closeness = (1f - abs(wrappedOffset(module, position)))
-                    .coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
-                        .size((5f + 4f * closeness).dp)
+                        .size(9.dp)
+                        .graphicsLayer {
+                            val closeness = (1f - abs(
+                                wrappedOffset(module, positionState.value)
+                            )).coerceIn(0f, 1f)
+                            val scale = 0.55f + 0.45f * closeness
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = 0.25f + 0.75f * closeness
+                        }
                         .clip(CircleShape)
-                        .background(
-                            moduleColor(module).copy(
-                                alpha = 0.25f + 0.75f * closeness
-                            )
-                        )
+                        .background(moduleColor(module))
                 )
             }
         }
@@ -770,7 +814,7 @@ private fun TelemetryHud(
         if (!isConnected) {
             Text(
                 text = "Not connected yet",
-                color = accent,
+                color = moduleColor(centered),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -779,34 +823,38 @@ private fun TelemetryHud(
             )
         }
 
-        // Readout layers cross-fade + slide with drag progress: the
-        // leaving card's values drift left and fade as the arriving
-        // card's drift in from the right (mirrored automatically
-        // when swiping the other way, since fraction runs backwards).
+        // Readout layers cross-fade + slide with drag progress. Both
+        // rows stay composed; alpha/translation live in graphicsLayer
+        // reading the position state, so the text itself never
+        // recomposes during a swipe.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 4.dp)
         ) {
-            if (fraction < 0.99f) {
-                HudReadoutRow(
-                    readouts = hudReadouts(fromModule, uiState),
-                    modifier = Modifier.graphicsLayer {
-                        alpha = (1f - fraction).coerceIn(0f, 1f)
-                        translationX = -fraction * 40f
-                    }
-                )
+            val fromReadouts = remember(fromModule, uiState) {
+                hudReadouts(fromModule, uiState)
             }
-            if (fraction > 0.01f) {
-                HudReadoutRow(
-                    readouts = hudReadouts(toModule, uiState),
-                    modifier = Modifier.graphicsLayer {
-                        alpha = fraction.coerceIn(0f, 1f)
-                        translationX = (1f - fraction) * 40f
-                    }
-                )
+            val toReadouts = remember(toModule, uiState) {
+                hudReadouts(toModule, uiState)
             }
+            HudReadoutRow(
+                readouts = fromReadouts,
+                modifier = Modifier.graphicsLayer {
+                    val fraction = fractionOf(positionState.value)
+                    alpha = (1f - fraction).coerceIn(0f, 1f)
+                    translationX = -fraction * 40f
+                }
+            )
+            HudReadoutRow(
+                readouts = toReadouts,
+                modifier = Modifier.graphicsLayer {
+                    val fraction = fractionOf(positionState.value)
+                    alpha = fraction.coerceIn(0f, 1f)
+                    translationX = (1f - fraction) * 40f
+                }
+            )
         }
     }
 }
@@ -962,27 +1010,25 @@ private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadou
 
 @Composable
 private fun CoverFlow(
-    activeIndex: Float,
+    positionState: State<Float>,
     motionOn: Boolean,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     onCardTap: (HomeModule) -> Unit
 ) {
-    // Callbacks/position read through updated-state so the gesture
-    // detectors are installed ONCE. Keying pointerInput on the
-    // position restarted the tap detector on every drag frame,
-    // fighting the drag and dropping taps.
-    val currentPosition by rememberUpdatedState(activeIndex)
+    // Callbacks read through updated-state so the gesture detectors
+    // are installed ONCE.
     val currentOnCardTap by rememberUpdatedState(onCardTap)
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
 
-    // ONE breathing-glow clock for the whole carousel (was one
-    // infinite transition per card, all recomposing every frame).
+    // ONE breathing-glow clock for the whole carousel. Kept as State
+    // and read only inside each card's glow Canvas (draw phase), so
+    // the idle breathing never recomposes a card.
     val transition = rememberInfiniteTransition(label = "hero_glow")
-    val breathe by transition.animateFloat(
+    val breathe = transition.animateFloat(
         initialValue = 0.20f,
         targetValue = if (motionOn) 0.34f else 0.24f,
         animationSpec = infiniteRepeatable(
@@ -992,38 +1038,46 @@ private fun CoverFlow(
         label = "glow_breathe"
     )
 
+    // Which cards are on stage and their stacking order. Derived:
+    // this list only changes a few times per swipe (when a card
+    // crosses the ±2 boundary or the hero changes), so CoverFlow
+    // itself does not recompose per drag frame. Each card reads the
+    // position state in its own layout/layer/draw phases.
+    val orderedModules by remember {
+        derivedStateOf {
+            HomeModule.entries
+                .filter { abs(wrappedOffset(it, positionState.value)) < 2.05f }
+                .sortedByDescending { abs(wrappedOffset(it, positionState.value)) }
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val heroWidth = maxWidth * 0.64f
-        // Guard the zero-width first-layout case: dividing drag
-        // pixels by 0 produced Infinity/NaN velocity, which then
-        // crashed roundToInt() in composition.
         val heroWidthPx = with(density) { heroWidth.toPx() }.coerceAtLeast(1f)
         val heroHeight = heroWidth * 4f / 3f
-        var heroPressed by remember { mutableStateOf(false) }
+        val heroPressed = remember { mutableStateOf(false) }
 
         // ONE gesture surface for the whole carousel. Cards have no
         // clickable of their own — child clickables were eating the
-        // drag, which is why swiping from Scan My Car failed. Tap is
-        // resolved here by x position; a true drag cancels the tap.
+        // drag. Tap is resolved here by x position.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(heroWidthPx) {
                     detectTapGestures(
                         onPress = {
-                            heroPressed = true
+                            heroPressed.value = true
                             tryAwaitRelease()
-                            heroPressed = false
+                            heroPressed.value = false
                         },
                         onTap = { tap ->
                             val centreX = size.width / 2f
                             val dx = tap.x - centreX
-                            val centre = centeredIndex(currentPosition)
+                            val centre = centeredIndex(positionState.value)
                             val module = when {
                                 abs(dx) <= heroWidthPx / 2f ->
                                     HomeModule.entries[centre]
-                                // Neighbours wrap around the ring.
                                 dx < 0 -> HomeModule.entries[
                                     (centre - 1 + MODULE_COUNT) % MODULE_COUNT
                                 ]
@@ -1039,18 +1093,11 @@ private fun CoverFlow(
                     val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
                         onDragStart = {
-                            // VelocityTracker times must share one clock:
-                            // change.uptimeMillis during the drag. Seeding
-                            // with epoch millis corrupted fling velocity.
                             tracker.resetTracking()
                             currentOnDragStart()
                         },
                         onDragEnd = {
                             val velocityPx = tracker.calculateVelocity().x
-                            // Cards/sec, sign flipped: dragging left
-                            // (negative px) advances to the next card.
-                            // Sanitised: tracker can report NaN when
-                            // samples share a timestamp.
                             val velocity = finiteOr(
                                 -velocityPx / (heroWidthPx * 0.85f), 0f
                             ).coerceIn(-8f, 8f)
@@ -1065,24 +1112,19 @@ private fun CoverFlow(
                 },
             contentAlignment = Alignment.Center
         ) {
-            HomeModule.entries
-                .map { module -> module to wrappedOffset(module, activeIndex) }
-                .filter { (_, offset) -> abs(offset) < 2.05f }
-                .sortedByDescending { (_, offset) -> abs(offset) }
-                .forEach { (module, offset) ->
-                    CoverCard(
-                        module = module,
-                        offset = offset,
-                        heroWidthPx = heroWidthPx,
-                        heroWidthDp = heroWidth,
-                        pressed = heroPressed && abs(offset) < 0.25f,
-                        glowBreathe = breathe,
-                        modifier = Modifier
-                            .width(heroWidth)
-                            .height(heroHeight)
-                            .zIndex(100f - abs(offset) * 10f)
-                    )
-                }
+            orderedModules.forEach { module ->
+                CoverCard(
+                    module = module,
+                    positionState = positionState,
+                    pressedState = heroPressed,
+                    breatheState = breathe,
+                    heroWidthPx = heroWidthPx,
+                    heroWidthDp = heroWidth,
+                    modifier = Modifier
+                        .width(heroWidth)
+                        .height(heroHeight)
+                )
+            }
         }
     }
 }
@@ -1095,114 +1137,142 @@ private fun interpolate(absOffset: Float, v0: Float, v1: Float, v2: Float): Floa
 @Composable
 private fun CoverCard(
     module: HomeModule,
-    offset: Float,
+    positionState: State<Float>,
+    pressedState: State<Boolean>,
+    breatheState: State<Float>,
     heroWidthPx: Float,
     heroWidthDp: androidx.compose.ui.unit.Dp,
-    pressed: Boolean,
-    glowBreathe: Float,
     modifier: Modifier = Modifier
 ) {
-    val absOffset = abs(offset)
-    val heroAmount = (1f - absOffset).coerceIn(0f, 1f)
-    // ±1 neighbour is partly CUT OFF at the screen edge (Liv's GIF):
-    // centre at 0.70×heroWidth puts its outer edge past the bezel, so
-    // only an angled peeking strip shows beside the hero. Beyond ±1
-    // the card keeps travelling so ±2 rests fully off-screen.
-    val translateX = sign(offset) * (
-        minOf(absOffset, 1f) * heroWidthPx * 0.70f +
-            maxOf(absOffset - 1f, 0f) * heroWidthPx * 1.02f
-        )
-    val scale = interpolate(absOffset, 1f, 0.80f, 0.66f)
-    val alpha = interpolate(absOffset, 1f, 0.78f, 0.50f)
-    // iPod shelf angle: neighbours turn away ~42°, hero faces you.
-    val rotationY = (-offset * 42f).coerceIn(-50f, 50f)
-    val isHero = absOffset < 0.25f
-    val cardShape = RoundedCornerShape(CosmicTokens.Corner)
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed && isHero) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
-        label = "card_press"
-    )
-
+    // PERF: this card's composition is static. Everything that moves
+    // with the carousel — offset, scale, alpha, rotation, pivot,
+    // press scale, glow, sheen, side dimming — reads positionState
+    // inside offset/graphicsLayer/Canvas lambdas, so a swipe
+    // invalidates only layout, layer and draw for the cards, never
+    // recomposition. Shadow/background/border are static (they used
+    // to rebuild gradients and re-rasterise a changing shadow every
+    // frame); hero emphasis comes from layer alpha/scale + glow.
     val glowColor = moduleColor(module)
-    // Glow belongs to the centred card and fades in as a card
-    // approaches centre, so swiping hands the light over smoothly.
-    val glowAlpha = glowBreathe * heroAmount
+    val cardShape = RoundedCornerShape(CosmicTokens.Corner)
+    val cardBackground = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFF1D2133).copy(alpha = 0.96f),
+                Color(0xFF12141F).copy(alpha = 0.95f),
+                CosmicTokens.SmokedGlass
+            )
+        )
+    }
+    val borderBrush = remember(glowColor) {
+        Brush.linearGradient(
+            listOf(
+                glowColor.copy(alpha = 0.55f),
+                glowColor.copy(alpha = 0.25f),
+                glowColor.copy(alpha = 0.55f)
+            )
+        )
+    }
 
     Box(
         modifier = modifier
-            .offset { IntOffset(translateX.roundToInt(), 0) }
+            .offset {
+                val offset = wrappedOffset(module, positionState.value)
+                val absOffset = abs(offset)
+                val translateX = sign(offset) * (
+                    minOf(absOffset, 1f) * heroWidthPx * 0.70f +
+                        maxOf(absOffset - 1f, 0f) * heroWidthPx * 1.02f
+                    )
+                IntOffset(translateX.roundToInt(), 0)
+            }
             .graphicsLayer {
+                val offset = wrappedOffset(module, positionState.value)
+                val absOffset = abs(offset)
+                val scale = interpolate(absOffset, 1f, 0.80f, 0.66f)
+                val pressScale =
+                    if (pressedState.value && absOffset < 0.25f) 0.97f else 1f
                 scaleX = scale * pressScale
                 scaleY = scale * pressScale
-                this.alpha = alpha
-                this.rotationY = rotationY
+                alpha = interpolate(absOffset, 1f, 0.78f, 0.50f)
+                rotationY = (-offset * 42f).coerceIn(-50f, 50f)
                 cameraDistance = 1100f * density
-                // Pivot on the inner edge, like covers on a shelf:
-                // left card hinges on its right edge, right card on
-                // its left, hero dead centre. Slides smoothly with
-                // offset, so no jump as a card crosses centre.
                 transformOrigin = TransformOrigin(
                     pivotFractionX = 0.5f - sign(offset) * 0.5f *
                         minOf(absOffset, 1f),
                     pivotFractionY = 0.5f
                 )
             }
-            // Coloured halo under the hero — premium, not neon: a
-            // soft shadow tinted with the module colour.
             .shadow(
-                elevation = (6f + 34f * heroAmount).dp,
+                elevation = 24.dp,
                 shape = cardShape,
-                ambientColor = glowColor.copy(alpha = 0.65f * heroAmount),
-                spotColor = glowColor.copy(alpha = 0.95f * heroAmount)
+                ambientColor = glowColor.copy(alpha = 0.45f),
+                spotColor = glowColor.copy(alpha = 0.65f)
             )
             .clip(cardShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF1D2133).copy(alpha = 0.96f),
-                        Color(0xFF12141F).copy(alpha = 0.95f),
-                        CosmicTokens.SmokedGlass
-                    )
-                )
-            )
-            // Warm module tint washing the glass, strongest at centre
-            // (amber for Scan, like Liv's mockup).
-            .background(
-                Brush.radialGradient(
+            .background(cardBackground)
+            .border(width = 1.5.dp, brush = borderBrush, shape = cardShape)
+    ) {
+        // Hero-dependent washes/glow/dimming in ONE draw pass reading
+        // state in the draw phase.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val offset = wrappedOffset(module, positionState.value)
+            val absOffset = abs(offset)
+            val heroAmount = (1f - absOffset).coerceIn(0f, 1f)
+            val glowAlpha = breatheState.value * heroAmount
+            // Warm module tint washing the glass, strongest at centre.
+            drawRect(
+                brush = Brush.radialGradient(
                     listOf(
                         glowColor.copy(alpha = 0.13f * heroAmount),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.36f),
+                    radius = size.width * 0.75f
+                )
+            )
+            // Diagonal glass sheen across the top.
+            drawRect(
+                brush = Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.10f * heroAmount + 0.03f),
+                        Color.Transparent,
                         Color.Transparent
                     )
                 )
             )
-            .border(
-                width = if (isHero) 2.dp else 1.dp,
-                brush = Brush.linearGradient(
+            // Soft coloured wash behind the icon + floor reflection.
+            drawCircle(
+                brush = Brush.radialGradient(
                     listOf(
-                        glowColor.copy(alpha = 0.35f + glowAlpha * 1.4f),
-                        glowColor.copy(alpha = 0.18f + glowAlpha),
-                        glowColor.copy(alpha = 0.35f + glowAlpha * 1.4f)
-                    )
+                        glowColor.copy(alpha = 0.10f + glowAlpha * 0.65f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.36f),
+                    radius = size.width * 0.66f
                 ),
-                shape = cardShape
+                radius = size.width * 0.66f,
+                center = Offset(size.width / 2f, size.height * 0.36f)
             )
-    ) {
-        // Diagonal glass sheen across the top — machined, glossy.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.10f * heroAmount + 0.03f),
-                            Color.Transparent,
-                            Color.Transparent
-                        )
+            drawOval(
+                brush = Brush.radialGradient(
+                    listOf(
+                        glowColor.copy(alpha = glowAlpha * 0.5f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.97f),
+                    radius = size.width * 0.55f
+                ),
+                topLeft = Offset(size.width * 0.08f, size.height * 0.86f),
+                size = Size(size.width * 0.84f, size.height * 0.22f)
+            )
+            // Side cards sit in shadow; the hero is fully lit.
+            if (absOffset > 0.02f) {
+                drawRect(
+                    color = Color.Black.copy(
+                        alpha = (absOffset * 0.30f).coerceAtMost(0.45f)
                     )
                 )
-        )
+            }
+        }
         // Hairline top highlight.
         Box(
             modifier = Modifier
@@ -1225,38 +1295,10 @@ private fun CoverCard(
                 .padding(5.dp)
                 .border(
                     1.dp,
-                    Color.White.copy(alpha = 0.05f + 0.05f * heroAmount),
+                    Color.White.copy(alpha = 0.08f),
                     RoundedCornerShape(CosmicTokens.Corner - 5.dp)
                 )
         )
-        // Soft coloured wash behind the icon, strongest at centre.
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(
-                        glowColor.copy(alpha = 0.10f + glowAlpha * 0.65f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width / 2f, size.height * 0.36f),
-                    radius = size.width * 0.66f
-                ),
-                radius = size.width * 0.66f,
-                center = Offset(size.width / 2f, size.height * 0.36f)
-            )
-            // Floor reflection glow pooling at the card's base.
-            drawOval(
-                brush = Brush.radialGradient(
-                    listOf(
-                        glowColor.copy(alpha = glowAlpha * 0.5f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width / 2f, size.height * 0.97f),
-                    radius = size.width * 0.55f
-                ),
-                topLeft = Offset(size.width * 0.08f, size.height * 0.86f),
-                size = Size(size.width * 0.84f, size.height * 0.22f)
-            )
-        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1264,8 +1306,6 @@ private fun CoverCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
         ) {
-            // Icon fills the top of the card (~66% of card width) —
-            // Liv: small icons looked silly.
             ModuleIcon(
                 module = module,
                 modifier = Modifier.size(heroWidthDp * 0.66f)
@@ -1288,18 +1328,6 @@ private fun CoverCard(
                 maxLines = 2
             )
         }
-        // Side cards sit in shadow; the hero is fully lit.
-        if (absOffset > 0.02f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Color.Black.copy(
-                            alpha = (absOffset * 0.30f).coerceAtMost(0.45f)
-                        )
-                    )
-            )
-        }
     }
 }
 
@@ -1319,15 +1347,220 @@ private fun ModuleIcon(module: HomeModule, modifier: Modifier = Modifier) {
     }
 }
 
-/** Violet OBD-II dongle with pins + wireless arcs — Connect. */
+/**
+ * Real-looking OBD-II dongle — Connect. Drawn like the hardware:
+ * glossy black tapered body with chrome bevel and grip ridges, a
+ * recessed label plate with a violet stripe, the classic red/amber/
+ * green LED trio, a Bluetooth mark, and the trapezoidal 16-pin
+ * connector underneath with two rows of gold pins in its recess.
+ * Slight tilt, soft floor shadow — a product shot, not a pictogram.
+ */
 private fun DrawScope.drawAdapterIcon() {
-    val w = size.width; val h = size.height
+    val w = size.width
+    val h = size.height
     val violet = Color(0xFF9B5CFF)
-    drawRoundRect(color = Color(0xFF232B42), topLeft = Offset(w*0.22f,h*0.30f), size = Size(w*0.56f,h*0.42f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w*0.10f,w*0.10f))
-    drawRoundRect(color = violet, topLeft = Offset(w*0.22f,h*0.30f), size = Size(w*0.56f,h*0.42f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w*0.10f,w*0.10f), style = Stroke(width = w*0.035f))
-    for (i in 0..3) drawLine(color = violet.copy(alpha=0.85f), start = Offset(w*(0.34f+i*0.11f),h*0.72f), end = Offset(w*(0.34f+i*0.11f),h*0.88f), strokeWidth = w*0.045f, cap = StrokeCap.Round)
-    drawCircle(color = CosmicTokens.Green, radius = w*0.055f, center = Offset(w*0.50f,h*0.51f))
-    for (i in 0..2) { val r=w*(0.16f+i*0.11f); drawArc(color = CosmicTokens.AccentCyan.copy(alpha=0.9f-i*0.25f), startAngle=-140f, sweepAngle=100f, useCenter=false, topLeft=Offset(w*0.50f-r/2f,h*0.30f-r/2f), size=Size(r,r), style=Stroke(width=w*0.035f,cap=StrokeCap.Round)) }
+
+    // Soft floor shadow under the dongle.
+    drawOval(
+        brush = Brush.radialGradient(
+            listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+            center = Offset(w * 0.50f, h * 0.94f),
+            radius = w * 0.42f
+        ),
+        topLeft = Offset(w * 0.08f, h * 0.86f),
+        size = Size(w * 0.84f, h * 0.16f)
+    )
+
+    rotate(degrees = -7f, pivot = center) {
+        // ── 16-pin connector (bottom): trapezoidal housing ──────────
+        val plug = Path().apply {
+            moveTo(w * 0.30f, h * 0.70f)
+            lineTo(w * 0.70f, h * 0.70f)
+            lineTo(w * 0.65f, h * 0.92f)
+            lineTo(w * 0.35f, h * 0.92f)
+            close()
+        }
+        drawPath(
+            plug,
+            brush = Brush.linearGradient(
+                listOf(Color(0xFF3A4157), Color(0xFF171B28), Color(0xFF2A3045)),
+                start = Offset(w * 0.30f, h * 0.70f),
+                end = Offset(w * 0.70f, h * 0.92f)
+            )
+        )
+        drawPath(
+            plug, Color(0xFF8E97AC).copy(alpha = 0.65f),
+            style = Stroke(width = w * 0.014f, join = StrokeJoin.Round)
+        )
+        // Recessed pin cavity.
+        val cavity = Path().apply {
+            moveTo(w * 0.355f, h * 0.745f)
+            lineTo(w * 0.645f, h * 0.745f)
+            lineTo(w * 0.615f, h * 0.885f)
+            lineTo(w * 0.385f, h * 0.885f)
+            close()
+        }
+        drawPath(cavity, Color(0xFF07090F))
+        drawPath(
+            cavity, Color.White.copy(alpha = 0.10f),
+            style = Stroke(width = w * 0.008f, join = StrokeJoin.Round)
+        )
+        // Two rows of eight gold pins.
+        for (row in 0..1) {
+            for (i in 0..7) {
+                val px = w * (0.405f + i * 0.0275f)
+                val py = h * (0.782f + row * 0.058f)
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color(0xFFFFE9A8), Color(0xFFC9972E)),
+                        startY = py - h * 0.016f, endY = py + h * 0.016f
+                    ),
+                    topLeft = Offset(px - w * 0.008f, py - h * 0.016f),
+                    size = Size(w * 0.016f, h * 0.032f),
+                    cornerRadius = CornerRadius(w * 0.006f, w * 0.006f)
+                )
+            }
+        }
+
+        // ── Body: tapered glossy shell with chrome bevel ────────────
+        val bodyLeft = w * 0.24f
+        val bodyTop = h * 0.10f
+        val bodyW = w * 0.52f
+        val bodyH = h * 0.62f
+        // Chrome edge peeking around the shell.
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFD8DEE9), Color(0xFF5E6678), Color(0xFFC9D2E0)),
+                start = Offset(bodyLeft, bodyTop),
+                end = Offset(bodyLeft + bodyW, bodyTop + bodyH)
+            ),
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = Size(bodyW, bodyH),
+            cornerRadius = CornerRadius(bodyW * 0.20f, bodyW * 0.20f)
+        )
+        // Glossy black-blue shell.
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                listOf(Color(0xFF2E3549), Color(0xFF0B0E16), Color(0xFF1C2233)),
+                start = Offset(bodyLeft, bodyTop),
+                end = Offset(bodyLeft + bodyW, bodyTop + bodyH)
+            ),
+            topLeft = Offset(bodyLeft + bodyW * 0.035f, bodyTop + bodyH * 0.025f),
+            size = Size(bodyW * 0.93f, bodyH * 0.95f),
+            cornerRadius = CornerRadius(bodyW * 0.17f, bodyW * 0.17f)
+        )
+        // Gloss sweep down the left flank.
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
+                startX = bodyLeft, endX = bodyLeft + bodyW * 0.55f
+            ),
+            topLeft = Offset(bodyLeft + bodyW * 0.07f, bodyTop + bodyH * 0.05f),
+            size = Size(bodyW * 0.42f, bodyH * 0.90f),
+            cornerRadius = CornerRadius(bodyW * 0.15f, bodyW * 0.15f)
+        )
+        // Grip ridges low on both flanks.
+        for (i in 0..3) {
+            val ry = bodyTop + bodyH * (0.62f + i * 0.085f)
+            drawLine(
+                Color.White.copy(alpha = 0.13f),
+                Offset(bodyLeft + bodyW * 0.09f, ry),
+                Offset(bodyLeft + bodyW * 0.22f, ry),
+                strokeWidth = w * 0.012f, cap = StrokeCap.Round
+            )
+            drawLine(
+                Color.White.copy(alpha = 0.13f),
+                Offset(bodyLeft + bodyW * 0.78f, ry),
+                Offset(bodyLeft + bodyW * 0.91f, ry),
+                strokeWidth = w * 0.012f, cap = StrokeCap.Round
+            )
+        }
+        // Neck collar where body meets the plug.
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                listOf(Color(0xFF39415A), Color(0xFF12151F))
+            ),
+            topLeft = Offset(w * 0.315f, h * 0.665f),
+            size = Size(w * 0.37f, h * 0.055f),
+            cornerRadius = CornerRadius(w * 0.02f, w * 0.02f)
+        )
+
+        // ── Label plate ─────────────────────────────────────────────
+        val labelLeft = bodyLeft + bodyW * 0.16f
+        val labelTop = bodyTop + bodyH * 0.14f
+        val labelW = bodyW * 0.68f
+        val labelH = bodyH * 0.40f
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                listOf(Color(0xFF232939), Color(0xFF141926))
+            ),
+            topLeft = Offset(labelLeft, labelTop),
+            size = Size(labelW, labelH),
+            cornerRadius = CornerRadius(labelW * 0.10f, labelW * 0.10f)
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.14f),
+            topLeft = Offset(labelLeft, labelTop),
+            size = Size(labelW, labelH),
+            cornerRadius = CornerRadius(labelW * 0.10f, labelW * 0.10f),
+            style = Stroke(width = w * 0.008f)
+        )
+        // Violet stripe across the label.
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                listOf(violet, CosmicTokens.AccentCyan)
+            ),
+            topLeft = Offset(labelLeft + labelW * 0.08f, labelTop + labelH * 0.16f),
+            size = Size(labelW * 0.84f, labelH * 0.13f),
+            cornerRadius = CornerRadius(labelH * 0.06f, labelH * 0.06f)
+        )
+        // Printed spec lines under the stripe.
+        for (i in 0..2) {
+            val ly = labelTop + labelH * (0.48f + i * 0.17f)
+            drawLine(
+                Color.White.copy(alpha = 0.38f - i * 0.09f),
+                Offset(labelLeft + labelW * 0.10f, ly),
+                Offset(labelLeft + labelW * (0.90f - i * 0.16f), ly),
+                strokeWidth = w * 0.014f, cap = StrokeCap.Round
+            )
+        }
+
+        // ── LED trio (power / link / data), like a real ELM327 ─────
+        val ledY = bodyTop + bodyH * 0.665f
+        val ledColors = listOf(
+            Color(0xFFFF4D4D), CosmicTokens.Amber, CosmicTokens.Green
+        )
+        ledColors.forEachIndexed { i, led ->
+            val cx = w * (0.415f + i * 0.085f)
+            drawCircle(led.copy(alpha = 0.30f), w * 0.042f, Offset(cx, ledY))
+            drawCircle(led, w * 0.021f, Offset(cx, ledY))
+            drawCircle(
+                Color.White.copy(alpha = 0.85f), w * 0.007f,
+                Offset(cx - w * 0.007f, ledY - w * 0.007f)
+            )
+        }
+
+        // ── Bluetooth mark, top-right of the shell ──────────────────
+        val bx = bodyLeft + bodyW * 0.845f
+        val by = bodyTop + bodyH * 0.085f
+        val bs = w * 0.038f
+        val bt = Path().apply {
+            moveTo(bx, by - bs)
+            lineTo(bx, by + bs)
+            moveTo(bx - bs * 0.7f, by - bs * 0.55f)
+            lineTo(bx + bs * 0.7f, by + bs * 0.55f)
+            lineTo(bx, by + bs)
+            moveTo(bx - bs * 0.7f, by + bs * 0.55f)
+            lineTo(bx + bs * 0.7f, by - bs * 0.55f)
+            lineTo(bx, by - bs)
+        }
+        drawPath(
+            bt, CosmicTokens.AccentCyan.copy(alpha = 0.95f),
+            style = Stroke(
+                width = w * 0.013f, cap = StrokeCap.Round, join = StrokeJoin.Round
+            )
+        )
+    }
 }
 
 /** Amber check-engine outline, like the dash light itself. */
@@ -2127,7 +2360,7 @@ private fun DrawerEmpty(text: String) {
 @Composable
 private fun RadarRings(active: Boolean, motionOn: Boolean, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "radar")
-    val phase by transition.animateFloat(
+    val phaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = if (motionOn && active) 1f else 0f,
         animationSpec = infiniteRepeatable(
@@ -2139,7 +2372,7 @@ private fun RadarRings(active: Boolean, motionOn: Boolean, modifier: Modifier = 
     Canvas(modifier = modifier) {
         val colour = if (active) CosmicTokens.Amber else CosmicTokens.Green
         for (i in 0..2) {
-            val f = if (active && motionOn) ((phase + i / 3f) % 1f) else (i + 1) / 3f
+            val f = if (active && motionOn) ((phaseState.value + i / 3f) % 1f) else (i + 1) / 3f
             drawCircle(
                 color = colour.copy(alpha = (1f - f) * 0.55f),
                 radius = size.minDimension / 2f * f,
