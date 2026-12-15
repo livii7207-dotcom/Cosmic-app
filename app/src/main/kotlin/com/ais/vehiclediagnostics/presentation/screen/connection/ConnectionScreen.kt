@@ -52,7 +52,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,12 +126,12 @@ fun ConnectionScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF171A2E).copy(alpha = 0.82f)).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).clickable { if (!navController.popBackStack()) navController.navigate(Routes.DASHBOARD) }, contentAlignment = Alignment.Center) { Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(22.dp)) } }
             AppLogoSection()
 
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             screenState.statusMessage?.let { message ->
                 Text(
@@ -222,68 +226,365 @@ fun ConnectionScreen(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun PlanetRingLogo(modifier: Modifier = Modifier) { Canvas(modifier = modifier) { val c = Offset(size.width / 2f, size.height / 2f); val r = size.minDimension * 0.30f; drawCircle(brush = Brush.radialGradient(listOf(Color(0xFF7C6CFF), Color(0xFF2B1B69), Color(0xFF070812))), radius = r, center = c); val cols = listOf(Color(0xFF2DD4BF), Color(0xFFA79BFF), Color(0xFF4DD8FF)); for (i in 0..2) { val w = r * (2.5f + i * 0.55f); val h = r * (0.72f + i * 0.20f); drawArc(color = cols[i].copy(alpha = 0.8f - i * 0.18f), startAngle = 188f, sweepAngle = 164f, useCenter = false, topLeft = Offset(c.x - w / 2f, c.y - h / 2f), size = Size(w, h), style = Stroke(width = 3f - i * 0.6f)); drawArc(color = cols[i].copy(alpha = 0.4f - i * 0.08f), startAngle = 8f, sweepAngle = 164f, useCenter = false, topLeft = Offset(c.x - w / 2f, c.y - h / 2f), size = Size(w, h), style = Stroke(width = 3f - i * 0.6f)) }; drawCircle(color = Color.White, radius = 3.5f, center = Offset(c.x + r * 1.55f, c.y - r * 0.42f)) } }
-
-@Composable
 private fun AppLogoSection() {
+    // No planet, no "Cosmic", no "Powered by ORION" — just the job
+    // of the screen, so everything below fits without scrolling.
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        PlanetRingLogo(modifier = Modifier.size(190.dp))
-        Text(text = "Cosmic", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-        Spacer(Modifier.height(10.dp))
-        Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF7C6CFF).copy(alpha = 0.18f)).border(1.dp, Color(0xFFA79BFF).copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 7.dp)) { Text(text = "POWERED BY ORION", color = Color(0xFFB388FF), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp) }
-        Spacer(Modifier.height(18.dp))
-        Text(text = "Connect your OBD-II adapter to begin", color = Color.White.copy(alpha = 0.88f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "Connect your OBD-II adapter",
+            color = Color.White,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Pair it once and Cosmic remembers it.",
+            color = Color.White.copy(alpha = 0.65f),
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
+/**
+ * Realistic dongle + phone, drawn like the hardware: glossy tapered
+ * OBD-II dongle with chrome bevel, label plate, LED trio and the
+ * trapezoidal 16-pin connector; titanium-framed phone with side
+ * buttons, punch-hole camera and a live-looking screen; Bluetooth
+ * arcs travelling between them over soft floor shadows.
+ */
 @Composable
 private fun AdapterPhoneIllustration(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
-        val w = size.width; val h = size.height
-        drawRoundRect(color = Color(0xFF171A2E), topLeft = Offset(w * 0.08f, h * 0.28f), size = Size(w * 0.34f, h * 0.44f), cornerRadius = CornerRadius(28f, 28f))
-        drawRoundRect(color = Color(0xFF2DD4BF), topLeft = Offset(w * 0.08f, h * 0.28f), size = Size(w * 0.34f, h * 0.44f), cornerRadius = CornerRadius(28f, 28f), style = Stroke(width = 4f))
-        for (i in 0..3) drawLine(color = Color(0xFFB388FF), start = Offset(w * (0.15f + i * 0.07f), h * 0.72f), end = Offset(w * (0.15f + i * 0.07f), h * 0.84f), strokeWidth = 7f)
-        drawCircle(color = Color(0xFF2DD4BF), radius = 10f, center = Offset(w * 0.25f, h * 0.48f))
-        drawRoundRect(color = Color(0xFF101326), topLeft = Offset(w * 0.62f, h * 0.10f), size = Size(w * 0.27f, h * 0.80f), cornerRadius = CornerRadius(34f, 34f))
-        drawRoundRect(color = Color.White.copy(alpha = 0.75f), topLeft = Offset(w * 0.62f, h * 0.10f), size = Size(w * 0.27f, h * 0.80f), cornerRadius = CornerRadius(34f, 34f), style = Stroke(width = 4f))
-        drawRoundRect(brush = Brush.verticalGradient(listOf(Color(0xFF6D5DF6), Color(0xFF071826))), topLeft = Offset(w * 0.66f, h * 0.20f), size = Size(w * 0.19f, h * 0.52f), cornerRadius = CornerRadius(20f, 20f))
-        for (i in 0..2) { val rw = w * (0.16f + i * 0.09f); drawArc(color = Color(0xFF2DD4BF).copy(alpha = 0.9f - i * 0.25f), startAngle = -55f, sweepAngle = 110f, useCenter = false, topLeft = Offset(w * 0.50f - rw / 2f, h * 0.50f - rw / 2f), size = Size(rw, rw), style = Stroke(width = 6f)) }
-    }
-}
+        val w = size.width
+        val h = size.height
+        val violet = Color(0xFF9B5CFF)
+        val cyan = Color(0xFF2DD4BF)
 
-@Composable
-private fun AppLogoSectionLegacy() {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        AIOrb(state = OrbState.IDLE, size = 80.dp)
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Text(
-            text = "Cosmic",
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontSize = 40.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 4.sp
+        // Floor shadows.
+        drawOval(
+            brush = Brush.radialGradient(
+                listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                center = Offset(w * 0.26f, h * 0.95f), radius = w * 0.24f
             ),
-            color = CosmicColors.textPrimary
+            topLeft = Offset(w * 0.02f, h * 0.86f),
+            size = Size(w * 0.48f, h * 0.18f)
+        )
+        drawOval(
+            brush = Brush.radialGradient(
+                listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                center = Offset(w * 0.76f, h * 0.97f), radius = w * 0.20f
+            ),
+            topLeft = Offset(w * 0.56f, h * 0.88f),
+            size = Size(w * 0.40f, h * 0.18f)
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        // ── Dongle (left), slight tilt ──────────────────────────────
+        rotate(degrees = -7f, pivot = Offset(w * 0.26f, h * 0.52f)) {
+            // 16-pin connector.
+            val plug = Path().apply {
+                moveTo(w * 0.155f, h * 0.66f)
+                lineTo(w * 0.365f, h * 0.66f)
+                lineTo(w * 0.34f, h * 0.90f)
+                lineTo(w * 0.18f, h * 0.90f)
+                close()
+            }
+            drawPath(
+                plug,
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFF3A4157), Color(0xFF171B28), Color(0xFF2A3045)),
+                    start = Offset(w * 0.155f, h * 0.66f),
+                    end = Offset(w * 0.365f, h * 0.90f)
+                )
+            )
+            drawPath(
+                plug, Color(0xFF8E97AC).copy(alpha = 0.65f),
+                style = Stroke(width = w * 0.006f, join = StrokeJoin.Round)
+            )
+            val cavity = Path().apply {
+                moveTo(w * 0.185f, h * 0.71f)
+                lineTo(w * 0.335f, h * 0.71f)
+                lineTo(w * 0.318f, h * 0.862f)
+                lineTo(w * 0.202f, h * 0.862f)
+                close()
+            }
+            drawPath(cavity, Color(0xFF07090F))
+            for (row in 0..1) {
+                for (i in 0..7) {
+                    val px = w * (0.216f + i * 0.0125f)
+                    val py = h * (0.752f + row * 0.062f)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Color(0xFFFFE9A8), Color(0xFFC9972E)),
+                            startY = py - h * 0.017f, endY = py + h * 0.017f
+                        ),
+                        topLeft = Offset(px - w * 0.0035f, py - h * 0.017f),
+                        size = Size(w * 0.007f, h * 0.034f),
+                        cornerRadius = CornerRadius(w * 0.003f, w * 0.003f)
+                    )
+                }
+            }
+            // Body shell with chrome bevel.
+            val bodyLeft = w * 0.115f
+            val bodyTop = h * 0.10f
+            val bodyW = w * 0.29f
+            val bodyH = h * 0.58f
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFFD8DEE9), Color(0xFF5E6678), Color(0xFFC9D2E0)),
+                    start = Offset(bodyLeft, bodyTop),
+                    end = Offset(bodyLeft + bodyW, bodyTop + bodyH)
+                ),
+                topLeft = Offset(bodyLeft, bodyTop),
+                size = Size(bodyW, bodyH),
+                cornerRadius = CornerRadius(bodyW * 0.20f, bodyW * 0.20f)
+            )
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFF2E3549), Color(0xFF0B0E16), Color(0xFF1C2233)),
+                    start = Offset(bodyLeft, bodyTop),
+                    end = Offset(bodyLeft + bodyW, bodyTop + bodyH)
+                ),
+                topLeft = Offset(bodyLeft + bodyW * 0.035f, bodyTop + bodyH * 0.025f),
+                size = Size(bodyW * 0.93f, bodyH * 0.95f),
+                cornerRadius = CornerRadius(bodyW * 0.17f, bodyW * 0.17f)
+            )
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
+                    startX = bodyLeft, endX = bodyLeft + bodyW * 0.55f
+                ),
+                topLeft = Offset(bodyLeft + bodyW * 0.07f, bodyTop + bodyH * 0.05f),
+                size = Size(bodyW * 0.42f, bodyH * 0.90f),
+                cornerRadius = CornerRadius(bodyW * 0.15f, bodyW * 0.15f)
+            )
+            for (i in 0..3) {
+                val ry = bodyTop + bodyH * (0.62f + i * 0.085f)
+                drawLine(
+                    Color.White.copy(alpha = 0.13f),
+                    Offset(bodyLeft + bodyW * 0.09f, ry),
+                    Offset(bodyLeft + bodyW * 0.22f, ry),
+                    strokeWidth = w * 0.005f, cap = StrokeCap.Round
+                )
+                drawLine(
+                    Color.White.copy(alpha = 0.13f),
+                    Offset(bodyLeft + bodyW * 0.78f, ry),
+                    Offset(bodyLeft + bodyW * 0.91f, ry),
+                    strokeWidth = w * 0.005f, cap = StrokeCap.Round
+                )
+            }
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFF39415A), Color(0xFF12151F))
+                ),
+                topLeft = Offset(w * 0.175f, h * 0.63f),
+                size = Size(w * 0.17f, h * 0.05f),
+                cornerRadius = CornerRadius(w * 0.01f, w * 0.01f)
+            )
+            // Label plate + stripe + spec lines.
+            val labelLeft = bodyLeft + bodyW * 0.16f
+            val labelTop = bodyTop + bodyH * 0.14f
+            val labelW = bodyW * 0.68f
+            val labelH = bodyH * 0.40f
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFF232939), Color(0xFF141926))
+                ),
+                topLeft = Offset(labelLeft, labelTop),
+                size = Size(labelW, labelH),
+                cornerRadius = CornerRadius(labelW * 0.10f, labelW * 0.10f)
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.14f),
+                topLeft = Offset(labelLeft, labelTop),
+                size = Size(labelW, labelH),
+                cornerRadius = CornerRadius(labelW * 0.10f, labelW * 0.10f),
+                style = Stroke(width = w * 0.0035f)
+            )
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(violet, cyan)),
+                topLeft = Offset(labelLeft + labelW * 0.08f, labelTop + labelH * 0.16f),
+                size = Size(labelW * 0.84f, labelH * 0.13f),
+                cornerRadius = CornerRadius(labelH * 0.06f, labelH * 0.06f)
+            )
+            for (i in 0..2) {
+                val ly = labelTop + labelH * (0.48f + i * 0.17f)
+                drawLine(
+                    Color.White.copy(alpha = 0.38f - i * 0.09f),
+                    Offset(labelLeft + labelW * 0.10f, ly),
+                    Offset(labelLeft + labelW * (0.90f - i * 0.16f), ly),
+                    strokeWidth = w * 0.006f, cap = StrokeCap.Round
+                )
+            }
+            // LED trio.
+            val ledY = bodyTop + bodyH * 0.665f
+            listOf(Color(0xFFFF4D4D), Color(0xFFF5A623), Color(0xFF2ECC71))
+                .forEachIndexed { i, led ->
+                    val cx = w * (0.213f + i * 0.047f)
+                    drawCircle(led.copy(alpha = 0.30f), w * 0.023f, Offset(cx, ledY))
+                    drawCircle(led, w * 0.0115f, Offset(cx, ledY))
+                    drawCircle(
+                        Color.White.copy(alpha = 0.85f), w * 0.004f,
+                        Offset(cx - w * 0.004f, ledY - w * 0.004f)
+                    )
+                }
+            // Bluetooth mark.
+            val bx = bodyLeft + bodyW * 0.845f
+            val by = bodyTop + bodyH * 0.085f
+            val bs = w * 0.021f
+            val bt = Path().apply {
+                moveTo(bx, by - bs); lineTo(bx, by + bs)
+                moveTo(bx - bs * 0.7f, by - bs * 0.55f)
+                lineTo(bx + bs * 0.7f, by + bs * 0.55f); lineTo(bx, by + bs)
+                moveTo(bx - bs * 0.7f, by + bs * 0.55f)
+                lineTo(bx + bs * 0.7f, by - bs * 0.55f); lineTo(bx, by - bs)
+            }
+            drawPath(
+                bt, cyan.copy(alpha = 0.95f),
+                style = Stroke(
+                    width = w * 0.006f, cap = StrokeCap.Round, join = StrokeJoin.Round
+                )
+            )
+        }
 
-        Text(
-            text = "Powered by ORION",
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
-            color = AISBlue
-        )
+        // ── Bluetooth arcs between dongle and phone ─────────────────
+        for (i in 0..2) {
+            val rw = w * (0.13f + i * 0.085f)
+            drawArc(
+                color = cyan.copy(alpha = 0.85f - i * 0.24f),
+                startAngle = -52f, sweepAngle = 104f, useCenter = false,
+                topLeft = Offset(w * 0.505f - rw / 2f, h * 0.47f - rw / 2f),
+                size = Size(rw, rw),
+                style = Stroke(width = w * 0.009f, cap = StrokeCap.Round)
+            )
+        }
+        drawCircle(cyan, w * 0.010f, Offset(w * 0.505f, h * 0.47f))
+        drawCircle(cyan.copy(alpha = 0.30f), w * 0.024f, Offset(w * 0.505f, h * 0.47f))
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "Connect your OBD-II adapter to begin",
-            style = MaterialTheme.typography.bodySmall,
-            color = CosmicColors.textSecondary,
-            textAlign = TextAlign.Center
-        )
+        // ── Phone (right), slight counter-tilt ──────────────────────
+        rotate(degrees = 5f, pivot = Offset(w * 0.76f, h * 0.50f)) {
+            val phoneLeft = w * 0.635f
+            val phoneTop = h * 0.04f
+            val phoneW = w * 0.25f
+            val phoneH = h * 0.92f
+            // Side buttons.
+            drawRoundRect(
+                color = Color(0xFF9AA3B5),
+                topLeft = Offset(phoneLeft + phoneW - w * 0.002f, phoneTop + phoneH * 0.20f),
+                size = Size(w * 0.008f, phoneH * 0.13f),
+                cornerRadius = CornerRadius(w * 0.004f, w * 0.004f)
+            )
+            drawRoundRect(
+                color = Color(0xFF9AA3B5),
+                topLeft = Offset(phoneLeft + phoneW - w * 0.002f, phoneTop + phoneH * 0.36f),
+                size = Size(w * 0.008f, phoneH * 0.08f),
+                cornerRadius = CornerRadius(w * 0.004f, w * 0.004f)
+            )
+            // Titanium frame.
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFFE3E8F2), Color(0xFF6E7686), Color(0xFFC9D2E0)),
+                    start = Offset(phoneLeft, phoneTop),
+                    end = Offset(phoneLeft + phoneW, phoneTop + phoneH)
+                ),
+                topLeft = Offset(phoneLeft, phoneTop),
+                size = Size(phoneW, phoneH),
+                cornerRadius = CornerRadius(phoneW * 0.16f, phoneW * 0.16f)
+            )
+            // Black bezel.
+            drawRoundRect(
+                color = Color(0xFF05070C),
+                topLeft = Offset(phoneLeft + phoneW * 0.03f, phoneTop + phoneH * 0.015f),
+                size = Size(phoneW * 0.94f, phoneH * 0.97f),
+                cornerRadius = CornerRadius(phoneW * 0.14f, phoneW * 0.14f)
+            )
+            // Screen.
+            val scrLeft = phoneLeft + phoneW * 0.07f
+            val scrTop = phoneTop + phoneH * 0.035f
+            val scrW = phoneW * 0.86f
+            val scrH = phoneH * 0.93f
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFF241547), Color(0xFF0A0D1C), Color(0xFF071826)),
+                    startY = scrTop, endY = scrTop + scrH
+                ),
+                topLeft = Offset(scrLeft, scrTop),
+                size = Size(scrW, scrH),
+                cornerRadius = CornerRadius(phoneW * 0.11f, phoneW * 0.11f)
+            )
+            // Punch-hole camera + status dots.
+            drawCircle(
+                Color(0xFF10141F), phoneW * 0.035f,
+                Offset(phoneLeft + phoneW / 2f, scrTop + scrH * 0.035f)
+            )
+            drawCircle(
+                Color(0xFF2E4A6B), phoneW * 0.016f,
+                Offset(phoneLeft + phoneW / 2f, scrTop + scrH * 0.035f)
+            )
+            for (i in 0..2) {
+                drawCircle(
+                    Color.White.copy(alpha = 0.75f), phoneW * 0.014f,
+                    Offset(scrLeft + scrW * (0.78f + i * 0.09f), scrTop + scrH * 0.035f)
+                )
+            }
+            // On-screen gauge arc + needle.
+            val gaugeC = Offset(phoneLeft + phoneW / 2f, scrTop + scrH * 0.34f)
+            val gaugeR = scrW * 0.34f
+            drawArc(
+                color = Color.White.copy(alpha = 0.16f),
+                startAngle = 150f, sweepAngle = 240f, useCenter = false,
+                topLeft = Offset(gaugeC.x - gaugeR, gaugeC.y - gaugeR),
+                size = Size(gaugeR * 2, gaugeR * 2),
+                style = Stroke(width = phoneW * 0.045f, cap = StrokeCap.Round)
+            )
+            drawArc(
+                brush = Brush.horizontalGradient(listOf(cyan, violet)),
+                startAngle = 150f, sweepAngle = 150f, useCenter = false,
+                topLeft = Offset(gaugeC.x - gaugeR, gaugeC.y - gaugeR),
+                size = Size(gaugeR * 2, gaugeR * 2),
+                style = Stroke(width = phoneW * 0.045f, cap = StrokeCap.Round)
+            )
+            drawLine(
+                Color.White,
+                gaugeC,
+                Offset(gaugeC.x + gaugeR * 0.55f, gaugeC.y - gaugeR * 0.55f),
+                strokeWidth = phoneW * 0.03f, cap = StrokeCap.Round
+            )
+            drawCircle(Color.White, phoneW * 0.045f, gaugeC)
+            // On-screen data rows.
+            for (i in 0..2) {
+                val ry = scrTop + scrH * (0.56f + i * 0.13f)
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.08f),
+                    topLeft = Offset(scrLeft + scrW * 0.10f, ry),
+                    size = Size(scrW * 0.80f, scrH * 0.09f),
+                    cornerRadius = CornerRadius(phoneW * 0.05f, phoneW * 0.05f)
+                )
+                drawCircle(
+                    if (i == 0) Color(0xFF2ECC71) else cyan.copy(alpha = 0.8f),
+                    phoneW * 0.028f,
+                    Offset(scrLeft + scrW * 0.22f, ry + scrH * 0.045f)
+                )
+                drawLine(
+                    Color.White.copy(alpha = 0.55f),
+                    Offset(scrLeft + scrW * 0.34f, ry + scrH * 0.045f),
+                    Offset(scrLeft + scrW * (0.78f - i * 0.10f), ry + scrH * 0.045f),
+                    strokeWidth = phoneW * 0.028f, cap = StrokeCap.Round
+                )
+            }
+            // Screen gloss.
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                    startX = scrLeft, endX = scrLeft + scrW * 0.6f
+                ),
+                topLeft = Offset(scrLeft, scrTop),
+                size = Size(scrW * 0.55f, scrH),
+                cornerRadius = CornerRadius(phoneW * 0.11f, phoneW * 0.11f)
+            )
+        }
     }
 }
 
@@ -315,13 +616,12 @@ private fun DisconnectedContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AdapterPhoneIllustration(modifier = Modifier.fillMaxWidth().height(190.dp))
+        AdapterPhoneIllustration(modifier = Modifier.fillMaxWidth().height(220.dp))
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) { Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFF5A623))); Spacer(Modifier.width(9.dp)); Text(text = "No adapter connected", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(8.dp))
         Text(text = "Plug your adapter into the OBD-II port, turn the ignition on, then scan.", color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(20.dp))
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         OutlinedButton(onClick = onScanVin, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(50)) { Icon(imageVector = Icons.Filled.CameraAlt, contentDescription = null, tint = Color(0xFF2DD4BF)); Spacer(Modifier.width(9.dp)); Text(text = "Scan VIN with Camera", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         TextButton(onClick = { showPortGuide = !showPortGuide }) { Text(text = "Where is my OBD-II port?", color = Color(0xFF2DD4BF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         if (showPortGuide) { Text(text = "Usually under the dashboard on the driver's side, near the steering column or pedals. Look for a 16-pin trapezoid socket.", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp, textAlign = TextAlign.Center); Spacer(Modifier.height(10.dp)) }
