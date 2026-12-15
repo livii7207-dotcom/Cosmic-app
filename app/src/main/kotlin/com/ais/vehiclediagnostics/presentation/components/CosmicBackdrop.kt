@@ -106,7 +106,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             val centre = Offset(size.width / 2f, size.height * 0.50f)
             listOf(0.44f, 0.62f, 0.82f).forEach { f ->
                 drawOval(
-                    color = Color.White.copy(alpha = 0.022f),
+                    color = CosmicTokens.TextPrimary.copy(alpha = 0.022f),
                     topLeft = Offset(
                         centre.x - size.width * f,
                         centre.y - size.width * f * 0.92f
@@ -143,25 +143,25 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                     sin(star.phase * 6.283f + d * 25.133f)
                 if (star.bright > 0.96f) {
                     drawCircle(
-                        Color.White.copy(alpha = 0.08f * twinkle),
+                        CosmicTokens.TextPrimary.copy(alpha = 0.08f * twinkle),
                         star.radius * 3.2f, Offset(x, y)
                     )
                     drawCircle(
-                        Color.White.copy(alpha = 0.70f * twinkle),
+                        CosmicTokens.TextPrimary.copy(alpha = 0.70f * twinkle),
                         star.radius, Offset(x, y)
                     )
                     val arm = star.radius * 5f
                     drawLine(
-                        Color.White.copy(alpha = 0.28f * twinkle),
+                        CosmicTokens.TextPrimary.copy(alpha = 0.28f * twinkle),
                         Offset(x - arm, y), Offset(x + arm, y), 1f
                     )
                     drawLine(
-                        Color.White.copy(alpha = 0.28f * twinkle),
+                        CosmicTokens.TextPrimary.copy(alpha = 0.28f * twinkle),
                         Offset(x, y - arm), Offset(x, y + arm), 1f
                     )
                 } else {
                     drawCircle(
-                        Color.White.copy(
+                        CosmicTokens.TextPrimary.copy(
                             alpha = (0.06f + star.bright * 0.26f) * twinkle
                         ),
                         star.radius, Offset(x, y)

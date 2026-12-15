@@ -82,6 +82,8 @@ fun AISTheme(
     darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    // Screens draw with CosmicTokens — flip those too, or Light does nothing.
+    CosmicTokens.applyTheme(darkTheme)
     val colorScheme = if (darkTheme) AIS_DarkColorScheme else AIS_LightColorScheme
     val palette = if (darkTheme) CosmicDarkPalette else CosmicLightPalette
     val view = LocalView.current

@@ -606,7 +606,7 @@ private fun KeyInfoDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141826),
+        containerColor = CosmicTokens.BackgroundBottom,
         title = {
             Text(
                 "Which cars can it program a key for?",
@@ -715,7 +715,7 @@ private fun HandshakeDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141826),
+        containerColor = CosmicTokens.BackgroundBottom,
         title = {
             Text(
                 "Immobilizer Handshake",
@@ -915,7 +915,7 @@ private fun ClearConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141826),
+        containerColor = CosmicTokens.BackgroundBottom,
         title = { Text(title, color = CosmicTokens.TextPrimary, fontWeight = FontWeight.Bold) },
         text = { Text(message, color = CosmicTokens.TextSecondary, fontSize = 14.sp) },
         confirmButton = {

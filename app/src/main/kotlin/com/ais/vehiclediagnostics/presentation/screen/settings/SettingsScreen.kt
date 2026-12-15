@@ -22,14 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -44,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,7 +55,7 @@ import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 /**
  * Settings — Liv's mockup: slim list rows, smoked glass, minimal
  * words. Each row expands in place to the real controls that were
- * already here (adapter, notifications, appearance, gas price,
+ * already here (adapter, notifications, battery, appearance,
  * legal, about, crash record); every toggle and action still works
  * exactly as before.
  */
@@ -128,7 +124,17 @@ fun SettingsScreen(
                 checked = state.backgroundConnectionEnabled,
                 onCheckedChange = { viewModel.setBackgroundConnectionEnabled(it) }
             )
-            Spacer(Modifier.height(14.dp))
+        }
+
+        // ── Battery ───────────────────────────────────────────────────
+        Spacer(Modifier.height(10.dp))
+        SettingsRow(
+            title = "Battery",
+            detail = "Keep Cosmic running in the background",
+            color = CosmicTokens.Amber,
+            expanded = expanded == "battery",
+            onToggle = { toggle("battery") }
+        ) {
             Text(
                 "Locking your phone is fine — scans, key programming and " +
                     "trips keep running. For long sessions, exempt Cosmic " +
@@ -213,50 +219,6 @@ fun SettingsScreen(
                     "adapter is connected.",
                 checked = state.autoSanitizeEnabled,
                 onCheckedChange = { viewModel.setAutoSanitize(it) }
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-
-        // ── ORION Voice & Units ───────────────────────────────────────
-        SettingsRow(
-            title = "ORION Voice & Units",
-            detail = if (state.gasPriceText.isBlank()) "Talk to ORION · gas price"
-            else "Gas $${state.gasPriceText}/gal",
-            color = CosmicTokens.AccentViolet,
-            expanded = expanded == "orion",
-            onToggle = { toggle("orion") }
-        ) {
-            SettingsAction("Talk to ORION") { navController.navigate("assistant") }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Gas price",
-                color = CosmicTokens.TextPrimary,
-                fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "What you pay per gallon. Used only to show what each trip cost.",
-                color = CosmicTokens.TextSecondary, fontSize = 12.sp
-            )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = state.gasPriceText,
-                onValueChange = { viewModel.setGasPrice(it) },
-                label = { Text("Price per gallon ($)") },
-                placeholder = { Text("e.g. 3.49") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = CosmicTokens.TextPrimary,
-                    unfocusedTextColor = CosmicTokens.TextPrimary,
-                    focusedLabelColor = CosmicTokens.TextSecondary,
-                    unfocusedLabelColor = CosmicTokens.TextTertiary,
-                    focusedBorderColor = CosmicTokens.AccentViolet,
-                    unfocusedBorderColor = CosmicTokens.CardBorder,
-                    cursorColor = CosmicTokens.AccentCyan
-                )
             )
         }
         Spacer(Modifier.height(10.dp))

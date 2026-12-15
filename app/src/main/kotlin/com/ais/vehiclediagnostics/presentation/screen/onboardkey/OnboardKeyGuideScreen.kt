@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +31,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -82,8 +91,9 @@ fun OnboardKeyGuideScreen(
     ) {
         when (state.phase) {
             Phase.PLUG_IN -> {
-                BigPicture("🔌", "Plug the little plug into the car",
-                    "It goes in the slot under the steering wheel. Push it in until it clicks — this screen changes by itself.", pulsing = true)
+                BigPicture("", "Plug the OBD2 adapter into the car",
+                    "It goes in the OBD2 port under the steering wheel. Push it in until it clicks — this screen changes by itself.",
+                    pulsing = true, obdPlug = true)
                 if (state.message.isNotBlank()) {
                     Spacer(Modifier.height(14.dp))
                     Text(state.message, color = CosmicTokens.Amber, fontSize = 14.sp,
@@ -93,7 +103,7 @@ fun OnboardKeyGuideScreen(
                     PrimaryButton("Try again") { viewModel.readCar() }
                 }
                 Spacer(Modifier.height(14.dp))
-                SecondaryButton("No plug? Pick my make") { viewModel.pickManually() }
+                SecondaryButton("No adapter? Pick my make") { viewModel.pickManually() }
                 Spacer(Modifier.height(10.dp))
                 Text("These guides use the car's own built-in key learning, from the owner's manual. " +
                     "Most need a working key you already have.",
@@ -342,7 +352,7 @@ private fun WaitTimer(totalSeconds: Int, resetKey: String, onFinished: () -> Uni
 }
 
 @Composable
-private fun BigPicture(icon: String, title: String, detail: String, pulsing: Boolean = false) {
+private fun BigPicture(icon: String, title: String, detail: String, pulsing: Boolean = false, obdPlug: Boolean = false) {
     val alpha = if (pulsing) {
         val transition = rememberInfiniteTransition(label = "pulse")
         val a by transition.animateFloat(
@@ -357,7 +367,12 @@ private fun BigPicture(icon: String, title: String, detail: String, pulsing: Boo
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(icon, fontSize = 110.sp, modifier = Modifier.graphicsLayer(alpha = alpha))
+        if (obdPlug) {
+            ObdPlugPicture(Modifier.size(width = 190.dp, height = 170.dp)
+                .graphicsLayer(alpha = alpha))
+        } else {
+            Text(icon, fontSize = 110.sp, modifier = Modifier.graphicsLayer(alpha = alpha))
+        }
         Spacer(Modifier.height(14.dp))
         Text(title, color = CosmicTokens.TextPrimary, fontSize = 27.sp,
             fontWeight = FontWeight.Bold, lineHeight = 34.sp,
@@ -412,5 +427,117 @@ private fun SecondaryButton(label: String, onClick: () -> Unit) {
     ) {
         Text(label, color = CosmicTokens.TextPrimary, fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * A real OBD-II adapter, drawn: glossy dongle body with label and LED
+ * trio, neck collar, and the trapezoidal 16-pin connector with two
+ * rows of gold pins. (Not a wall-outlet plug.)
+ */
+@Composable
+private fun ObdPlugPicture(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        rotate(degrees = -14f, pivot = Offset(cx, h / 2f)) {
+            // Floor shadow
+            drawOval(
+                Color.Black.copy(alpha = 0.35f),
+                topLeft = Offset(cx - w * 0.34f, h * 0.90f),
+                size = Size(w * 0.68f, h * 0.07f)
+            )
+            // Dongle body — tapered glossy shell
+            val body = Path().apply {
+                moveTo(cx - w * 0.20f, h * 0.06f)
+                lineTo(cx + w * 0.20f, h * 0.06f)
+                lineTo(cx + w * 0.26f, h * 0.52f)
+                lineTo(cx - w * 0.26f, h * 0.52f)
+                close()
+            }
+            drawPath(body, Brush.horizontalGradient(
+                listOf(Color(0xFF3A3F4C), Color(0xFF14161D), Color(0xFF2A2E3A)),
+                startX = cx - w * 0.26f, endX = cx + w * 0.26f))
+            drawPath(body, Color.White.copy(alpha = 0.18f),
+                style = Stroke(width = 1.5f))
+            // Grip ridges
+            for (i in 0..3) {
+                val y = h * (0.13f + i * 0.045f)
+                drawLine(Color.White.copy(alpha = 0.10f),
+                    Offset(cx - w * 0.17f, y), Offset(cx + w * 0.17f, y),
+                    strokeWidth = 3f, cap = StrokeCap.Round)
+            }
+            // Label plate with violet/cyan stripe
+            drawRoundRect(
+                Brush.verticalGradient(listOf(Color(0xFF232733), Color(0xFF171B26))),
+                topLeft = Offset(cx - w * 0.16f, h * 0.33f),
+                size = Size(w * 0.32f, h * 0.15f),
+                cornerRadius = CornerRadius(8f, 8f))
+            drawRoundRect(
+                Brush.horizontalGradient(
+                    listOf(CosmicTokens.AccentViolet, CosmicTokens.AccentCyan)),
+                topLeft = Offset(cx - w * 0.16f, h * 0.33f),
+                size = Size(w * 0.32f, h * 0.028f),
+                cornerRadius = CornerRadius(8f, 8f))
+            for (i in 0..1) {
+                val y = h * (0.405f + i * 0.035f)
+                drawLine(Color.White.copy(alpha = 0.45f),
+                    Offset(cx - w * 0.12f, y),
+                    Offset(cx + w * (0.12f - i * 0.05f), y),
+                    strokeWidth = 3f, cap = StrokeCap.Round)
+            }
+            // LED trio
+            listOf(Color(0xFFF87171), Color(0xFFFBBF24), Color(0xFF34D399))
+                .forEachIndexed { i, c ->
+                    val lx = cx + (i - 1) * w * 0.11f
+                    drawCircle(c.copy(alpha = 0.25f), w * 0.035f, Offset(lx, h * 0.545f))
+                    drawCircle(c, w * 0.020f, Offset(lx, h * 0.545f))
+                }
+            // Neck collar
+            drawRoundRect(
+                Brush.horizontalGradient(
+                    listOf(Color(0xFF2A2E3A), Color(0xFF101218), Color(0xFF2A2E3A)),
+                    startX = cx - w * 0.22f, endX = cx + w * 0.22f),
+                topLeft = Offset(cx - w * 0.22f, h * 0.58f),
+                size = Size(w * 0.44f, h * 0.07f),
+                cornerRadius = CornerRadius(6f, 6f))
+            // Trapezoidal 16-pin OBD-II connector
+            val plug = Path().apply {
+                moveTo(cx - w * 0.30f, h * 0.65f)
+                lineTo(cx + w * 0.30f, h * 0.65f)
+                lineTo(cx + w * 0.24f, h * 0.88f)
+                lineTo(cx - w * 0.24f, h * 0.88f)
+                close()
+            }
+            drawPath(plug, Brush.horizontalGradient(
+                listOf(Color(0xFF333845), Color(0xFF191C24), Color(0xFF2C303C)),
+                startX = cx - w * 0.30f, endX = cx + w * 0.30f))
+            drawPath(plug, Color.White.copy(alpha = 0.22f),
+                style = Stroke(width = 1.5f))
+            // Recessed cavity
+            val cavity = Path().apply {
+                moveTo(cx - w * 0.24f, h * 0.695f)
+                lineTo(cx + w * 0.24f, h * 0.695f)
+                lineTo(cx + w * 0.195f, h * 0.845f)
+                lineTo(cx - w * 0.195f, h * 0.845f)
+                close()
+            }
+            drawPath(cavity, Color(0xFF07080C))
+            // Two rows of eight gold pins
+            for (row in 0..1) {
+                val y = h * (0.735f + row * 0.07f)
+                val inset = w * (0.185f - row * 0.012f)
+                for (i in 0..7) {
+                    val x = cx - inset + (2f * inset) * i / 7f
+                    drawRoundRect(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFFF6D57A), Color(0xFFB8860B))),
+                        topLeft = Offset(x - w * 0.011f, y - h * 0.016f),
+                        size = Size(w * 0.022f, h * 0.032f),
+                        cornerRadius = CornerRadius(2f, 2f))
+                }
+            }
+        }
     }
 }

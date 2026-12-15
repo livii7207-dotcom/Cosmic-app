@@ -41,7 +41,6 @@ import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.components.CheckState
 import com.ais.vehiclediagnostics.presentation.components.ChecklistItem
 import com.ais.vehiclediagnostics.presentation.components.GradientPrimaryButton
-import com.ais.vehiclediagnostics.presentation.components.KeyCoverageCard
 import com.ais.vehiclediagnostics.presentation.components.KeyFobHero
 import com.ais.vehiclediagnostics.presentation.components.ReadinessChecklist
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
@@ -120,9 +119,6 @@ fun PayPerKeyScreen(
                     )
                 }
             }
-
-            // Honest coverage: who can actually get a key programmed.
-            KeyCoverageCard()
 
             // Legal, before any programming: terms, privacy and the
             // key-programming risks, in plain English.
