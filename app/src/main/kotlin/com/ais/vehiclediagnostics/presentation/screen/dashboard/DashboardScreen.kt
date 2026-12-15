@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -68,6 +70,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +88,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -99,6 +103,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -128,6 +133,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.launch
 
 // ── Home — Liv's design (Dec 12, 2026), built as drawn ─────────────────────
@@ -2075,7 +2082,7 @@ private fun AskOrionCapsule(
                 .width(44.dp)
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(Color.White.copy(alpha = 0.25f))
+                .background(CosmicTokens.TextTertiary.copy(alpha = 0.5f))
         )
         Spacer(Modifier.height(8.dp))
         Row(
@@ -2165,7 +2172,7 @@ private fun GarageDrawer(
             .fillMaxWidth()
             .fillMaxHeight(0.82f)
             .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
-            .background(Color(0xF20B0D16))
+            .background(CosmicTokens.BackgroundBottom.copy(alpha = 0.97f))
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
             .statusBarsPadding()
             .pointerInput(Unit) {
@@ -2467,6 +2474,27 @@ private fun OrionUtilitySheet(
 ) {
     var query by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
+    // Chat-style: the message lands at the bottom of the sheet first,
+    // sliding up, then ORION chat opens with it.
+    val sentMessages = remember { mutableStateListOf<String>() }
+    val sheetScroll = rememberScrollState()
+    val sheetScope = rememberCoroutineScope()
+    fun send(text: String) {
+        val t = text.trim()
+        if (t.isBlank()) return
+        sentMessages.add(t)
+        query = ""
+        sheetScope.launch {
+            delay(550)
+            onAskOrion(t)
+        }
+    }
+    LaunchedEffect(sentMessages.size) {
+        if (sentMessages.isNotEmpty()) {
+            delay(60)
+            sheetScroll.animateScrollTo(sheetScroll.maxValue)
+        }
+    }
     val scan = uiState.scanResult
     val dtcInQuery = remember(query) {
         Regex("""\b[PCBU][0-9]{4}\b""", RegexOption.IGNORE_CASE)
@@ -2479,10 +2507,10 @@ private fun OrionUtilitySheet(
             .fillMaxWidth()
             .fillMaxHeight(0.86f)
             .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-            .background(Color(0xF20B0D16))
+            .background(CosmicTokens.BackgroundBottom.copy(alpha = 0.97f))
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 12.dp)
     ) {
         // Grab handle — drag down to dismiss (interruptible sheet).
@@ -2506,7 +2534,7 @@ private fun OrionUtilitySheet(
                     .width(44.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.25f))
+                    .background(CosmicTokens.TextTertiary.copy(alpha = 0.5f))
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2543,37 +2571,21 @@ private fun OrionUtilitySheet(
         )
         Spacer(Modifier.height(14.dp))
 
-        // Instant search: codes, tools, or ask ORION.
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = {
-                Text("Search codes, tools, or ask ORION…", color = CosmicTokens.TextTertiary)
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = {
-                if (query.isNotBlank()) onAskOrion(query.trim())
-            }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = CosmicTokens.TextPrimary,
-                unfocusedTextColor = CosmicTokens.TextPrimary,
-                focusedBorderColor = CosmicTokens.AccentViolet,
-                unfocusedBorderColor = CosmicTokens.CardBorder,
-                focusedContainerColor = CosmicTokens.SmokedGlass,
-                unfocusedContainerColor = CosmicTokens.SmokedGlass,
-                cursorColor = CosmicTokens.AccentCyan
-            ),
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.fillMaxWidth()
-        )
+        // Scrollable middle: suggestions, resets, clear codes, and
+        // sent messages landing at the bottom. The talk/ask bar is
+        // pinned under this, like the home capsule.
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(sheetScroll)
+        ) {
         if (dtcInQuery != null) {
             Spacer(Modifier.height(10.dp))
             SheetActionRow(
                 title = "Look up code $dtcInQuery",
                 subtitle = "What it means, likely causes, what to check",
                 accent = CosmicTokens.Amber,
-                onClick = { onAskOrion("Explain code $dtcInQuery") }
+                onClick = { send("Explain code $dtcInQuery") }
             )
         } else if (query.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
@@ -2581,17 +2593,9 @@ private fun OrionUtilitySheet(
                 title = "Ask ORION: ${query.trim()}",
                 subtitle = "Instant answer in chat",
                 accent = CosmicTokens.AccentCyan,
-                onClick = { onAskOrion(query.trim()) }
+                onClick = { send(query) }
             )
         }
-
-        Spacer(Modifier.height(14.dp))
-        SheetActionRow(
-            title = "Talk to ORION",
-            subtitle = "Voice chat — just talk, ORION talks back",
-            accent = CosmicTokens.AccentCyan,
-            onClick = onTalk
-        )
 
         Spacer(Modifier.height(18.dp))
         DrawerLabel("SUGGESTED")
@@ -2615,7 +2619,7 @@ private fun OrionUtilitySheet(
                         .clip(RoundedCornerShape(50))
                         .background(CosmicTokens.SmokedGlass)
                         .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
-                        .clickable { onAskOrion(prompt) }
+                        .clickable { send(prompt) }
                         .padding(horizontal = 14.dp, vertical = 9.dp)
                 )
             }
@@ -2695,7 +2699,7 @@ private fun OrionUtilitySheet(
                 title = "Scan first",
                 subtitle = "Codes haven't been read yet, so there's nothing to clear",
                 accent = CosmicTokens.TextSecondary,
-                onClick = { onAskOrion("Scan my car for fault codes") }
+                onClick = { send("Scan my car for fault codes") }
             )
             scan.totalDTCs == 0 -> DrawerEmpty("No fault codes to clear — last scan was clean.")
             else -> SheetActionRow(
@@ -2707,7 +2711,87 @@ private fun OrionUtilitySheet(
                 onClick = { if (!uiState.isClearing) showClearConfirm = true }
             )
         }
+        // Sent messages come in from the bottom, newest last.
+        sentMessages.forEach { message ->
+            Spacer(Modifier.height(10.dp))
+            SentMessageBubble(message)
+        }
         Spacer(Modifier.height(16.dp))
+        }
+
+        // Talk / ask bar pinned to the bottom, same capsule as home:
+        // type and send, or tap the mic to talk to ORION.
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .shadow(
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(50),
+                    ambientColor = CosmicTokens.AccentCyan.copy(alpha = 0.35f),
+                    spotColor = CosmicTokens.AccentViolet.copy(alpha = 0.55f)
+                )
+                .clip(RoundedCornerShape(50))
+                .background(CosmicTokens.SmokedGlass)
+                .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = CosmicTokens.AccentTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text(
+                        "Ask ORION anything…",
+                        color = CosmicTokens.TextSecondary,
+                        fontSize = 15.sp
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = CosmicTokens.TextPrimary, fontSize = 15.sp
+                    ),
+                    cursorBrush = SolidColor(CosmicTokens.AccentCyan),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send(query) }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onTalk),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Mic,
+                    contentDescription = "Talk to ORION",
+                    tint = CosmicTokens.AccentCyan,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(CosmicTokens.AccentGradient)
+                    .clickable { send(query) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("↑", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 
     // Emissions readiness confirmation — never clear on the first tap.
@@ -2726,7 +2810,7 @@ private fun OrionUtilitySheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                    .background(Color(0xF20B0D16))
+                    .background(CosmicTokens.BackgroundBottom.copy(alpha = 0.97f))
                     .border(1.dp, CosmicTokens.Amber.copy(alpha = 0.45f),
                         RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                     .navigationBarsPadding()
@@ -2794,6 +2878,37 @@ private fun OrionUtilitySheet(
                 Spacer(Modifier.height(8.dp))
             }
         }
+    }
+}
+
+/** A sent message sliding up into the bottom of the sheet. */
+@Composable
+private fun SentMessageBubble(message: String) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(300),
+        label = "sent_bubble"
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        Text(
+            message,
+            color = Color(0xFF0B0E14),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = progress
+                    translationY = (1f - progress) * 48f
+                }
+                .clip(RoundedCornerShape(18.dp))
+                .background(CosmicTokens.AccentGradient)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        )
     }
 }
 
