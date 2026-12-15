@@ -13,6 +13,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -44,7 +48,10 @@ fun ChatHistory(
     messages: List<ChatMessage>,
     modifier: Modifier = Modifier,
     isTyping: Boolean = false,
-    onOrionAction: (String) -> Unit = {}
+    onOrionAction: (String) -> Unit = {},
+    speakingMessageId: String? = null,
+    isSpeaking: Boolean = false,
+    onListen: (ChatMessage) -> Unit = {}
 ) {
     if (messages.isEmpty()) {
         Box(
@@ -86,6 +93,8 @@ fun ChatHistory(
                 ChatBubble(
                     message = message,
                     onOrionAction = onOrionAction,
+                    isSpeakingThis = isSpeaking && speakingMessageId == message.id,
+                    onListen = { onListen(message) },
                     streamText = message.timestamp == streamingTimestamp,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(280, easing = EaseOutCubic),
@@ -102,7 +111,9 @@ fun ChatBubble(
     message: ChatMessage,
     modifier: Modifier = Modifier,
     streamText: Boolean = false,
-    onOrionAction: (String) -> Unit = {}
+    onOrionAction: (String) -> Unit = {},
+    isSpeakingThis: Boolean = false,
+    onListen: () -> Unit = {}
 ) {
     val isUser = message.role == MessageRole.USER
     val shape = RoundedCornerShape(
@@ -207,6 +218,31 @@ fun ChatBubble(
                     CarVisualDetector.detect(message.content)?.let { visual ->
                         Spacer(Modifier.height(10.dp))
                         CarVisualCard(visual)
+                    }
+                    if (message.content.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onListen() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isSpeakingThis) Icons.Default.Stop
+                                    else Icons.Default.VolumeUp,
+                                contentDescription = if (isSpeakingThis)
+                                    "Stop listening" else "Listen to this message",
+                                tint = BubbleCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isSpeakingThis) "Stop" else "Listen",
+                                color = BubbleCyan,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }

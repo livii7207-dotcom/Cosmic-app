@@ -219,6 +219,10 @@ fun AssistantScreen(
     val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
     ) { uris -> copyAttachments(uris) }
+    // "+" menu Upload: pics, documents and videos in one picker.
+    val uploadPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
+    ) { uris -> copyAttachments(uris) }
     val docPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> copyAttachments(uris) }
@@ -309,7 +313,10 @@ fun AssistantScreen(
                 messages = state.messages,
                 isTyping = state.isTyping,
                 modifier = Modifier.weight(1f),
-                onOrionAction = { viewModel.onOrionAction(it) }
+                onOrionAction = { viewModel.onOrionAction(it) },
+                speakingMessageId = state.speakingMessageId,
+                isSpeaking = state.voiceState.isSpeaking,
+                onListen = { viewModel.toggleListen(it) }
             )
             if (isEmptyState) {
                 Row(
@@ -417,18 +424,13 @@ fun AssistantScreen(
                         if (liveViewOn) askWithLiveView(state.inputText)
                         else viewModel.sendMessage()
                     },
-                    onCameraClick = { toggleLiveView() },
                     liveViewOn = liveViewOn,
-                    onAttachClick = { showAttachMenu = true },
+                    onAttachmentsClick = { showAttachMenu = true },
+                    onLiveCameraClick = { toggleLiveView() },
+                    onUploadClick = { uploadPicker.launch("*/*") },
                     isLoading = state.isTyping,
-                    isMuted = state.isMuted,
                     onMicClick = onMicClick,
-                    onToggleMute = {
-                        viewModel.toggleMute()
-                        if (!state.isMuted) viewModel.stopSpeaking()
-                    },
                     isSpeaking = state.voiceState.isSpeaking,
-                    onStopSpeaking = { viewModel.stopSpeaking() },
                     isListening = state.voiceState.inputState == VoiceInputState.LISTENING,
                     partialText = state.voiceState.recognizedText
                 )

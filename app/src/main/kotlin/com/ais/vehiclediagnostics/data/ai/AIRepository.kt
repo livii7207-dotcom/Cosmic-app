@@ -266,61 +266,82 @@ class AIRepository @Inject constructor(
     }
 
     /**
-     * Calls the Gemini API with automatic retry on HTTP 429 (rate limit).
-     * Retries up to 4 times with exponential backoff: 2s, 4s, 8s, 16s.
-     * Never surfaces 429 to the user — just waits and retries transparently.
+     * Honest, useful 429 message. A 429 means the quota on Liv's
+     * API key/project is used up (per-minute or free-tier daily),
+     * not that the app or key is broken.
      */
-    private suspend fun callWithRetry(block: suspend () -> GeminiResponse): GeminiResponse {
-        // Only rate-limit/unavailable retry, twice. Retrying every
-        // generic error 5 times (each up to the 60s read timeout) left
-        // the thinking dots spinning for minutes with no answer.
-        val backoffMs = longArrayOf(1_500, 4_000)
-        for (i in backoffMs.indices) {
+    private val rateLimitMessage =
+        "ORION's AI quota is used up right now (HTTP 429) — that's the " +
+            "limit on the API key, not your phone or the app. On the free " +
+            "tier it usually resets at midnight Pacific, and per-minute " +
+            "limits clear in about a minute. What still works without " +
+            "the AI: 'scan my car', 'live data', 'check my battery' and " +
+            "'clear my codes' with your adapter connected, plus every " +
+            "service page. For more AI answers, enable billing / raise " +
+            "the quota for this key in Google AI Studio."
+
+    /** Error/status messages must never be resent as history: they
+     *  waste quota and teach the model to repeat them. */
+    private fun cleanHistory(history: List<ChatMessage>): List<ChatMessage> =
+        history.filter { msg ->
+            val c = msg.content
+            c.isNotBlank() &&
+                !c.contains("HTTP 429") &&
+                !c.contains("rate-limited", ignoreCase = true) &&
+                !c.contains("quota is used up", ignoreCase = true) &&
+                !c.contains("AI key isn't set") &&
+                !c.contains("No internet", ignoreCase = true) &&
+                !c.contains("empty reply from the AI") &&
+                !c.contains("AI rejected the request") &&
+                !c.contains("AI service returned an error")
+        }.takeLast(12)
+
+    /**
+     * One logical AI call, quota-friendly. The old code retried a
+     * 429 three times on the same model+grounding, burning quota
+     * and still failing. Now each step is tried ONCE, cheapest
+     * first after the preferred attempt:
+     *  1. preferred model + Google Search grounding
+     *  2. preferred model, no grounding (separate/lower quota)
+     *  3. lighter flash-lite model, no grounding
+     *  4. flash-lite-latest alias, no grounding
+     * 429/503/404 move to the next step (honouring Retry-After,
+     * capped so ORION never hangs); 400 with tools drops grounding.
+     */
+    private suspend fun callGemini(request: GeminiRequest): GeminiResponse {
+        val attempts = mutableListOf<Pair<String, GeminiRequest>>()
+        if (request.tools != null && !searchGroundingUnavailable) {
+            attempts += BuildConfig.AI_MODEL to request
+        }
+        attempts += BuildConfig.AI_MODEL to request.copy(tools = null)
+        attempts += "gemini-2.5-flash-lite" to request.copy(tools = null)
+        attempts += "gemini-flash-lite-latest" to request.copy(tools = null)
+        var lastError: retrofit2.HttpException? = null
+        for ((model, req) in attempts.distinctBy { it.first + (it.second.tools != null) }) {
             try {
-                return block()
+                return apiService.generateContent(model, BuildConfig.AI_API_KEY, req)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: retrofit2.HttpException) {
-                val code = e.code()
-                if (code == 429 || code == 503) delay(backoffMs[i]) else throw e
-            }
-        }
-        return block()
-    }
-
-    /** True once a request had to drop search grounding (key/tier). */
-    @Volatile var searchGroundingUnavailable: Boolean = false
-        private set
-
-    /**
-     * One generateContent call with Google Search grounding. If the
-     * key/tier rejects the search tool (HTTP 400), retry once without
-     * it so ORION still answers — and remember, so the UI can say
-     * search isn't available on this key instead of pretending.
-     */
-    private suspend fun callGemini(request: GeminiRequest): GeminiResponse {
-        return try {
-            // BUG FIX (crash when texting ORION): this used to call
-            // callGemini(request) — itself — recursing until
-            // StackOverflowError killed the app on every AI text.
-            // StackOverflowError is an Error, not an Exception, so
-            // none of the catch (Exception) guards caught it.
-            callWithRetry {
-                apiService.generateContent(
-                    BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request
-                )
-            }
-        } catch (e: retrofit2.HttpException) {
-            if (e.code() == 400 && request.tools != null) {
-                searchGroundingUnavailable = true
-                callWithRetry {
-                    apiService.generateContent(
-                        BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY,
-                        request.copy(tools = null)
-                    )
+                lastError = e
+                when (e.code()) {
+                    400 -> if (req.tools != null) {
+                        searchGroundingUnavailable = true
+                        continue
+                    } else throw e
+                    429, 503, 404 -> {
+                        val retryAfterSec = e.response()?.headers()
+                            ?.get("Retry-After")?.toLongOrNull()
+                        if (retryAfterSec != null && retryAfterSec in 1..5) {
+                            delay(retryAfterSec * 1000)
+                        }
+                        continue
+                    }
+                    else -> throw e
                 }
-            } else throw e
+            }
         }
+        throw lastError ?: IllegalStateException("ORION could not reach the AI.")
     }
 
     private fun groundingSources(response: GeminiResponse): List<String> =
@@ -350,9 +371,8 @@ class AIRepository @Inject constructor(
         }
 
         try {
-            // Keep last 40 messages (20 exchanges) — enough context without bloating tokens
-            val trimmedHistory = if (conversationHistory.size > 40)
-                conversationHistory.takeLast(40) else conversationHistory
+            // Small, clean history: fewer tokens, no error echoes.
+            val trimmedHistory = cleanHistory(conversationHistory)
 
             val contents = buildList {
                 // Vehicle context injected as opening exchange when starting fresh
@@ -393,7 +413,7 @@ class AIRepository @Inject constructor(
         } catch (e: Exception) {
             val msg = when {
                 e is retrofit2.HttpException && e.code() == 429 ->
-                    "ORION is still rate-limited after retrying. Wait a minute and try again."
+                    rateLimitMessage
                 e is retrofit2.HttpException ->
                     "API error ${e.code()}: ${e.message()}"
                 e is java.net.UnknownHostException || e is java.net.ConnectException ->
@@ -485,8 +505,8 @@ class AIRepository @Inject constructor(
             systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
             // Free-form chat keeps context: recent turns go along so
             // follow-ups ("what about that one?") make sense.
-            contents = history.takeLast(20).dropWhile { it.role != MessageRole.USER }.map { msg ->
-                GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content)))
+            contents = cleanHistory(history).dropWhile { it.role != MessageRole.USER }.map { msg ->
+                GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content.take(2000))))
             } + GeminiContent(
                 "user",
                 listOf(GeminiPart(userContent)) + extraParts + listOfNotNull(
@@ -513,7 +533,7 @@ class AIRepository @Inject constructor(
             throw IllegalStateException(
                 when (e.code()) {
                     400, 401, 403 -> "The AI rejected the request (HTTP ${e.code()}). The API key in this build may be missing or invalid."
-                    429 -> "The AI is rate-limited right now (HTTP 429). Wait a minute and try again."
+                    429 -> rateLimitMessage
                     else -> "The AI service returned an error (HTTP ${e.code()}). Try again in a bit."
                 }
             )

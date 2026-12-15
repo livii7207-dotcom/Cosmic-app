@@ -49,7 +49,9 @@ data class AssistantUiState(
     val mechanicSummary: String? = null,
     val isBuildingSummary: Boolean = false,
     /** Route ORION asked the screen to open (action buttons). */
-    val pendingRoute: String? = null
+    val pendingRoute: String? = null,
+    /** Id of the ORION message being read aloud via its Listen button. */
+    val speakingMessageId: String? = null
 )
 
 @HiltViewModel
@@ -1505,6 +1507,20 @@ class AssistantViewModel @Inject constructor(
 
     fun stopSpeaking() {
         voiceManager.stopSpeaking()
+        _uiState.update { it.copy(speakingMessageId = null) }
+    }
+
+    /** Listen button under an ORION message: tap reads that
+     *  message aloud, tap again stops. Per-message, no global mute. */
+    fun toggleListen(message: ChatMessage) {
+        if (_uiState.value.speakingMessageId == message.id &&
+            _uiState.value.voiceState.isSpeaking
+        ) {
+            stopSpeaking()
+        } else {
+            _uiState.update { it.copy(speakingMessageId = message.id) }
+            runCatching { voiceManager.speak(message.content) }
+        }
     }
 
     fun clearConversation() {

@@ -35,17 +35,17 @@ fun InputBar(
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     isLoading: Boolean = false,
-    isMuted: Boolean = false,
     onMicClick: () -> Unit,
-    onToggleMute: () -> Unit,
     isSpeaking: Boolean = false,
-    onStopSpeaking: () -> Unit,
     isListening: Boolean = false,
     partialText: String = "",
-    onCameraClick: (() -> Unit)? = null,
     liveViewOn: Boolean = false,
-    onAttachClick: (() -> Unit)? = null
+    // "+" menu (left): Attachments / Live camera / Upload.
+    onAttachmentsClick: (() -> Unit)? = null,
+    onLiveCameraClick: (() -> Unit)? = null,
+    onUploadClick: (() -> Unit)? = null
 ) {
+    var showPlusMenu by remember { mutableStateOf(false) }
     val t = rememberInfiniteTransition(label = "input_glow")
 
     // Border glow is static alpha: animating it by delegate
@@ -87,52 +87,63 @@ fun InputBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Live view camera — ORION sees what the camera sees.
-            if (onCameraClick != null) {
+            // "+" on the left — little menu: Attachments, Live
+            // camera, Upload (pics, documents, videos). No separate
+            // camera/paperclip/speaker buttons in the bar (Liv).
+            Box {
                 IconButton(
-                    onClick = onCameraClick,
-                    modifier = Modifier.size(36.dp)
+                    onClick = { showPlusMenu = true },
+                    modifier = Modifier.size(36.dp),
+                    enabled = !isLoading
                 ) {
                     Icon(
-                        imageVector = if (liveViewOn) Icons.Default.Videocam else Icons.Default.VideocamOff,
-                        contentDescription = if (liveViewOn) "Turn live view off" else "Turn live view on",
-                        tint = if (liveViewOn) Color(0xFFE5484D) else AISBlue,
-                        modifier = Modifier.size(21.dp)
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Attachments, live camera and upload",
+                        tint = AISBlue,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
-            }
-
-            // Attach pics / videos / documents for ORION to analyse.
-            if (onAttachClick != null) {
-                IconButton(onClick = onAttachClick, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.AttachFile,
-                        contentDescription = "Attach photo, video or document",
-                        tint = AISBlue, modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            // Mic button — pulses red when listening
-            IconButton(
-                onClick = onMicClick,
-                modifier = Modifier.size(36.dp),
-                enabled = !isLoading
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Voice input",
-                    tint = when {
-                        isListening -> StatusCritical
-                        isSpeaking  -> AISViolet
-                        else        -> AISBlue
-                    },
-                    modifier = Modifier
-                        .size(20.dp)
-                        .graphicsLayer {
-                            alpha = if (isListening) micPulse.value else 1f
+                DropdownMenu(
+                    expanded = showPlusMenu,
+                    onDismissRequest = { showPlusMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Attachments") },
+                        leadingIcon = {
+                            Icon(Icons.Default.AttachFile, contentDescription = null)
+                        },
+                        onClick = {
+                            showPlusMenu = false
+                            onAttachmentsClick?.invoke()
                         }
-                )
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(if (liveViewOn) "Live camera: on" else "Live camera")
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (liveViewOn) Icons.Default.Videocam
+                                else Icons.Default.VideocamOff,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showPlusMenu = false
+                            onLiveCameraClick?.invoke()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Upload pics, documents, videos") },
+                        leadingIcon = {
+                            Icon(Icons.Default.UploadFile, contentDescription = null)
+                        },
+                        onClick = {
+                            showPlusMenu = false
+                            onUploadClick?.invoke()
+                        }
+                    )
+                }
             }
 
             // Text input field — explicit colours so typed text and
@@ -187,17 +198,26 @@ fun InputBar(
                 )
             }
 
-            // Mute toggle
+            // Microphone — talk with ORION, inline in this chat.
+            // Pulses red while listening; tap again to finish/send.
             IconButton(
-                onClick = onToggleMute,
+                onClick = onMicClick,
                 modifier = Modifier.size(36.dp),
                 enabled = !isLoading
             ) {
                 Icon(
-                    imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                    contentDescription = "Toggle mute",
-                    tint = if (isMuted) StatusCritical else AISBlue,
-                    modifier = Modifier.size(20.dp)
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Talk with ORION",
+                    tint = when {
+                        isListening -> StatusCritical
+                        isSpeaking  -> AISViolet
+                        else        -> AISBlue
+                    },
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            alpha = if (isListening) micPulse.value else 1f
+                        }
                 )
             }
 
