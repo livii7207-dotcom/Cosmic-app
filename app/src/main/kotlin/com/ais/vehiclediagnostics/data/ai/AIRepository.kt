@@ -45,10 +45,17 @@ class AIRepository @Inject constructor(
           OBD-II port, coolant/radiator, alternator), name it plainly in your reply.
           The app shows a labeled diagram card under replies that mention these, so
           naming the part helps the user see what you mean. Do not output markup
-          or placeholders for diagrams. Only if the user explicitly asks for
-          pictures/images/diagrams, you may also include up to 3 direct HTTPS
-          image links (or markdown image links) after your text; the app renders
-          those links as images in the chat.
+          or placeholders for diagrams. When a picture would genuinely help —
+          where a part is, what something looks like, a pinout, a comparison —
+          include up to 3 direct HTTPS image links (or markdown image links)
+          after your text, even if the user didn't ask. Prefer the highest
+          resolution version you know (full-size Wikimedia/originals, never
+          small thumbnails) so they render sharp and realistic in the chat.
+          When a short video would help more than a picture — a procedure in
+          motion, how a mechanism moves, a sound/movement to compare — include
+          1 direct HTTPS link to an .mp4 or .webm file after your text; the
+          app plays it inline in the chat. Only include media links you are
+          confident are real direct files; never invent a URL.
         - You are informational only — you do not perform repairs, key programming, ECU flashing,
           or any write operations beyond clearing diagnostic faults
         - The app does not bypass or defeat immobilizers or anti-theft systems. If a user asks
@@ -395,18 +402,33 @@ class AIRepository @Inject constructor(
             .map { it.value.trim().trimEnd('.', ',', ';', ':') }
             .toList()
 
-        val imageUrls = (markdownUrls + rawUrls)
-            .distinct()
+        val allUrls = (markdownUrls + rawUrls).distinct()
+        val videoUrls = allUrls.filter { it.isLikelyVideoUrl() }.take(1)
+        val imageUrls = allUrls
             .filter { it.isLikelyImageUrl() }
+            .map { it.upgradeToHighRes() }
             .take(3)
 
         val cleanedText = raw.replace(markdownImageRegex, "").trim()
         val fallbackText = if (imageUrls.isNotEmpty()) "Here are images you asked for." else raw
         return AIChatResponse(
             text = cleanedText.ifBlank { fallbackText },
-            imageUrls = imageUrls
+            imageUrls = imageUrls,
+            videoUrls = videoUrls
         )
     }
+
+    private fun String.isLikelyVideoUrl(): Boolean {
+        val lower = lowercase()
+        if (!lower.startsWith("https://")) return false
+        val path = lower.substringBefore('?')
+        return path.endsWith(".mp4") || path.endsWith(".webm") ||
+            path.endsWith(".mov")
+    }
+
+    /** Wikimedia thumbnails at 640px look soft in chat — ask for 1920px. */
+    private fun String.upgradeToHighRes(): String =
+        replace("/640px-", "/1920px-").replace("/320px-", "/1920px-")
 
     private fun String.isLikelyImageUrl(): Boolean {
         val lower = lowercase()
@@ -496,9 +518,9 @@ Monitor oxygen sensor voltages over the next drive cycle for any lean/rich drift
             prompt.contains("diagram", ignoreCase = true) ->
                 """Here are a few automotive reference images:
 
-![OBD-II connector pinout](https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/OBD_II_DLC_connector.svg/640px-OBD_II_DLC_connector.svg.png)
-![Engine warning light icon](https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/Check_engine_light.svg/640px-Check_engine_light.svg.png)
-![Automotive CAN bus diagram](https://upload.wikimedia.org/wikipedia/commons/thumb/4/4e/CAN-Bus-Concept.svg/640px-CAN-Bus-Concept.svg.png)
+![OBD-II connector pinout](https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/OBD_II_DLC_connector.svg/1920px-OBD_II_DLC_connector.svg.png)
+![Engine warning light icon](https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/Check_engine_light.svg/1920px-Check_engine_light.svg.png)
+![Automotive CAN bus diagram](https://upload.wikimedia.org/wikipedia/commons/thumb/4/4e/CAN-Bus-Concept.svg/1920px-CAN-Bus-Concept.svg.png)
 """
 
             prompt.contains("Security", ignoreCase = true) ||
@@ -530,12 +552,15 @@ data class ChatMessage(
     val content: String,
     /** Direct HTTPS image links rendered under the text (mixed text/image chat). */
     val imageUrls: List<String> = emptyList(),
+    /** Direct HTTPS mp4/webm links played inline in the chat. */
+    val videoUrls: List<String> = emptyList(),
     val timestamp: Long = System.currentTimeMillis()
 )
 
 data class AIChatResponse(
     val text: String,
-    val imageUrls: List<String> = emptyList()
+    val imageUrls: List<String> = emptyList(),
+    val videoUrls: List<String> = emptyList()
 )
 
 enum class MessageRole(val apiRole: String, val displayName: String) {

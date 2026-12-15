@@ -157,7 +157,8 @@ class AssistantViewModel @Inject constructor(
                                 ChatMessage(
                                     role = MessageRole.ASSISTANT,
                                     content = response.text,
-                                    imageUrls = response.imageUrls
+                                    imageUrls = response.imageUrls,
+                                    videoUrls = response.videoUrls
                                 )
                             )
                         )

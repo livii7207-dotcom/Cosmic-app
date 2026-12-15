@@ -97,6 +97,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -1224,21 +1225,30 @@ private fun CoverCard(
     // frame); hero emphasis comes from layer alpha/scale + glow.
     val glowColor = moduleColor(module)
     val cardShape = RoundedCornerShape(CosmicTokens.Corner)
-    val cardBackground = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color(0xFF1D2133).copy(alpha = 0.96f),
-                Color(0xFF12141F).copy(alpha = 0.95f),
-                CosmicTokens.SmokedGlass
+    val lightCard = CosmicTokens.BackgroundTop.luminance() > 0.5f
+    val cardBackground = remember(lightCard) {
+        if (lightCard) Brush.verticalGradient(
+            colorStops = arrayOf(
+                0f to Color(0xFFFFFFFF).copy(alpha = 0.92f),
+                0.45f to Color(0xFFF2F0FC).copy(alpha = 0.90f),
+                1f to Color(0xFFE4E0F7).copy(alpha = 0.88f)
+            )
+        ) else Brush.verticalGradient(
+            colorStops = arrayOf(
+                0f to Color(0xFF232840).copy(alpha = 0.97f),
+                0.45f to Color(0xFF171B2C).copy(alpha = 0.96f),
+                1f to Color(0xFF0E1019).copy(alpha = 0.95f)
             )
         )
     }
     val borderBrush = remember(glowColor) {
         Brush.linearGradient(
-            listOf(
-                glowColor.copy(alpha = 0.55f),
-                glowColor.copy(alpha = 0.25f),
-                glowColor.copy(alpha = 0.55f)
+            colorStops = arrayOf(
+                0f to glowColor.copy(alpha = 0.85f),
+                0.25f to glowColor.copy(alpha = 0.38f),
+                0.5f to glowColor.copy(alpha = 0.65f),
+                0.75f to glowColor.copy(alpha = 0.38f),
+                1f to glowColor.copy(alpha = 0.85f)
             )
         )
     }
@@ -1272,7 +1282,7 @@ private fun CoverCard(
                 )
             }
             .shadow(
-                elevation = 24.dp,
+                elevation = 32.dp,
                 shape = cardShape,
                 ambientColor = glowColor.copy(alpha = 0.45f),
                 spotColor = glowColor.copy(alpha = 0.65f)
@@ -1291,9 +1301,11 @@ private fun CoverCard(
             // Warm module tint washing the glass, strongest at centre.
             drawRect(
                 brush = Brush.radialGradient(
-                    listOf(
-                        glowColor.copy(alpha = 0.13f * heroAmount),
-                        Color.Transparent
+                    colorStops = arrayOf(
+                        0f to glowColor.copy(alpha = 0.16f * heroAmount),
+                        0.4f to glowColor.copy(alpha = 0.09f * heroAmount),
+                        0.7f to glowColor.copy(alpha = 0.04f * heroAmount),
+                        1f to Color.Transparent
                     ),
                     center = Offset(size.width / 2f, size.height * 0.36f),
                     radius = size.width * 0.75f
@@ -1312,9 +1324,12 @@ private fun CoverCard(
             // Soft coloured wash behind the icon + floor reflection.
             drawCircle(
                 brush = Brush.radialGradient(
-                    listOf(
-                        glowColor.copy(alpha = 0.10f + glowAlpha * 0.65f),
-                        Color.Transparent
+                    colorStops = arrayOf(
+                        0f to glowColor.copy(alpha = 0.14f + glowAlpha * 0.70f),
+                        0.35f to glowColor.copy(alpha = 0.08f + glowAlpha * 0.42f),
+                        0.65f to glowColor.copy(alpha = 0.03f + glowAlpha * 0.18f),
+                        0.85f to glowColor.copy(alpha = glowAlpha * 0.06f),
+                        1f to Color.Transparent
                     ),
                     center = Offset(size.width / 2f, size.height * 0.36f),
                     radius = size.width * 0.66f
@@ -1324,9 +1339,10 @@ private fun CoverCard(
             )
             drawOval(
                 brush = Brush.radialGradient(
-                    listOf(
-                        glowColor.copy(alpha = glowAlpha * 0.5f),
-                        Color.Transparent
+                    colorStops = arrayOf(
+                        0f to glowColor.copy(alpha = glowAlpha * 0.55f),
+                        0.5f to glowColor.copy(alpha = glowAlpha * 0.24f),
+                        1f to Color.Transparent
                     ),
                     center = Offset(size.width / 2f, size.height * 0.97f),
                     radius = size.width * 0.55f

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -47,12 +49,17 @@ private data class BackdropWisp(
 )
 
 private val BACKDROP_WISPS = listOf(
-    BackdropWisp(0.22f, 0.18f, 0.85f, 0.42f, -24f, CosmicTokens.AccentViolet, 0.11f),
-    BackdropWisp(0.85f, 0.34f, 0.70f, 0.38f, 18f, Color(0xFF2E7FD9), 0.10f),
-    BackdropWisp(0.55f, 0.58f, 0.95f, 0.34f, -12f, Color(0xFF5B4BC4), 0.10f),
-    BackdropWisp(0.15f, 0.82f, 0.75f, 0.40f, 28f, Color(0xFF2E7FD9), 0.085f),
-    BackdropWisp(0.92f, 0.88f, 0.80f, 0.36f, -30f, CosmicTokens.AccentViolet, 0.09f),
-    BackdropWisp(0.68f, 0.12f, 0.60f, 0.36f, 10f, CosmicTokens.AccentCyan, 0.06f)
+    BackdropWisp(0.22f, 0.18f, 0.85f, 0.42f, -24f, Color(0xFF8B7CFF), 0.16f),
+    BackdropWisp(0.85f, 0.34f, 0.70f, 0.38f, 18f, Color(0xFF2E7FD9), 0.15f),
+    BackdropWisp(0.55f, 0.58f, 0.95f, 0.34f, -12f, Color(0xFF5B4BC4), 0.15f),
+    BackdropWisp(0.15f, 0.82f, 0.75f, 0.40f, 28f, Color(0xFF2E7FD9), 0.13f),
+    BackdropWisp(0.92f, 0.88f, 0.80f, 0.36f, -30f, Color(0xFF8B7CFF), 0.14f),
+    BackdropWisp(0.68f, 0.12f, 0.60f, 0.36f, 10f, Color(0xFF4FD1FF), 0.10f),
+    BackdropWisp(0.38f, 0.42f, 0.55f, 0.30f, -38f, Color(0xFFD946EF), 0.07f),
+    BackdropWisp(0.78f, 0.66f, 0.62f, 0.32f, 22f, Color(0xFF14B8A6), 0.07f),
+    BackdropWisp(0.08f, 0.52f, 0.50f, 0.28f, -16f, Color(0xFFF472B6), 0.05f),
+    BackdropWisp(0.50f, 0.95f, 0.85f, 0.36f, 6f, Color(0xFF6366F1), 0.12f)
+)
 )
 
 /** Deterministic star field: x, y, brightness, radius as fractions. */
@@ -67,7 +74,7 @@ private val BACKDROP_STARS: List<BackdropStar> = run {
         seed = seed * 6364136223846793005L + 1442695040888963407L
         return ((seed ushr 33) % 10000L) / 10000f
     }
-    List(180) {
+    List(340) {
         val x = next()
         val y = next()
         val bright = next()
@@ -79,9 +86,37 @@ private val BACKDROP_STARS: List<BackdropStar> = run {
 
 @Composable
 fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
+    // Both themes get the full nebula: deep and glowing on dark,
+    // soft pastel nebula on light. Alpha scales per theme so the
+    // light sky still reads as a nebula, not a blank white page.
+    val lightSky = CosmicTokens.BackgroundTop.luminance() > 0.5f
+    val wispAlphaScale = if (lightSky) 1.5f else 1f
+    val starTint = if (lightSky) Color(0xFF5A48D6) else Color.White
+    val transition = rememberInfiniteTransition(label = "nebula_drift")
+    val nebulaDrift = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (motionOn) 1f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 120_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "nebula"
+    )
     Box(modifier = modifier) {
-        // Static layer: nebula wisps + orbital rings. Drawn once.
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Nebula layer: drawn once, drifts as a whole layer (layer
+        // transform only — no per-frame gradient redraw, no lag).
+        // Scaled up slightly so the drift never shows an edge.
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val d = nebulaDrift.value
+                    scaleX = 1.18f
+                    scaleY = 1.18f
+                    translationX = (d - 0.5f) * 36f
+                    translationY = (d - 0.5f) * 20f
+                }
+        ) {
             BACKDROP_WISPS.forEach { w ->
                 val centre = Offset(size.width * w.cx, size.height * w.cy)
                 val radius = size.width * w.rx
@@ -89,10 +124,12 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                     scale(scaleX = 1f, scaleY = w.squash, pivot = centre) {
                         drawCircle(
                             brush = Brush.radialGradient(
-                                listOf(
-                                    w.color.copy(alpha = w.alpha),
-                                    w.color.copy(alpha = w.alpha * 0.45f),
-                                    Color.Transparent
+                                colorStops = arrayOf(
+                                    0f to w.color.copy(alpha = w.alpha * wispAlphaScale),
+                                    0.35f to w.color.copy(alpha = w.alpha * 0.62f * wispAlphaScale),
+                                    0.65f to w.color.copy(alpha = w.alpha * 0.30f * wispAlphaScale),
+                                    0.85f to w.color.copy(alpha = w.alpha * 0.12f * wispAlphaScale),
+                                    1f to Color.Transparent
                                 ),
                                 center = centre,
                                 radius = radius
@@ -106,7 +143,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             val centre = Offset(size.width / 2f, size.height * 0.50f)
             listOf(0.44f, 0.62f, 0.82f).forEach { f ->
                 drawOval(
-                    color = CosmicTokens.TextPrimary.copy(alpha = 0.022f),
+                    color = starTint.copy(alpha = 0.022f),
                     topLeft = Offset(
                         centre.x - size.width * f,
                         centre.y - size.width * f * 0.92f
@@ -119,7 +156,6 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
 
         // Living layer: tiny stars, slow drift + faint twinkle.
         // State read in draw phase only — zero recomposition.
-        val transition = rememberInfiniteTransition(label = "star_drift")
         val drift = transition.animateFloat(
             initialValue = 0f,
             targetValue = if (motionOn) 1f else 0f,
@@ -143,26 +179,26 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                     sin(star.phase * 6.283f + d * 25.133f)
                 if (star.bright > 0.96f) {
                     drawCircle(
-                        CosmicTokens.TextPrimary.copy(alpha = 0.08f * twinkle),
+                        starTint.copy(alpha = 0.08f * twinkle),
                         star.radius * 3.2f, Offset(x, y)
                     )
                     drawCircle(
-                        CosmicTokens.TextPrimary.copy(alpha = 0.70f * twinkle),
+                        starTint.copy(alpha = 0.70f * twinkle),
                         star.radius, Offset(x, y)
                     )
                     val arm = star.radius * 5f
                     drawLine(
-                        CosmicTokens.TextPrimary.copy(alpha = 0.28f * twinkle),
+                        starTint.copy(alpha = 0.28f * twinkle),
                         Offset(x - arm, y), Offset(x + arm, y), 1f
                     )
                     drawLine(
-                        CosmicTokens.TextPrimary.copy(alpha = 0.28f * twinkle),
+                        starTint.copy(alpha = 0.28f * twinkle),
                         Offset(x, y - arm), Offset(x, y + arm), 1f
                     )
                 } else {
                     drawCircle(
-                        CosmicTokens.TextPrimary.copy(
-                            alpha = (0.06f + star.bright * 0.26f) * twinkle
+                        starTint.copy(
+                            alpha = (0.10f + star.bright * 0.38f) * twinkle
                         ),
                         star.radius, Offset(x, y)
                     )

@@ -21,6 +21,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.VideoView
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,7 +41,8 @@ private val BubbleCyan = Color(0xFF4DD8FF)
 @Composable
 fun ChatHistory(
     messages: List<ChatMessage>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isTyping: Boolean = false
 ) {
     if (messages.isEmpty()) {
         Box(
@@ -64,6 +68,18 @@ fun ChatHistory(
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // ORION thinking: three bouncing dots at the bottom,
+            // where the reply will land (reverseLayout: first = bottom).
+            if (isTyping) {
+                item(key = "orion-typing") {
+                    TypingIndicator(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220, easing = EaseOutCubic),
+                            placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
+                        )
+                    )
+                }
+            }
             items(messages.reversed(), key = { it.timestamp }) { message ->
                 ChatBubble(
                     message = message,
@@ -120,7 +136,7 @@ fun ChatBubble(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 285.dp)
+                .widthIn(max = 340.dp)
                 .animateContentSize(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
                 .clip(shape)
                 .background(
@@ -159,6 +175,10 @@ fun ChatBubble(
                         Spacer(Modifier.height(10.dp))
                         RemoteImageBubble(imageUrl = imageUrl)
                     }
+                    message.videoUrls.forEach { videoUrl ->
+                        Spacer(Modifier.height(10.dp))
+                        RemoteVideoBubble(videoUrl = videoUrl)
+                    }
                 }
                 if (!isUser && streamComplete) {
                     CarVisualDetector.detect(message.content)?.let { visual ->
@@ -189,7 +209,7 @@ private fun RemoteImageBubble(
                     readTimeout = 8_000
                 }
                 connection.getInputStream().use { input ->
-                    val bytes = input.readBytesCapped(6 * 1024 * 1024)
+                    val bytes = input.readBytesCapped(16 * 1024 * 1024)
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 }
             }.getOrNull()
@@ -201,7 +221,7 @@ private fun RemoteImageBubble(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(170.dp)
+            .height(230.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(CosmicColors.surface.copy(alpha = 0.6f))
             .border(1.dp, BubbleCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
@@ -280,21 +300,74 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(3) { i ->
-                    val dotAlpha by t.animateFloat(
-                        0.25f, 1.0f,
+                    val bounce by t.animateFloat(
+                        0f, 1f,
                         infiniteRepeatable(
-                            tween(500, delayMillis = i * 160, easing = EaseInOutSine),
+                            tween(420, delayMillis = i * 140, easing = EaseInOutSine),
                             RepeatMode.Reverse
                         ), "dot$i"
                     )
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(AISViolet.copy(alpha = dotAlpha))
+                            .offset(y = (-5f * bounce).dp)
+                            .size(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(BubbleCyan, BubbleViolet)
+                                )
+                            )
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * A short video ORION sent, played inline: muted, looping, tap to
+ * pause/resume. Direct HTTPS mp4/webm only (platform VideoView).
+ */
+@Composable
+private fun RemoteVideoBubble(videoUrl: String) {
+    var playing by remember(videoUrl) { mutableStateOf(true) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(230.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black)
+            .border(1.dp, BubbleCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .clickable { playing = !playing },
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                VideoView(ctx).apply {
+                    setVideoPath(videoUrl)
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        player.setVolume(0f, 0f)
+                        start()
+                    }
+                }
+            },
+            update = { view ->
+                if (playing && !view.isPlaying) view.start()
+                if (!playing && view.isPlaying) view.pause()
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (!playing) {
+            Text(
+                "▶",
+                color = Color.White,
+                fontSize = 34.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+            )
         }
     }
 }

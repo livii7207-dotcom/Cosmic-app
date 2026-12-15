@@ -177,6 +177,7 @@ fun AssistantScreen(
             } else {
                 ChatHistory(
                     messages = state.messages,
+                    isTyping = state.isTyping,
                     modifier = Modifier.weight(1f)
                 )
             }
