@@ -280,11 +280,10 @@ fun DashboardScreen(
     // actually changes, not on every position frame.
     val modules = remember(uiState.isConnected) { modulesFor(uiState.isConnected) }
     val moduleCount = modules.size
-    val centered by remember(modules) {
-        derivedStateOf {
-            modules[centeredIndex(positionState.floatValue, modules.size)]
-        }
-    }
+    // NOTE: Dashboard deliberately does NOT read the centred
+    // module here — that recomposed the whole home screen every
+    // time a swipe crossed halfway. The small sections below
+    // derive it themselves, so only they recompose on a flip.
     val currentModules by rememberUpdatedState(modules)
     DisposableEffect(Unit) {
         onDispose {
@@ -473,33 +472,18 @@ fun DashboardScreen(
             }
 
             // ── Status rows — real state only ───────────────────────────
-            val rows = remember(centered, uiState) { statusRows(centered, uiState) }
-            AnimatedContent(
-                targetState = centered to rows,
-                transitionSpec = {
-                    // Sequential, not overlapping: old rows fully fade
-                    // out before new rows fade in — no doubled text.
-                    fadeIn(tween(180, delayMillis = 120)) togetherWith
-                        fadeOut(tween(120))
-                },
-                label = "status_rows",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(96.dp)
-                    .staggeredEntrance(entered, 3, motionOn)
-            ) { (_, rows) ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rows.forEach { row ->
-                        StatusRow(row = row, onClick = {
-                            row.route?.let { route ->
-                                runCatching {
-                                    navController.navigate(route) { launchSingleTop = true }
-                                }
-                            }
-                        })
+            StatusRowsSection(
+                modules = modules,
+                positionState = positionState,
+                uiState = uiState,
+                entered = entered,
+                motionOn = motionOn,
+                onRoute = { route ->
+                    runCatching {
+                        navController.navigate(route) { launchSingleTop = true }
                     }
                 }
-            }
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -510,7 +494,8 @@ fun DashboardScreen(
                     .staggeredEntrance(entered, 4, motionOn)
             ) {
                 AskOrionCapsule(
-                    centered = centered,
+                    modules = modules,
+                    positionState = positionState,
                     onClick = { orionSheetOpen = true },
                     onMicClick = {
                         // One tap on the mic = voice chat, listening.
@@ -1105,6 +1090,26 @@ private fun CoverFlow(
         ),
         label = "glow_breathe"
     )
+    // ONE living-icon clock shared by every card. Each card used
+    // to run its own pair of infinite animations — ten clocks
+    // invalidating canvases every frame, even off-screen. Same
+    // motion, same look, one clock.
+    val iconCycle = transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "icon_cycle"
+    )
+    val iconSpin = transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 60_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "icon_spin"
+    )
 
     // Which cards are on stage and their stacking order. Derived:
     // this list only changes a few times per swipe (when a card
@@ -1193,6 +1198,8 @@ private fun CoverFlow(
                     positionState = positionState,
                     pressedState = heroPressed,
                     breatheState = breathe,
+                    iconCycleState = iconCycle,
+                    iconSpinState = iconSpin,
                     heroWidthPx = heroWidthPx,
                     heroWidthDp = heroWidth,
                     modifier = Modifier
@@ -1218,6 +1225,8 @@ private fun CoverCard(
     positionState: State<Float>,
     pressedState: State<Boolean>,
     breatheState: State<Float>,
+    iconCycleState: State<Float>,
+    iconSpinState: State<Float>,
     heroWidthPx: Float,
     heroWidthDp: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier
@@ -1304,6 +1313,18 @@ private fun CoverCard(
             val offset = wrappedOffset(index, positionState.value, count)
             val absOffset = abs(offset)
             val heroAmount = (1f - absOffset).coerceIn(0f, 1f)
+            if (heroAmount <= 0.01f) {
+                // Side/off-screen card: every glow below would be
+                // drawn at ~0 alpha. Skip four gradient builds and
+                // draws per card per frame; only the dimming is
+                // visible, and it is unchanged.
+                drawRect(
+                    color = Color.Black.copy(
+                        alpha = (absOffset * 0.30f).coerceAtMost(0.45f)
+                    )
+                )
+                return@Canvas
+            }
             val glowAlpha = breatheState.value * heroAmount
             // Warm module tint washing the glass, strongest at centre.
             drawRect(
@@ -1401,6 +1422,8 @@ private fun CoverCard(
         ) {
             ModuleIcon(
                 module = module,
+                cycleState = iconCycleState,
+                spinState = iconSpinState,
                 modifier = Modifier.size(heroWidthDp * 0.66f)
             )
             Spacer(Modifier.height(14.dp))
@@ -1427,36 +1450,25 @@ private fun CoverCard(
 // ── Realistic module icons — drawn to look like the real thing ──────────────
 
 @Composable
-private fun ModuleIcon(module: HomeModule, modifier: Modifier = Modifier) {
+private fun ModuleIcon(
+    module: HomeModule,
+    cycleState: State<Float>,
+    spinState: State<Float>,
+    modifier: Modifier = Modifier
+) {
     // Subtle life in every icon, read in the draw phase only so the
     // carousel never recomposes for it: gauge needle + heart-monitor
-    // trace, slow gear spin, LED blinks, shield scan sweep.
-    val transition = rememberInfiniteTransition(label = "icon_life")
-    val cycle = transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "cycle"
-    )
-    val slowSpin = transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 60_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "gear_spin"
-    )
+    // trace, slow gear spin, LED blinks, shield scan sweep. The
+    // clock is shared by all cards (see CoverFlow).
     Canvas(modifier = modifier) {
-        val t = cycle.value
+        val t = cycleState.value
         when (module) {
             HomeModule.SCAN -> drawEngineIcon(t)
             HomeModule.LIVE_DATA -> drawGaugeIcon(t)
             HomeModule.CONNECT -> drawAdapterIcon(t)
             HomeModule.PROGRAM_KEY -> drawFobIcon(t)
             HomeModule.VIN_SEARCH -> drawShieldIcon(t)
-            HomeModule.SETTINGS -> drawGearIcon(slowSpin.value)
+            HomeModule.SETTINGS -> drawGearIcon(spinState.value)
         }
     }
 }
@@ -2107,6 +2119,43 @@ private fun statusRows(module: HomeModule, s: DashboardUiState): List<StatusRowD
 }
 
 @Composable
+private fun StatusRowsSection(
+    modules: List<HomeModule>,
+    positionState: State<Float>,
+    uiState: DashboardUiState,
+    entered: Boolean,
+    motionOn: Boolean,
+    onRoute: (String) -> Unit
+) {
+    val centered by remember(modules) {
+        derivedStateOf {
+            modules[centeredIndex(positionState.value, modules.size)]
+        }
+    }
+    val rows = remember(centered, uiState) { statusRows(centered, uiState) }
+    AnimatedContent(
+        targetState = centered to rows,
+        transitionSpec = {
+            fadeIn(tween(180, delayMillis = 120)) togetherWith
+                fadeOut(tween(120))
+        },
+        label = "status_rows",
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(96.dp)
+            .staggeredEntrance(entered, 3, motionOn)
+    ) { (_, rows) ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { row ->
+                StatusRow(row = row, onClick = {
+                    row.route?.let(onRoute)
+                })
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatusRow(row: StatusRowData, onClick: () -> Unit) {
     Row(
         modifier = Modifier
@@ -2157,10 +2206,18 @@ private fun StatusRow(row: StatusRowData, onClick: () -> Unit) {
 
 @Composable
 private fun AskOrionCapsule(
-    centered: HomeModule,
+    modules: List<HomeModule>,
+    positionState: State<Float>,
     onClick: () -> Unit,
     onMicClick: () -> Unit
 ) {
+    // Derived here so a centred-card flip recomposes only the
+    // capsule text, not the whole home screen.
+    val centered by remember(modules) {
+        derivedStateOf {
+            modules[centeredIndex(positionState.value, modules.size)]
+        }
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // Grab handle — the swipe-up affordance.
         Box(

@@ -39,7 +39,7 @@ data class AssistantUiState(
     val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "LIVE DATA"),
     val liveMetrics: Map<String, String> = emptyMap(),
     val voiceState: VoiceState = VoiceState(),
-    /** Full-screen voice chat (ChatGPT-style) is open. */
+    /** Inline voice mode in this same chat (no other screen). */
     val voiceChatActive: Boolean = false,
     /** Live caption: what Liv just said (partial while listening). */
     val voiceCaption: String = "",
@@ -1393,7 +1393,7 @@ class AssistantViewModel @Inject constructor(
         voiceManager.toggleListening()
     }
 
-    /** Open full-screen voice chat and start listening right away. */
+    /** Start listening inline in the chat right away. */
     fun startVoiceChat() {
         _uiState.update {
             it.copy(voiceChatActive = true, isMuted = false, voiceCaption = "")
@@ -1401,11 +1401,25 @@ class AssistantViewModel @Inject constructor(
         voiceManager.startListening()
     }
 
-    /** Close voice chat: stop listening and speaking. */
+    /** Leave voice mode: cancel listening and speaking. */
     fun endVoiceChat() {
         _uiState.update { it.copy(voiceChatActive = false) }
-        voiceManager.stopListening()
+        voiceManager.cancelListening()
         voiceManager.stopSpeaking()
+    }
+
+    /** Mic tap in chat: listening -> send what she said;
+     *  speaking -> interrupt and listen; idle -> listen. */
+    fun micTap() {
+        when {
+            _uiState.value.voiceState.isSpeaking -> {
+                voiceManager.stopSpeaking()
+                startVoiceChat()
+            }
+            _uiState.value.voiceState.inputState ==
+                VoiceInputState.LISTENING -> voiceManager.finishListening()
+            else -> startVoiceChat()
+        }
     }
 
     /** Tap while ORION talks = interrupt and talk; tap while
@@ -1417,7 +1431,7 @@ class AssistantViewModel @Inject constructor(
                 voiceManager.startListening()
             }
             _uiState.value.voiceState.inputState == VoiceInputState.LISTENING ->
-                voiceManager.stopListening()
+                voiceManager.finishListening()
             else -> voiceManager.startListening()
         }
     }

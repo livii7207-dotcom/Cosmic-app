@@ -249,8 +249,15 @@ fun AssistantScreen(
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
-    // Mic = voice chat, instantly. Never the typing keyboard.
-    val onMicClick = { openVoiceChat() }
+    // Mic = voice, inline in this same chat. Never another
+    // screen, never the typing keyboard. Tap again = send.
+    val onMicClick = {
+        if (micPermission.status.isGranted) viewModel.micTap()
+        else {
+            pendingVoiceStart = true
+            micPermission.launchPermissionRequest()
+        }
+    }
 
     // The connect button opens the real connection screen. It used to fake
     // a connection with a local toggle and a "Vehicle diagnostics ready"
@@ -347,6 +354,47 @@ fun AssistantScreen(
                 }
             }
 
+            // Inline voice state — same chat, no other screen.
+            val voice = state.voiceState
+            if (voice.inputState == VoiceInputState.LISTENING ||
+                voice.isSpeaking || voice.errorMessage.isNotBlank()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF171A2E).copy(alpha = 0.92f))
+                        .border(
+                            1.dp, Color(0xFF2DD4BF).copy(alpha = 0.45f),
+                            RoundedCornerShape(20.dp)
+                        )
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Waveform(
+                        active = voice.inputState ==
+                            VoiceInputState.LISTENING || voice.isSpeaking,
+                        rmsLevel = voice.rmsLevel,
+                        barCount = 14
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = when {
+                            voice.errorMessage.isNotBlank() ->
+                                voice.errorMessage
+                            voice.isSpeaking -> "ORION is speaking — tap the mic to interrupt"
+                            voice.recognizedText.isNotBlank() ->
+                                voice.recognizedText
+                            else -> "Listening… take your time, tap the mic when you're done"
+                        },
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -367,34 +415,16 @@ fun AssistantScreen(
                     isLoading = state.isTyping,
                     isMuted = state.isMuted,
                     onMicClick = onMicClick,
-                    onToggleMute = { openVoiceChat() },
+                    onToggleMute = {
+                        viewModel.toggleMute()
+                        if (!state.isMuted) viewModel.stopSpeaking()
+                    },
                     isSpeaking = state.voiceState.isSpeaking,
                     onStopSpeaking = { viewModel.stopSpeaking() },
                     isListening = state.voiceState.inputState == VoiceInputState.LISTENING,
                     partialText = state.voiceState.recognizedText
                 )
             }
-        }
-
-        // Full-screen voice chat over the chat: picture center,
-        // captions, big mic. Keyboard only via its icon.
-        if (state.voiceChatActive) {
-            VoiceChatScreen(
-                state = state,
-                onClose = { viewModel.endVoiceChat() },
-                onMicTap = {
-                    if (micPermission.status.isGranted) viewModel.voiceChatTap()
-                    else {
-                        pendingVoiceStart = true
-                        micPermission.launchPermissionRequest()
-                    }
-                },
-                onToggleMute = {
-                    viewModel.toggleMute()
-                    if (!state.isMuted) viewModel.stopSpeaking()
-                },
-                onKeyboard = { viewModel.endVoiceChat() }
-            )
         }
 
         TopNotificationSystem(
@@ -443,14 +473,7 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
     }
 }
 
-// ── Full-screen voice chat ───────────────────────────────────────────────────
-// ChatGPT-voice-mode easy: one tap on mic/speaker and you're here,
-// already listening. The center is NOT an orb — ORION shows a big,
-// easy-to-understand picture of what you're talking about (the same
-// diagram cards as chat, big), changing with the topic. Captions of
-// what Liv said and ORION's reply underneath. Tap the mic (or the
-// picture) to interrupt/talk again, X closes back to chat/home,
-// keyboard icon is the only way to typing.
+// ── Inline voice (same chat — no separate voice screen) ──
 
 @Composable
 private fun CircleIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, size: androidx.compose.ui.unit.Dp = 44.dp, tint: Color = Color.White, background: Color = Color(0xFF171A2E).copy(alpha = 0.82f), modifier: Modifier = Modifier) {
@@ -468,102 +491,6 @@ private fun Waveform(active: Boolean, rmsLevel: Float = 0f, modifier: Modifier =
             val level = if (active) (0.35f + rmsLevel.coerceIn(0f, 1f) * 0.65f) else 0.16f
             val h = 6f + ((sin(phase + i * 0.55f) * 0.5f + 0.5f) * 30f * level)
             Box(modifier = Modifier.width(3.dp).height(h.dp).clip(RoundedCornerShape(50)).background(if (i % 5 == 4) Color(0xFF2DD4BF) else color))
-        }
-    }
-}
-
-@Composable
-private fun VoiceBubble(text: String, isUser: Boolean, timestamp: Long, voiceLabel: Boolean = false) {
-    val time = remember(timestamp) { SimpleDateFormat("h:mm a", Locale.US).format(Date(timestamp)) }
-    if (isUser) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth(0.82f)) {
-                Box(modifier = Modifier.clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF6D5DF6), Color(0xFF9B5CFF)))).padding(horizontal = 16.dp, vertical = 12.dp)) { Text(text = text, color = Color.White, fontSize = 16.sp) }
-                Spacer(Modifier.height(4.dp))
-                Text(text = if (voiceLabel) "Voice \u2022 " + time else time, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp)
-            }
-        }
-    } else {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF7C6CFF), Color(0xFF2DD4BF)))), contentAlignment = Alignment.Center) { Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = "ORION", tint = Color.White, modifier = Modifier.size(19.dp)) }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.fillMaxWidth(0.86f)) {
-                Box(modifier = Modifier.clip(RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)).background(Color(0xFF171A2E).copy(alpha = 0.88f)).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)).padding(horizontal = 16.dp, vertical = 12.dp)) { Text(text = text, color = Color.White.copy(alpha = 0.94f), fontSize = 16.sp) }
-                Spacer(Modifier.height(4.dp))
-                Text(text = "ORION \u2022 " + time, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun VoiceDiagramCard(visual: CarVisual) {
-    Column(modifier = Modifier.fillMaxWidth().padding(start = 46.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF101326).copy(alpha = 0.92f)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp)).padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = visual.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Box(modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF2DD4BF).copy(alpha = 0.16f)).border(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.45f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)) { Text(text = "Illustrated diagram", color = Color(0xFF2DD4BF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-        }
-        Spacer(Modifier.height(10.dp))
-        CarVisualCard(visual = visual, modifier = Modifier.fillMaxWidth().height(212.dp), showCaption = false)
-        Spacer(Modifier.height(8.dp))
-        Text(text = visual.caption, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun VoiceChatScreen(state: AssistantUiState, onClose: () -> Unit, onMicTap: () -> Unit, onToggleMute: () -> Unit, onKeyboard: () -> Unit) {
-    val voice = state.voiceState
-    val listening = voice.inputState == VoiceInputState.LISTENING
-    val processing = voice.inputState == VoiceInputState.PROCESSING || state.isTyping
-    val speaking = voice.isSpeaking
-    val error = voice.errorMessage.isNotBlank()
-    val status = when { error -> voice.errorMessage; listening -> "Listening... just talk"; speaking -> "ORION is speaking"; processing -> "ORION is thinking..."; else -> "Tap the mic to talk" }
-    val extraCaption = state.voiceCaption.takeIf { it.isNotBlank() && state.messages.none { m -> m.content == it } }
-    val extraReply = state.voiceReply.takeIf { it.isNotBlank() && state.messages.none { m -> m.content == it } }
-    val hasDiagram = state.messages.any { CarVisualDetector.detect(it.content) != null } || CarVisualDetector.detect(state.voiceReply) != null || CarVisualDetector.detect(state.voiceCaption) != null
-    val listState = rememberLazyListState()
-    LaunchedEffect(state.messages.size, extraCaption, extraReply, state.isTyping) { val count = state.messages.size + (if (extraCaption != null) 1 else 0) + (if (extraReply != null) 1 else 0) + (if (hasDiagram) 0 else 1) + (if (state.isTyping) 1 else 0); if (count > 0) listState.animateScrollToItem(count - 1) }
-    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF05060F))) {
-        CosmicBackdrop(motionOn = true, modifier = Modifier.fillMaxSize())
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
-            Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                CircleIconButton(icon = Icons.Filled.Close, description = "Close voice", onClick = onClose, modifier = Modifier.align(Alignment.CenterStart))
-                Row(modifier = Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) { Text(text = "ORION", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp); Spacer(Modifier.width(8.dp)); Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(Color(0xFF2DD4BF))) }
-                CircleIconButton(icon = Icons.Filled.Keyboard, description = "Type instead", onClick = onKeyboard, modifier = Modifier.align(Alignment.CenterEnd))
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(text = status, color = if (error) Color(0xFFFF8A8A) else Color(0xFFB388FF), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            if (error) Text(text = "Tap the mic to try again", color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-            Waveform(active = listening || speaking, rmsLevel = voice.rmsLevel, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp))
-            // Pinned live transcript (iOS parity): partials update
-            // word-by-word while Liv talks, then stay as YOU SAID
-            // while ORION thinks/speaks. Never buried in scroll.
-            val liveTranscript = when {
-                listening && voice.recognizedText.isNotBlank() -> voice.recognizedText
-                state.voiceCaption.isNotBlank() -> state.voiceCaption
-                voice.recognizedText.isNotBlank() -> voice.recognizedText
-                else -> ""
-            }
-            if (listening || liveTranscript.isNotBlank()) {
-                Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF171A2E).copy(alpha = 0.92f)).border(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.45f), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(text = if (listening) "YOU'RE SAYING" else "YOU SAID", color = Color(0xFF2DD4BF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(text = liveTranscript.ifBlank { "…" }, color = Color.White, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-                items(state.messages, key = { it.timestamp.toString() + it.content.hashCode().toString() }) { message -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { VoiceBubble(text = message.content, isUser = message.role == com.ais.vehiclediagnostics.data.ai.MessageRole.USER, timestamp = message.timestamp, voiceLabel = message.role == com.ais.vehiclediagnostics.data.ai.MessageRole.USER); val visual = if (message.role == com.ais.vehiclediagnostics.data.ai.MessageRole.ASSISTANT) CarVisualDetector.detect(message.content) else null; if (visual != null) VoiceDiagramCard(visual = visual) } }
-                if (extraCaption != null) item(key = "voice-caption") { VoiceBubble(text = extraCaption, isUser = true, timestamp = System.currentTimeMillis(), voiceLabel = true) }
-                if (extraReply != null) item(key = "voice-reply") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { VoiceBubble(text = extraReply, isUser = false, timestamp = System.currentTimeMillis()); val visual = CarVisualDetector.detect(extraReply); if (visual != null) VoiceDiagramCard(visual = visual) } }
-                if (!hasDiagram) item(key = "voice-default-diagram") { VoiceDiagramCard(visual = CarVisual.ENGINE) }
-                if (state.isTyping) item(key = "voice-typing") { VoiceBubble(text = "Thinking...", isUser = false, timestamp = System.currentTimeMillis()) }
-            }
-            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
-                CircleIconButton(icon = if (state.isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, description = if (state.isMuted) "Unmute ORION" else "Mute ORION", onClick = onToggleMute, size = 54.dp, modifier = Modifier.align(Alignment.CenterStart))
-                if (listening || speaking || processing) { Box(modifier = Modifier.align(Alignment.Center).size(78.dp).clip(CircleShape).background(Color(0xFFE5484D)).border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onMicTap), contentAlignment = Alignment.Center) { Icon(imageVector = Icons.Filled.Stop, contentDescription = "Stop", tint = Color.White, modifier = Modifier.size(34.dp)) } } else { Box(modifier = Modifier.align(Alignment.Center).size(78.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF6D5DF6), Color(0xFF9B5CFF)))).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onMicTap), contentAlignment = Alignment.Center) { Icon(imageVector = Icons.Filled.Mic, contentDescription = "Talk to ORION", tint = Color.White, modifier = Modifier.size(34.dp)) } }
-                Box(modifier = Modifier.align(Alignment.CenterEnd).height(54.dp).clip(RoundedCornerShape(50)).background(Color(0xFF171A2E).copy(alpha = 0.88f)).border(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.45f), RoundedCornerShape(50)).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onMicTap).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(imageVector = Icons.Filled.Mic, contentDescription = "Mic", tint = Color(0xFF2DD4BF), modifier = Modifier.size(22.dp)); Text(text = "Mic", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) } }
-            }
         }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -47,17 +48,11 @@ fun InputBar(
 ) {
     val t = rememberInfiniteTransition(label = "input_glow")
 
-    val glowAlpha by t.animateFloat(
-        initialValue = 0.3f,
-        targetValue = if (isListening) 0.9f else 0.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isListening) 600 else 2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow"
-    )
+    // Border glow is static alpha: animating it by delegate
+    // recomposed the entire talk bar on every frame.
+    val glowAlpha = if (isListening) 0.9f else 0.6f
 
-    val micPulse by t.animateFloat(
+    val micPulse = t.animateFloat(
         initialValue = 0.5f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -128,11 +123,15 @@ fun InputBar(
                     imageVector = Icons.Default.Mic,
                     contentDescription = "Voice input",
                     tint = when {
-                        isListening -> StatusCritical.copy(alpha = micPulse)
+                        isListening -> StatusCritical
                         isSpeaking  -> AISViolet
                         else        -> AISBlue
                     },
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            alpha = if (isListening) micPulse.value else 1f
+                        }
                 )
             }
 
@@ -146,7 +145,7 @@ fun InputBar(
                 ) {
                     Text(
                         text = partialText.ifBlank { "Listening..." },
-                        color = if (partialText.isBlank()) StatusCritical.copy(alpha = micPulse)
+                        color = if (partialText.isBlank()) StatusCritical
                                 else CosmicColors.textPrimary,
                         style = MaterialTheme.typography.bodyMedium,
                         fontStyle = FontStyle.Italic,

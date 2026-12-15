@@ -6,6 +6,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -50,6 +52,31 @@ class VoiceManager @Inject constructor(
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     @Volatile private var intentionalStop = false
+    // Patient listening: a session stays open through pauses.
+    // Recognizer silence/no-match errors restart it seamlessly;
+    // it only ends on her tap, or after a long silence.
+    @Volatile private var keepListening = false
+    private var accumulatedText = ""
+    private var lastSpeechAt = 0L
+    private var sessionStartedAt = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val silenceCheck = object : Runnable {
+        override fun run() {
+            if (!keepListening) return
+            val now = System.currentTimeMillis()
+            val heardSpeech = accumulatedText.isNotBlank() ||
+                _voiceState.value.recognizedText.isNotBlank()
+            val silentFor = now - maxOf(lastSpeechAt, sessionStartedAt)
+            // 10s of quiet after speech, 25s to start talking.
+            if ((heardSpeech && silentFor > 10_000) ||
+                (!heardSpeech && now - sessionStartedAt > 25_000)
+            ) {
+                finishListening()
+                return
+            }
+            mainHandler.postDelayed(this, 1_000)
+        }
+    }
 
     private val audioManager =
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -163,20 +190,51 @@ class VoiceManager @Inject constructor(
                 inputState = VoiceInputState.LISTENING, errorMessage = ""
             )
         }
-        override fun onBeginningOfSpeech() {}
+        override fun onBeginningOfSpeech() {
+            lastSpeechAt = System.currentTimeMillis()
+        }
         override fun onRmsChanged(rmsdB: Float) {
             // rmsdB is roughly -2..10; fold to 0..1 for the orb.
             val level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-            _voiceState.value = _voiceState.value.copy(rmsLevel = level)
+            // Throttle: rms fires constantly and every update
+            // recomposes the chat; only publish real changes.
+            if (kotlin.math.abs(level - _voiceState.value.rmsLevel) > 0.06f) {
+                _voiceState.value = _voiceState.value.copy(rmsLevel = level)
+            }
         }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {
-            _voiceState.value = _voiceState.value.copy(
-                inputState = VoiceInputState.PROCESSING, rmsLevel = 0f
-            )
+            // A pause, not the end: stay LISTENING; onResults /
+            // onError restarts the recognizer if she keeps going.
+            if (!keepListening) {
+                _voiceState.value = _voiceState.value.copy(
+                    inputState = VoiceInputState.PROCESSING, rmsLevel = 0f
+                )
+            }
         }
         override fun onError(error: Int) {
             if (intentionalStop) { intentionalStop = false; _voiceState.value = _voiceState.value.copy(inputState = VoiceInputState.IDLE, rmsLevel = 0f, errorMessage = ""); return }
+            // Silence / no-match / busy during a session is just a
+            // pause — restart quietly instead of cutting her off
+            // with "Didn't catch that" after a few seconds.
+            if (keepListening && error in intArrayOf(
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+                    SpeechRecognizer.ERROR_CLIENT,
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                )
+            ) {
+                if (error == SpeechRecognizer.ERROR_CLIENT) {
+                    runCatching { speechRecognizer?.destroy() }
+                    speechRecognizer = null
+                }
+                mainHandler.postDelayed({
+                    if (keepListening) startRecognizer()
+                }, 300)
+                return
+            }
+            keepListening = false
+            mainHandler.removeCallbacks(silenceCheck)
             val msg = when (error) {
                 SpeechRecognizer.ERROR_AUDIO -> "Microphone error — tap the mic to try again"
                 SpeechRecognizer.ERROR_CLIENT -> "Speech service hiccup — tap the mic to try again"
@@ -204,6 +262,23 @@ class VoiceManager @Inject constructor(
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull() ?: ""
+            if (keepListening) {
+                // One utterance done, session still open: bank the
+                // words and keep listening through her pause. The
+                // message sends on her tap or a long silence.
+                if (text.isNotBlank()) {
+                    accumulatedText = (accumulatedText + " " + text).trim()
+                    lastSpeechAt = System.currentTimeMillis()
+                }
+                _voiceState.value = _voiceState.value.copy(
+                    inputState = VoiceInputState.LISTENING, rmsLevel = 0f,
+                    recognizedText = accumulatedText, errorMessage = ""
+                )
+                mainHandler.postDelayed({
+                    if (keepListening) startRecognizer()
+                }, 250)
+                return
+            }
             _voiceState.value = _voiceState.value.copy(
                 inputState = VoiceInputState.IDLE, rmsLevel = 0f,
                 recognizedText = text, errorMessage = ""
@@ -215,7 +290,12 @@ class VoiceManager @Inject constructor(
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull() ?: return
             if (partial.isNotBlank()) {
-                _voiceState.value = _voiceState.value.copy(recognizedText = partial)
+                lastSpeechAt = System.currentTimeMillis()
+                val shown = (accumulatedText + " " + partial).trim()
+                if (shown != _voiceState.value.recognizedText) {
+                    _voiceState.value =
+                        _voiceState.value.copy(recognizedText = shown)
+                }
             }
         }
         override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -231,9 +311,22 @@ class VoiceManager @Inject constructor(
     fun startListening() {
         if (_voiceState.value.inputState == VoiceInputState.LISTENING) return
         intentionalStop = false
+        keepListening = true
+        accumulatedText = ""
+        sessionStartedAt = System.currentTimeMillis()
+        lastSpeechAt = sessionStartedAt
         stopSpeaking()
+        mainHandler.removeCallbacks(silenceCheck)
+        mainHandler.postDelayed(silenceCheck, 1_000)
+        startRecognizer()
+    }
+
+    private fun startRecognizer() {
+        if (!keepListening) return
         val recognizer = ensureRecognizer()
         if (recognizer == null) {
+            keepListening = false
+            mainHandler.removeCallbacks(silenceCheck)
             _voiceState.value = _voiceState.value.copy(
                 inputState = VoiceInputState.IDLE,
                 errorMessage = "Voice input isn't available on this phone — " +
@@ -243,7 +336,7 @@ class VoiceManager @Inject constructor(
         }
         _voiceState.value = _voiceState.value.copy(
             inputState = VoiceInputState.LISTENING,
-            recognizedText = "", errorMessage = ""
+            recognizedText = accumulatedText, errorMessage = ""
         )
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
@@ -254,23 +347,67 @@ class VoiceManager @Inject constructor(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask ORION...")
+            // Ask the service itself to be patient (honoured on
+            // some phones; our restart loop covers the rest).
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                10_000L
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                10_000L
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                15_000L
+            )
         }
         runCatching { recognizer.startListening(intent) }
             .onFailure {
                 runCatching { speechRecognizer?.destroy() }
                 speechRecognizer = null
-                _voiceState.value = _voiceState.value.copy(
-                    inputState = VoiceInputState.IDLE,
-                    errorMessage = "Couldn't start the microphone — tap the mic to try again"
-                )
+                if (keepListening) {
+                    mainHandler.postDelayed({
+                        if (keepListening) startRecognizer()
+                    }, 400)
+                } else {
+                    _voiceState.value = _voiceState.value.copy(
+                        inputState = VoiceInputState.IDLE,
+                        errorMessage = "Couldn't start the microphone — tap the mic to try again"
+                    )
+                }
             }
     }
 
-    fun stopListening() {
+    /** Her tap / long silence: end the session and send what
+     *  she said. Never discards her words. */
+    fun finishListening() {
+        val text = (_voiceState.value.recognizedText
+            .ifBlank { accumulatedText }).trim()
+        keepListening = false
         intentionalStop = true
+        mainHandler.removeCallbacks(silenceCheck)
         runCatching { speechRecognizer?.cancel() }
+        accumulatedText = ""
         _voiceState.value = _voiceState.value.copy(
-            inputState = VoiceInputState.IDLE, rmsLevel = 0f
+            inputState = VoiceInputState.IDLE, rmsLevel = 0f,
+            recognizedText = text, errorMessage = ""
+        )
+        if (text.isNotBlank()) onSpeechResult?.invoke(text)
+    }
+
+    fun stopListening() = finishListening()
+
+    /** Hard cancel without sending (leaving chat / mute). */
+    fun cancelListening() {
+        keepListening = false
+        intentionalStop = true
+        mainHandler.removeCallbacks(silenceCheck)
+        runCatching { speechRecognizer?.cancel() }
+        accumulatedText = ""
+        _voiceState.value = _voiceState.value.copy(
+            inputState = VoiceInputState.IDLE, rmsLevel = 0f,
+            recognizedText = "", errorMessage = ""
         )
     }
 
@@ -340,6 +477,8 @@ class VoiceManager @Inject constructor(
         get() = _voiceState.value.isSpeaking
 
     fun destroy() {
+        keepListening = false
+        mainHandler.removeCallbacks(silenceCheck)
         speechRecognizer?.destroy()
         textToSpeech?.shutdown()
         speechRecognizer = null
