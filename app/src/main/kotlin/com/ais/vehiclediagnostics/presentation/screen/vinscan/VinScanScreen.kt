@@ -135,6 +135,8 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
 
 /**
@@ -190,7 +192,10 @@ fun VinScanScreen(
 
     // Text recognition runs on a background thread, never on main.
     val analysisExecutor: ExecutorService = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(Unit) { onDispose { analysisExecutor.shutdown() } }
+    // No DisposableEffect shutdown for analysisExecutor here: the analyzer
+    // owns it and shuts it down only after any in-flight ML Kit task has
+    // completed (see VinAnalyzer.close). Shutting it down on dispose while
+    // OCR is still running rejects ML Kit's completion listener.
 
     // PreviewView is created ONCE here, never inside AndroidView's
     // factory. The old code wrote `previewView = pv` from the factory,
@@ -346,6 +351,10 @@ fun VinScanScreen(
             bindGeneration[0]++
             cameraProviderHolder[0]?.unbindAll()
             cameraProviderHolder[0] = null
+            // Stop the analyzer and release the ML Kit clients. If a
+            // barcode/OCR task is still in flight, close() defers the
+            // actual client close until that task completes.
+            analyzer.close()
         }
     }
 
@@ -1378,10 +1387,28 @@ private fun openNicbVinCheck(context: Context, vin: String) {
  * structural read whose check digit fails is only offered as a candidate. Frames that don't yield a clean VIN still report their best
  * fuzzy candidate (see [VinValidator.bestCandidate]) so the UI can show
  * live feedback instead of silently rejecting a near-miss read.
+ *
+ * Threading / lifecycle, learned from a crash
+ * (DuplicateTaskCompletionException inside ML Kit's ModelResource, where
+ * a text-recognition task that had already completed with a result was
+ * completed again with an exception):
+ * - At most one ML Kit task (barcode or OCR) is ever in flight. [inFlight]
+ *   is claimed atomically in [analyze] and released only by [finishFrame],
+ *   which runs from that task's own completion path.
+ * - [reset] must never clear [inFlight]: it runs on the main thread on
+ *   every camera rebind / "Scan again", and clearing it while OCR was
+ *   still running let a second frame start a concurrent process() call
+ *   on the same recognizer. Instead [reset] bumps [generation], and
+ *   callbacks from an older generation are ignored.
+ * - [close] never closes the ML Kit clients while a task is in flight;
+ *   closing a client mid-process is what makes ML Kit try to fail the
+ *   pending task. The close is deferred to [finishFrame]. The callback
+ *   executor is shut down at the same point, so ML Kit's completion
+ *   listener is never rejected by a dead executor.
  */
 private class VinAnalyzer(
     /** ML Kit callbacks run here too — nothing in the analyzer touches main. */
-    private val callbackExecutor: java.util.concurrent.Executor,
+    private val callbackExecutor: ExecutorService,
     private val onVinFound: (String) -> Unit,
     private val onCandidateSeen: (VinValidator.OcrCandidate?, Boolean, String) -> Unit
 ) : ImageAnalysis.Analyzer {
@@ -1406,132 +1433,209 @@ private class VinAnalyzer(
     private val textRecognizer = runCatching {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }.getOrNull()
+
+    @Volatile
     private var lastOcrMs = 0L
 
-    @Volatile
-    private var inFlight = false
-
-    @Volatile
-    private var found = false
+    private val inFlight = AtomicBoolean(false)
+    private val found = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+    private val clientsClosed = AtomicBoolean(false)
+    private val generation = AtomicInteger(0)
 
     /**
      * Restart scanning after a "Scan again": without this the [found]
      * flag stays set from the first read and every frame is dropped.
      * Called before CameraX is rebound on scan-again.
+     *
+     * Deliberately does NOT touch [inFlight]. If a task from before the
+     * reset is still running, new frames are dropped until it completes;
+     * its callback sees a stale generation and is ignored.
      */
     fun reset() {
-        found = false
-        inFlight = false
+        generation.incrementAndGet()
+        found.set(false)
         lastOcrMs = 0L
     }
+
+    /**
+     * Leaving the screen: stop accepting frames and release the ML Kit
+     * clients and the callback executor — but only once no task is in
+     * flight. If one is, [finishFrame] performs the deferred close when
+     * that task completes.
+     */
+    fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        generation.incrementAndGet()
+        if (!inFlight.get()) closeClientsAndShutdown()
+    }
+
+    private fun closeClientsAndShutdown() {
+        if (!clientsClosed.compareAndSet(false, true)) return
+        runCatching { barcodeScanner?.close() }
+        runCatching { textRecognizer?.close() }
+        callbackExecutor.shutdown()
+    }
+
+    /** Single release point for a claimed frame: exactly once per frame. */
+    private fun finishFrame(imageProxy: ImageProxy) {
+        runCatching { imageProxy.close() }
+        inFlight.set(false)
+        if (closed.get()) closeClientsAndShutdown()
+    }
+
+    private fun isStale(gen: Int): Boolean = closed.get() || gen != generation.get()
 
     @OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
         // Barcode-first, QR-style: check every available frame for a
         // barcode (KEEP_ONLY_LATEST drops stale frames upstream); only
         // the OCR fallback is throttled, to ~2 recognitions per second.
-        if (found || inFlight) {
+        if (closed.get() || found.get()) {
             imageProxy.close()
             return
         }
+        if (!inFlight.compareAndSet(false, true)) {
+            imageProxy.close()
+            return
+        }
+        // Re-check after claiming the frame: close()/a capture may have
+        // landed between the check above and the claim.
+        if (closed.get() || found.get()) {
+            finishFrame(imageProxy)
+            return
+        }
+        val gen = generation.get()
         val mediaImage = imageProxy.image
         if (mediaImage == null) {
-            imageProxy.close()
+            finishFrame(imageProxy)
             return
         }
-        inFlight = true
-        val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        val inputImage = runCatching {
+            InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        }.getOrElse {
+            finishFrame(imageProxy)
+            return
+        }
         val scanner = barcodeScanner
         if (scanner == null) {
-            maybeRunTextRecognition(inputImage, imageProxy)
+            maybeRunTextRecognition(inputImage, imageProxy, gen)
             return
         }
-        scanner.process(inputImage)
-            .addOnSuccessListener(callbackExecutor) { barcodes ->
-                var uncheckedVin: String? = null
-                var uncheckedRaw = ""
-                for (barcode in barcodes) {
-                    // extractVin, not exact-match: VIN barcodes often
-                    // carry a prefix character around the 17-char VIN.
-                    val raw = barcode.rawValue ?: continue
-                    val vin = VinValidator.extractVin(raw) ?: continue
-                    if (VinValidator.hasValidCheckDigit(vin)) {
-                        // Check-digit-valid barcode read: capture instantly.
-                        found = true
-                        onVinFound(vin)
-                        inFlight = false
-                        imageProxy.close()
-                        return@addOnSuccessListener
-                    }
-                    if (uncheckedVin == null) {
-                        uncheckedVin = vin
-                        uncheckedRaw = raw
-                    }
+        val task = runCatching { scanner.process(inputImage) }.getOrElse {
+            // A dead barcode client must not take the frame (or the app)
+            // with it; fall through to OCR for this frame.
+            maybeRunTextRecognition(inputImage, imageProxy, gen)
+            return
+        }
+        task.addOnSuccessListener(callbackExecutor) { barcodes ->
+            if (isStale(gen)) {
+                finishFrame(imageProxy)
+                return@addOnSuccessListener
+            }
+            var uncheckedVin: String? = null
+            var uncheckedRaw = ""
+            for (barcode in barcodes) {
+                // extractVin, not exact-match: VIN barcodes often
+                // carry a prefix character around the 17-char VIN.
+                val raw = barcode.rawValue ?: continue
+                val vin = VinValidator.extractVin(raw) ?: continue
+                if (VinValidator.hasValidCheckDigit(vin)) {
+                    // Check-digit-valid barcode read: capture instantly.
+                    found.set(true)
+                    runCatching { onVinFound(vin) }
+                    finishFrame(imageProxy)
+                    return@addOnSuccessListener
                 }
-                // No instant barcode capture. A structural barcode read
-                // whose check digit fails is offered as a candidate for
-                // the user to verify, never auto-accepted.
-                if (uncheckedVin != null) {
+                if (uncheckedVin == null) {
+                    uncheckedVin = vin
+                    uncheckedRaw = raw
+                }
+            }
+            // No instant barcode capture. A structural barcode read
+            // whose check digit fails is offered as a candidate for
+            // the user to verify, never auto-accepted.
+            val uncheckedCandidate = uncheckedVin
+            if (uncheckedCandidate != null && !isStale(gen)) {
+                runCatching {
                     onCandidateSeen(
-                        VinValidator.OcrCandidate(uncheckedVin, false),
+                        VinValidator.OcrCandidate(uncheckedCandidate, false),
                         true,
                         uncheckedRaw
                     )
                 }
-                maybeRunTextRecognition(inputImage, imageProxy)
             }
-            .addOnFailureListener(callbackExecutor) { maybeRunTextRecognition(inputImage, imageProxy) }
+            maybeRunTextRecognition(inputImage, imageProxy, gen)
+        }.addOnFailureListener(callbackExecutor) {
+            if (isStale(gen)) {
+                finishFrame(imageProxy)
+            } else {
+                maybeRunTextRecognition(inputImage, imageProxy, gen)
+            }
+        }
     }
 
-    private fun maybeRunTextRecognition(image: InputImage, imageProxy: ImageProxy) {
+    private fun maybeRunTextRecognition(image: InputImage, imageProxy: ImageProxy, gen: Int) {
+        if (isStale(gen)) {
+            finishFrame(imageProxy)
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastOcrMs < 500) {
-            inFlight = false
-            imageProxy.close()
+            finishFrame(imageProxy)
             return
         }
         lastOcrMs = now
-        runTextRecognition(image, imageProxy)
+        runTextRecognition(image, imageProxy, gen)
     }
 
-    private fun runTextRecognition(image: InputImage, imageProxy: ImageProxy) {
+    private fun runTextRecognition(image: InputImage, imageProxy: ImageProxy, gen: Int) {
         val recognizer = textRecognizer
         if (recognizer == null) {
-            inFlight = false
-            imageProxy.close()
+            finishFrame(imageProxy)
             return
         }
-        recognizer.process(image)
-            .addOnSuccessListener(callbackExecutor) { visionText ->
-                VinValidator.extractVin(visionText.text)?.let { vin ->
-                    if (VinValidator.hasValidCheckDigit(vin)) {
-                        // Clean OCR read, check digit valid: confident
-                        // capture — auto-saves with zero taps.
-                        found = true
-                        onVinFound(vin)
-                    } else {
-                        // Exact-looking OCR read whose check digit fails:
-                        // never auto-accept; offer it for confirmation.
+        val task = runCatching { recognizer.process(image) }.getOrElse {
+            finishFrame(imageProxy)
+            return
+        }
+        task.addOnSuccessListener(callbackExecutor) { visionText ->
+            if (isStale(gen)) return@addOnSuccessListener
+            VinValidator.extractVin(visionText.text)?.let { vin ->
+                if (VinValidator.hasValidCheckDigit(vin)) {
+                    // Clean OCR read, check digit valid: confident
+                    // capture — auto-saves with zero taps.
+                    found.set(true)
+                    runCatching { onVinFound(vin) }
+                } else {
+                    // Exact-looking OCR read whose check digit fails:
+                    // never auto-accept; offer it for confirmation.
+                    runCatching {
                         onCandidateSeen(
                             VinValidator.OcrCandidate(vin, false),
                             true,
                             visionText.text
                         )
                     }
-                    return@addOnSuccessListener
                 }
-                // No clean VIN — report the best fuzzy candidate (or that
-                // text was visible at all) plus the raw text, so the UI
-                // can show live feedback instead of failing silently.
+                return@addOnSuccessListener
+            }
+            // No clean VIN — report the best fuzzy candidate (or that
+            // text was visible at all) plus the raw text, so the UI
+            // can show live feedback instead of failing silently.
+            runCatching {
                 onCandidateSeen(
                     VinValidator.bestCandidate(visionText.text),
                     visionText.text.isNotBlank(),
                     visionText.text
                 )
             }
-            .addOnCompleteListener(callbackExecutor) {
-                inFlight = false
-                imageProxy.close()
-            }
+        }.addOnFailureListener(callbackExecutor) {
+            // OCR failed for this frame (model unavailable, aborted, ...).
+            // Degrade to "no read" and keep scanning; cleanup happens in
+            // the complete listener below, exactly once.
+        }.addOnCompleteListener(callbackExecutor) {
+            finishFrame(imageProxy)
+        }
     }
 }
