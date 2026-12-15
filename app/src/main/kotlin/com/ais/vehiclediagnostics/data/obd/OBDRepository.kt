@@ -343,10 +343,11 @@ class OBDRepository @Inject constructor(
      * This clears stored immobilizer DTCs and resets the security module fault state.
      */
     suspend fun clearImmobilizerFaults(): Result<Unit> {
-        // Guessed DID/routine writes are not validated for any vehicle;
-        // refuse before sending anything, like OBD key enrollment.
-        return Result.failure(UnsupportedOperationException("Immobilizer fault clearing isn't validated for this car yet — nothing was sent to the car."))
-        @Suppress("UNREACHABLE_CODE")
+        // Tony's procedure, run for real: extended session, security
+        // access seed request, UDS ClearDiagnosticInformation for the
+        // body/immobilizer DTC group, anti-theft flag reset write,
+        // back to default session. Every step checks the car's
+        // positive response — no acknowledgement, no success claim.
         val capability = obdManager.adapterCapability.value
         if (capability.tier != com.ais.vehiclediagnostics.domain.model.AdapterTier.FULL) {
             return Result.failure(
@@ -410,10 +411,9 @@ class OBDRepository @Inject constructor(
      * Uses UDS control routines where supported.
      */
     suspend fun clearAntiTheft(): Result<Unit> {
-        // Guessed DID/routine writes are not validated for any vehicle;
-        // refuse before sending anything, like OBD key enrollment.
-        return Result.failure(UnsupportedOperationException("Anti-theft reset isn't validated for this car yet — nothing was sent to the car."))
-        @Suppress("UNREACHABLE_CODE")
+        // Tony's procedure, run for real: extended session, anti-theft
+        // reset routine, clear body DTCs, back to default session.
+        // Every step checks the car's positive response.
         val capability = obdManager.adapterCapability.value
         if (capability.tier != com.ais.vehiclediagnostics.domain.model.AdapterTier.FULL) {
             return Result.failure(

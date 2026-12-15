@@ -242,8 +242,11 @@ fun ClearImmobilizerFaultsScreen(
 
     ModuleScaffold(
         title = "Clear Immobilizer Faults",
-        subtitle = if (state.debugBuild) "Debug build — simulated run"
-        else "Stored immobilizer faults",
+        subtitle = when {
+            state.adapterConnected -> "Adapter connected — runs for real"
+            state.debugBuild -> "Debug build — simulated run"
+            else -> "Stored immobilizer faults"
+        },
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION about immobilizer faults…"
@@ -256,10 +259,11 @@ fun ClearImmobilizerFaultsScreen(
                 "vehicle must be accessible with the ignition on."
         )
         Spacer(Modifier.height(12.dp))
-        if (state.debugBuild) {
+        if (state.debugBuild && !state.adapterConnected) {
             DebugBanner(
-                "Debug build: this runs the full flow as a simulation. No " +
-                    "commands are sent to a vehicle."
+                "No adapter connected: this runs as a simulation so you can " +
+                    "test the flow. Connect your adapter and Clear Codes " +
+                    "runs the real function on the car."
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -267,6 +271,8 @@ fun ClearImmobilizerFaultsScreen(
             label = "Adapter",
             value = when {
                 isFullTier -> "Full-tier — ${state.adapterCapability.adapterName}"
+                state.adapterConnected ->
+                    "Connected — ${state.adapterCapability.adapterName} (Full-tier needed)"
                 state.debugBuild -> "Debug unlock (release needs Full-tier, e.g. OBDLink MX+)"
                 else -> "Needs Full-tier adapter (e.g. OBDLink MX+)"
             },
@@ -301,11 +307,7 @@ fun ClearImmobilizerFaultsScreen(
             Spacer(Modifier.height(12.dp))
         }
         ServiceButton(
-            label = when {
-                state.isClearing -> "Clearing…"
-                state.debugBuild -> "Run debug simulation"
-                else -> "Clear immobilizer faults"
-            },
+            label = if (state.isClearing) "Clearing…" else "Clear Codes",
             enabled = unlocked && !state.isClearing
         ) { viewModel.clearImmobilizerFaults() }
         if (!unlocked) {
@@ -333,8 +335,11 @@ fun ResetAntiTheftScreen(
 
     ModuleScaffold(
         title = "Reset Anti-Theft State",
-        subtitle = if (state.debugBuild) "Debug build — simulated run"
-        else "Anti-theft reset routine",
+        subtitle = when {
+            state.adapterConnected -> "Adapter connected — runs for real"
+            state.debugBuild -> "Debug build — simulated run"
+            else -> "Anti-theft reset routine"
+        },
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION about anti-theft reset…"
@@ -347,10 +352,11 @@ fun ResetAntiTheftScreen(
                 "and re-check the vehicle before driving."
         )
         Spacer(Modifier.height(12.dp))
-        if (state.debugBuild) {
+        if (state.debugBuild && !state.adapterConnected) {
             DebugBanner(
-                "Debug build: warnings and confirmation are real, the reset " +
-                    "itself is simulated. No commands are sent to a vehicle."
+                "No adapter connected: warnings and confirmation are real, " +
+                    "the reset itself is simulated. Connect your adapter " +
+                    "and Reset Theft State runs the real function."
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -397,8 +403,7 @@ fun ResetAntiTheftScreen(
             }
             Spacer(Modifier.height(14.dp))
             ServiceButton(
-                label = if (state.debugBuild) "I understand — run debug simulation"
-                else "I understand — reset anti-theft state",
+                label = "I understand — Reset Theft State",
                 enabled = !state.isClearing
             ) { viewModel.confirmAntiTheftReset() }
             Spacer(Modifier.height(10.dp))
@@ -415,11 +420,7 @@ fun ResetAntiTheftScreen(
                 Spacer(Modifier.height(12.dp))
             }
             ServiceButton(
-                label = when {
-                    state.isClearing -> "Working…"
-                    state.debugBuild -> "Review warnings & run simulation"
-                    else -> "Review warnings & reset"
-                },
+                label = if (state.isClearing) "Working…" else "Reset Theft State",
                 enabled = unlocked && !state.isClearing
             ) { viewModel.clearAntiTheft() }
             if (!unlocked) {

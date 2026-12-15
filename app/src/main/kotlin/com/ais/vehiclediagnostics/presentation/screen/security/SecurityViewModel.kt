@@ -6,6 +6,7 @@ import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.ImmobilizerWorkflows
 import com.ais.vehiclediagnostics.data.security.KeyType
@@ -64,7 +65,11 @@ data class SecurityUiState(
     /** True when [securityStatus] is the debug simulation, not a car read. */
     val securityStatusSimulated: Boolean = false,
     /** Current step while a service action runs, for the service pages. */
-    val serviceStep: String? = null
+    val serviceStep: String? = null,
+    /** True while an adapter is connected — service actions then run
+     *  for real against the car, even in debug builds. Simulation is
+     *  only for debug with nothing connected (emulator testing). */
+    val adapterConnected: Boolean = false
 )
 
 data class ClearResult(val success: Boolean, val message: String)
@@ -102,6 +107,13 @@ class SecurityViewModel @Inject constructor(
         viewModelScope.launch {
             activeOBDManager.adapterCapability.collect { capability ->
                 _uiState.update { it.copy(adapterCapability = capability) }
+            }
+        }
+        viewModelScope.launch {
+            activeOBDManager.connectionState.collect { state ->
+                _uiState.update {
+                    it.copy(adapterConnected = state is ConnectionState.Connected)
+                }
             }
         }
         loadSecurityStatus()
@@ -185,7 +197,7 @@ class SecurityViewModel @Inject constructor(
      * This is a diagnostic fault reset, not a security bypass.
      */
     fun clearImmobilizerFaults() {
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.DEBUG && !_uiState.value.adapterConnected) {
             simulateServiceAction(
                 steps = listOf(
                     "Opening extended diagnostic session (simulated)…",
@@ -259,7 +271,7 @@ class SecurityViewModel @Inject constructor(
     /** Technician confirmed — run the anti-theft recovery workflow. */
     fun confirmAntiTheftReset() {
         val context = _uiState.value.pendingContext ?: return
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.DEBUG && !_uiState.value.adapterConnected) {
             _uiState.update { it.copy(confirmationWarnings = null, pendingContext = null) }
             simulateServiceAction(
                 steps = listOf(
