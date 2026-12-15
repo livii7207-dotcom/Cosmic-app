@@ -2763,8 +2763,8 @@ private fun OrionUtilitySheet(
         }
         Text(
             "Service resets are make-specific. Open one to see what it " +
-                "does and run the labelled debug simulation — no commands " +
-                "are sent to the car until a procedure is validated per vehicle.",
+                "does and what you can check without OBD2. No simulations — " +
+                "a reset only runs once validated for your exact vehicle.",
             color = CosmicTokens.TextTertiary,
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 6.dp)

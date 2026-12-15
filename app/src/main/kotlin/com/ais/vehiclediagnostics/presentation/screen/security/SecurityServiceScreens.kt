@@ -56,12 +56,12 @@ import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
  * be greyed-out dead ends (or a dialog): Immobilizer Handshake, Clear
  * Immobilizer Faults and Reset Anti-Theft State.
  *
- * Debug-stage builds unlock all three and run them end to end as a
- * clearly-labelled simulation (see SecurityViewModel), so the flow can
- * be tested in the emulator with no adapter and no car. Release builds
+ * No simulations anywhere (Liv, 2026-12-15). Debug builds unlock
+ * all three rows so nothing is a dead end, but without an adapter
+ * each page explains the function and what can be done without
+ * OBD2. With an adapter the real function runs. Release builds
  * keep the real gates: handshake reads the car, and the two service
- * actions need a Full-tier adapter — and still refuse to send
- * unvalidated writes (OBDRepository).
+ * actions need a Full-tier adapter.
  */
 
 // ── Immobilizer Handshake ────────────────────────────────────────────
@@ -77,7 +77,6 @@ fun ImmobilizerHandshakeScreen(
     ModuleScaffold(
         title = "Immobilizer Handshake",
         subtitle = when {
-            state.securityStatusSimulated -> "Debug simulation — no car connected"
             state.isLoading -> "Reading…"
             status?.isSupported == true -> status.statusSummary
             else -> "Not read yet"
@@ -87,11 +86,13 @@ fun ImmobilizerHandshakeScreen(
         orionHint = "Ask ORION about the handshake…"
     ) {
         Spacer(Modifier.height(10.dp))
-        if (state.securityStatusSimulated) {
+        if (!state.adapterConnected) {
             DebugBanner(
-                "Debug build: these are simulated readings so you can test " +
-                    "this page without an adapter or a car. Connect a Full-tier " +
-                    "adapter and refresh to read a real vehicle."
+                "No adapter connected, so there's no handshake to read yet — " +
+                    "Cosmic doesn't simulate readings. Without OBD2 you can " +
+                    "still check: does the security light flash with the key in? " +
+                    "Does the spare key work? Is the fob battery fresh? Ask " +
+                    "ORION and it'll walk through the symptoms with you."
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -214,7 +215,7 @@ fun ImmobilizerHandshakeScreen(
                         { navController.navigate("clearimmofaults") }
                     } else null
                 )
-                if (!state.securityStatusSimulated && state.aiExplanation.isNotBlank()) {
+                if (state.aiExplanation.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
                     InfoCard(state.aiExplanation)
                 }
@@ -244,7 +245,7 @@ fun ClearImmobilizerFaultsScreen(
         title = "Clear Immobilizer Faults",
         subtitle = when {
             state.adapterConnected -> "Adapter connected — runs for real"
-            state.debugBuild -> "Debug build — simulated run"
+            state.debugBuild -> "Connect adapter to run for real"
             else -> "Stored immobilizer faults"
         },
         onBack = { navController.popBackStack() },
@@ -259,11 +260,13 @@ fun ClearImmobilizerFaultsScreen(
                 "vehicle must be accessible with the ignition on."
         )
         Spacer(Modifier.height(12.dp))
-        if (state.debugBuild && !state.adapterConnected) {
+        if (!state.adapterConnected) {
             DebugBanner(
-                "No adapter connected: this runs as a simulation so you can " +
-                    "test the flow. Connect your adapter and Clear Codes " +
-                    "runs the real function on the car."
+                "No adapter connected, so Clear Codes can't run yet — no " +
+                    "simulation. Without OBD2: check the fob battery, try the " +
+                    "spare key, note the security-light pattern, and ask ORION " +
+                    "what it means. Connect your adapter and Clear Codes runs " +
+                    "the real function on the car."
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -273,7 +276,7 @@ fun ClearImmobilizerFaultsScreen(
                 isFullTier -> "Full-tier — ${state.adapterCapability.adapterName}"
                 state.adapterConnected ->
                     "Connected — ${state.adapterCapability.adapterName} (Full-tier needed)"
-                state.debugBuild -> "Debug unlock (release needs Full-tier, e.g. OBDLink MX+)"
+                state.debugBuild -> "Not connected (needs Full-tier, e.g. OBDLink MX+)"
                 else -> "Needs Full-tier adapter (e.g. OBDLink MX+)"
             },
             ok = unlocked
@@ -283,8 +286,7 @@ fun ClearImmobilizerFaultsScreen(
             value = state.scannedVin.ifBlank {
                 state.vehicleInfo.vin.ifBlank { "Not scanned yet" }
             },
-            ok = state.scannedVin.isNotBlank() || state.vehicleInfo.vin.isNotBlank() ||
-                state.debugBuild
+            ok = state.scannedVin.isNotBlank() || state.vehicleInfo.vin.isNotBlank()
         )
         PreconditionRow(
             label = "Ignition",
@@ -292,10 +294,9 @@ fun ClearImmobilizerFaultsScreen(
                 IgnitionState.ON, IgnitionState.START -> "ON"
                 IgnitionState.ACCESSORY -> "ACC — turn to ON"
                 IgnitionState.OFF -> "OFF — turn ignition on"
-                else -> if (state.debugBuild) "Simulated ON" else "Unknown"
+                else -> "Unknown — connect adapter to read"
             },
-            ok = state.debugBuild ||
-                state.securityStatus?.ignitionState == IgnitionState.ON
+            ok = state.securityStatus?.ignitionState == IgnitionState.ON
         )
         Spacer(Modifier.height(16.dp))
         if (state.isClearing) {
@@ -337,7 +338,7 @@ fun ResetAntiTheftScreen(
         title = "Reset Anti-Theft State",
         subtitle = when {
             state.adapterConnected -> "Adapter connected — runs for real"
-            state.debugBuild -> "Debug build — simulated run"
+            state.debugBuild -> "Connect adapter to run for real"
             else -> "Anti-theft reset routine"
         },
         onBack = { navController.popBackStack() },
@@ -352,11 +353,13 @@ fun ResetAntiTheftScreen(
                 "and re-check the vehicle before driving."
         )
         Spacer(Modifier.height(12.dp))
-        if (state.debugBuild && !state.adapterConnected) {
+        if (!state.adapterConnected) {
             DebugBanner(
-                "No adapter connected: warnings and confirmation are real, " +
-                    "the reset itself is simulated. Connect your adapter " +
-                    "and Reset Theft State runs the real function."
+                "No adapter connected, so the reset can't run yet — no " +
+                    "simulation. Without OBD2: try the spare key, check the " +
+                    "fob battery, and ask ORION to walk through the security-" +
+                    "light pattern. Connect your adapter and Reset Theft " +
+                    "State runs the real function."
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -364,7 +367,7 @@ fun ResetAntiTheftScreen(
             label = "Adapter",
             value = when {
                 isFullTier -> "Full-tier — ${state.adapterCapability.adapterName}"
-                state.debugBuild -> "Debug unlock (release needs Full-tier, e.g. OBDLink MX+)"
+                state.debugBuild -> "Not connected (needs Full-tier, e.g. OBDLink MX+)"
                 else -> "Needs Full-tier adapter (e.g. OBDLink MX+)"
             },
             ok = unlocked
@@ -374,8 +377,7 @@ fun ResetAntiTheftScreen(
             value = state.scannedVin.ifBlank {
                 state.vehicleInfo.vin.ifBlank { "Not scanned yet" }
             },
-            ok = state.scannedVin.isNotBlank() || state.vehicleInfo.vin.isNotBlank() ||
-                state.debugBuild
+            ok = state.scannedVin.isNotBlank() || state.vehicleInfo.vin.isNotBlank()
         )
         Spacer(Modifier.height(16.dp))
 
@@ -457,7 +459,7 @@ fun ReadKeyCodeScreen(
 
     ModuleScaffold(
         title = "Read Key Code (PIN/SKC)",
-        subtitle = if (state.debugBuild) "Debug build — simulated read"
+        subtitle = if (!state.adapterConnected) "Connect adapter — no sample codes"
         else "Read-only · UDS adapter",
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
@@ -471,11 +473,13 @@ fun ReadKeyCodeScreen(
                 "keep it private, anyone with it and the car can make a key."
         )
         Spacer(Modifier.height(12.dp))
-        if (state.debugBuild) {
+        if (!state.adapterConnected) {
             DebugBanner(
-                "Debug build: this runs the full read flow as a simulation " +
-                    "with a sample code. No vehicle is probed and the code " +
-                    "shown is not a real PIN."
+                "No adapter connected. Cosmic never shows a sample PIN — " +
+                    "a code only appears if it's really read from your car " +
+                    "on a validated profile. Without OBD2, ORION can explain " +
+                    "what a key code is, whether your car likely exposes one, " +
+                    "and what a locksmith would need."
             )
             Spacer(Modifier.height(12.dp))
         }
@@ -484,18 +488,17 @@ fun ReadKeyCodeScreen(
             value = when {
                 state.adapterCapability.supportsUds ->
                     "UDS — ${state.adapterCapability.adapterName}"
-                state.debugBuild -> "Debug unlock (release needs a UDS adapter)"
+                state.debugBuild -> "Not connected (needs a UDS adapter)"
                 else -> "Needs a UDS-capable adapter"
             },
-            ok = state.adapterCapability.supportsUds || state.debugBuild
+            ok = state.adapterCapability.supportsUds
         )
         PreconditionRow(
             label = "Vehicle VIN",
             value = state.scannedVin.ifBlank {
                 state.vehicleInfo.vin.ifBlank { "Not scanned yet" }
             },
-            ok = state.scannedVin.isNotBlank() || state.vehicleInfo.vin.isNotBlank() ||
-                state.debugBuild
+            ok = state.scannedVin.isNotBlank() || state.vehicleInfo.vin.isNotBlank()
         )
         PreconditionRow(
             label = "Ignition",
@@ -503,10 +506,9 @@ fun ReadKeyCodeScreen(
                 IgnitionState.ON, IgnitionState.START -> "ON"
                 IgnitionState.ACCESSORY -> "ACC — turn to ON"
                 IgnitionState.OFF -> "OFF — turn ignition on"
-                else -> if (state.debugBuild) "Simulated ON" else "Unknown"
+                else -> "Unknown — connect adapter to read"
             },
-            ok = state.debugBuild ||
-                state.securityStatus?.ignitionState == IgnitionState.ON
+            ok = state.securityStatus?.ignitionState == IgnitionState.ON
         )
         Spacer(Modifier.height(16.dp))
 
@@ -536,8 +538,7 @@ fun ReadKeyCodeScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (state.debugBuild) "PIN / KEY CODE (SIMULATED)"
-                            else "PIN / KEY CODE",
+                            "PIN / KEY CODE",
                             color = CosmicTokens.TextSecondary, fontSize = 11.sp
                         )
                         Text(
@@ -568,7 +569,7 @@ fun ReadKeyCodeScreen(
             label = when {
                 state.isReadingKeyCode -> "Reading…"
                 result != null -> "Read again"
-                state.debugBuild -> "Run debug simulation"
+                state.debugBuild -> "Read key code"
                 else -> "Read key code"
             },
             enabled = !state.isReadingKeyCode

@@ -62,6 +62,7 @@ import com.ais.vehiclediagnostics.presentation.theme.*
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import kotlinx.coroutines.launch
 
 // Clean chat screen: just the chat and the input box. No giant orb, no
 // empty black space, no starfield. When there is no conversation yet
@@ -119,6 +120,40 @@ fun AssistantScreen(
         }
     }
 
+    // ORION action buttons can open app screens (connect, live
+    // data, VIN scan, service reset pages…).
+    LaunchedEffect(state.pendingRoute) {
+        state.pendingRoute?.let { route ->
+            navController?.navigate(route)
+            viewModel.consumePendingRoute()
+        }
+    }
+    // Live view: camera preview inside chat; ORION sees the frame.
+    var liveViewOn by remember { mutableStateOf(false) }
+    var pendingLiveStart by remember { mutableStateOf(false) }
+    val frameCapture = remember { LiveFrameCapture() }
+    val scope = rememberCoroutineScope()
+    val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA) { granted ->
+        if (granted && pendingLiveStart) liveViewOn = true
+        else if (!granted && pendingLiveStart) {
+            viewModel.sendMessageWithImage("Turn on live view", null)
+        }
+        pendingLiveStart = false
+    }
+    fun toggleLiveView() {
+        if (liveViewOn) { liveViewOn = false; return }
+        if (cameraPermission.status.isGranted) liveViewOn = true
+        else {
+            pendingLiveStart = true
+            cameraPermission.launchPermissionRequest()
+        }
+    }
+    fun askWithLiveView(question: String) {
+        scope.launch {
+            val frame = frameCapture.capture?.invoke()
+            viewModel.sendMessageWithImage(question, frame)
+        }
+    }
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
@@ -166,7 +201,8 @@ fun AssistantScreen(
             ChatHistory(
                 messages = state.messages,
                 isTyping = state.isTyping,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                onOrionAction = { viewModel.onOrionAction(it) }
             )
             if (isEmptyState) {
                 Row(
@@ -177,6 +213,15 @@ fun AssistantScreen(
                         SuggestionChip(label = suggestion) { onSuggestionClick(suggestion) }
                     }
                 }
+            }
+
+            if (liveViewOn) {
+                OrionLiveView(
+                    frameCapture = frameCapture,
+                    onClose = { liveViewOn = false },
+                    onWhatAmILookingAt = { askWithLiveView("What am I looking at?") },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
 
             // Talk to a mechanic / find shops — one quiet row above the
@@ -220,7 +265,12 @@ fun AssistantScreen(
                 InputBar(
                     text = state.inputText,
                     onTextChange = { viewModel.updateInput(it) },
-                    onSend = { viewModel.sendMessage() },
+                    onSend = {
+                        if (liveViewOn) askWithLiveView(state.inputText)
+                        else viewModel.sendMessage()
+                    },
+                    onCameraClick = { toggleLiveView() },
+                    liveViewOn = liveViewOn,
                     isLoading = state.isTyping,
                     isMuted = state.isMuted,
                     onMicClick = onMicClick,

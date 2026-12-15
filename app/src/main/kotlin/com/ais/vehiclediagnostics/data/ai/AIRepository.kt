@@ -59,8 +59,22 @@ class AIRepository @Inject constructor(
           1 direct HTTPS link to an .mp4 or .webm file after your text; the
           app plays it inline in the chat. Only include media links you are
           confident are real direct files; never invent a URL.
-        - You are informational only — you do not perform repairs, key programming, ECU flashing,
-          or any write operations beyond clearing diagnostic faults
+        - YOU ARE AN AGENT, NOT JUST A CHATBOT. You act on the car through the app's
+          real functions and the visuals/cards in chat explain what you are doing.
+          When the user asks you to DO something the app can do, do not just describe
+          how — trigger the action by ending your reply with exactly one marker on its
+          own line: [[ORION_ACTION:<id>]] where <id> is one of: scan, live, battery,
+          vin_read, emissions, freeze_frame, clear_codes, service_reset:oil,
+          service_reset:epb, service_reset:bms, service_reset:steering, nav:connection,
+          nav:livedata, nav:diagnostics, nav:vinscan. Read-only actions (scan, live,
+          battery, vin_read, emissions, freeze_frame) run immediately. Destructive
+          actions (clear_codes, service resets) are only PROPOSED by you — the app
+          shows a confirmation card and nothing runs until the user taps confirm.
+          Keep the text before the marker to one or two short sentences saying what
+          you are about to do; the app posts status/result cards with the details.
+          Never claim an action already happened before the app reports its result.
+          You do not perform key programming or ECU flashing from chat; those go
+          through their own screens with their own confirmations.
         - The app does not bypass or defeat immobilizers or anti-theft systems. If a user asks
           to bypass security, explain that plainly and offer what the app can do: diagnose
           security-related fault codes (B/U-prefix DTCs, key-not-recognized codes, BCM/ECU
@@ -274,6 +288,40 @@ class AIRepository @Inject constructor(
         return block()
     }
 
+    /** True once a request had to drop search grounding (key/tier). */
+    @Volatile var searchGroundingUnavailable: Boolean = false
+        private set
+
+    /**
+     * One generateContent call with Google Search grounding. If the
+     * key/tier rejects the search tool (HTTP 400), retry once without
+     * it so ORION still answers — and remember, so the UI can say
+     * search isn't available on this key instead of pretending.
+     */
+    private suspend fun callGemini(request: GeminiRequest): GeminiResponse {
+        return try {
+            callGemini(request)
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 400 && request.tools != null) {
+                searchGroundingUnavailable = true
+                callWithRetry {
+                    apiService.generateContent(
+                        BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY,
+                        request.copy(tools = null)
+                    )
+                }
+            } else throw e
+        }
+    }
+
+    private fun groundingSources(response: GeminiResponse): List<String> =
+        response.candidates?.firstOrNull()?.groundingMetadata?.groundingChunks
+            ?.mapNotNull { chunk ->
+                val web = chunk.web ?: return@mapNotNull null
+                val uri = web.uri?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                if (!web.title.isNullOrBlank()) "${web.title} — $uri" else uri
+            }?.distinct()?.take(5) ?: emptyList()
+
     fun chatStream(
         userMessage: String,
         conversationHistory: List<ChatMessage>,
@@ -286,10 +334,6 @@ class AIRepository @Inject constructor(
             return@flow
         }
 
-        if (BuildConfig.MOCK_AI) {
-            emit(getMockResponse(userMessage))
-            return@flow
-        }
 
         if (!isNetworkAvailable()) {
             emit("No internet — OBD diagnostics still work locally. Ask me again when you're connected.")
@@ -333,9 +377,7 @@ class AIRepository @Inject constructor(
                 generationConfig = genConfig
             )
 
-            val response = callWithRetry {
-                apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
-            }
+            val response = callGemini(request)
             val text = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
                 ?: "No response received."
             emit(text)
@@ -375,11 +417,24 @@ class AIRepository @Inject constructor(
         }
     }
 
+    /** Live view: question + real camera frame -> vision answer with pins. */
+    suspend fun sendVisionMessage(
+        userContent: String,
+        jpegBytes: ByteArray,
+        history: List<ChatMessage> = emptyList()
+    ): Result<AIChatResponse> {
+        return try {
+            Result.success(sendMessageInternal(userContent, history, jpegBytes))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private suspend fun sendMessageInternal(
         userContent: String,
-        history: List<ChatMessage> = emptyList()
+        history: List<ChatMessage> = emptyList(),
+        jpegBytes: ByteArray? = null
     ): AIChatResponse {
-        if (BuildConfig.MOCK_AI) return parseAIResponse(getMockResponse(userContent))
         if (BuildConfig.AI_API_KEY.isBlank()) {
             throw IllegalStateException(
                 "ORION's AI key isn't set in this build, so I can't answer live yet. " +
@@ -398,16 +453,29 @@ class AIRepository @Inject constructor(
             // follow-ups ("what about that one?") make sense.
             contents = history.takeLast(20).dropWhile { it.role != MessageRole.USER }.map { msg ->
                 GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content)))
-            } + GeminiContent("user", listOf(GeminiPart(userContent))),
+            } + GeminiContent(
+                "user",
+                listOfNotNull(
+                    GeminiPart(userContent),
+                    jpegBytes?.let {
+                        GeminiPart(
+                            inlineData = GeminiInlineData(
+                                mimeType = "image/jpeg",
+                                data = android.util.Base64.encodeToString(
+                                    it, android.util.Base64.NO_WRAP
+                                )
+                            )
+                        )
+                    }
+                )
+            ),
             generationConfig = GeminiGenerationConfig(
                 maxOutputTokens = 1024,
                 thinkingConfig = GeminiThinkingConfig(thinkingBudget = 0)
             )
         )
         val response = try {
-            callWithRetry {
-                apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
-            }
+            callGemini(request)
         } catch (e: retrofit2.HttpException) {
             throw IllegalStateException(
                 when (e.code()) {
@@ -420,7 +488,14 @@ class AIRepository @Inject constructor(
         val raw = response.candidates?.firstOrNull()?.content?.parts
             ?.mapNotNull { it.text }?.joinToString("")?.takeIf { it.isNotBlank() }
             ?: "ORION got an empty reply from the AI. Try asking again."
-        return parseAIResponse(raw)
+        val parsed = parseAIResponse(raw)
+        val sources = groundingSources(response)
+        return if (sources.isEmpty()) parsed
+        else parsed.copy(
+            text = parsed.text + "\n\nSources:\n" +
+                sources.joinToString("\n") { "• $it" },
+            sources = sources
+        )
     }
 
     private fun parseAIResponse(raw: String): AIChatResponse {
@@ -441,12 +516,25 @@ class AIRepository @Inject constructor(
             .map { it.upgradeToHighRes() }
             .take(3)
 
-        val cleanedText = raw.replace(markdownImageRegex, "").trim()
+        val pinRegex = Regex("""\[\[PIN:(\d{1,4}),(\d{1,4}),([^\]]+)]]""")
+        val pins = pinRegex.findAll(raw).map { m ->
+            OrionPin(
+                x = m.groupValues[1].toInt().coerceIn(0, 1000),
+                y = m.groupValues[2].toInt().coerceIn(0, 1000),
+                label = m.groupValues[3].trim()
+            )
+        }.take(8).toList()
+        val actionRegex = Regex("""\[\[ORION_ACTION:([a-z0-9_:./-]+)]]""")
+        val actionId = actionRegex.find(raw)?.groupValues?.get(1)
+        val cleanedText = raw.replace(markdownImageRegex, "")
+            .replace(actionRegex, "").replace(pinRegex, "").trim()
         val fallbackText = if (imageUrls.isNotEmpty()) "Here are images you asked for." else raw
         return AIChatResponse(
             text = cleanedText.ifBlank { fallbackText },
             imageUrls = imageUrls,
-            videoUrls = videoUrls
+            videoUrls = videoUrls,
+            actionId = actionId,
+            pins = pins
         )
     }
 
@@ -496,7 +584,10 @@ class AIRepository @Inject constructor(
     }
 
     private fun getCapabilitiesResponse(): String = """
-**Here's what I can do for you:**
+**Here's what I can do for you — just ask, and I'll do it:**
+
+🤖 **Act on your car**
+Say "scan my car", "check my battery", "read my VIN", "will I pass emissions" and I run it myself and show you cards of what I'm doing. Clearing codes or resets: I propose it, you tap confirm, then I act.
 
 🔍 **Diagnostic Trouble Codes (DTCs)**
 Read, explain, and assess fault codes — what they mean, how serious they are, and what to do next.
@@ -522,63 +613,6 @@ Ask me anything by voice — tap the mic, speak naturally, and I'll respond out 
 Try asking: *"What does P0300 mean?"*, *"Explain my live data readings"*, or *"Will my car pass emissions?"*
     """.trimIndent()
 
-    private suspend fun getMockResponse(prompt: String): String {
-        delay(600) // simulate network latency
-        return when {
-            prompt.contains("Diagnostic Trouble Code", ignoreCase = true) ||
-            prompt.contains("fault code", ignoreCase = true) ->
-                """**Mock DTC Analysis** (test mode — no API key required)
-
-**P0300 — Random/Multiple Cylinder Misfire Detected**
-Plain language: The engine is misfiring on one or more cylinders, meaning fuel isn't burning properly.
-Severity: **High** — Service soon. Continued driving can damage the catalytic converter.
-
-**Likely root causes:** Worn spark plugs, faulty ignition coils, or a vacuum leak.
-
-**Next steps:** Have a mechanic inspect ignition components. Avoid high-speed driving until resolved."""
-
-            prompt.contains("Live data", ignoreCase = true) ||
-            prompt.contains("readings", ignoreCase = true) ->
-                """**Mock Live Data Analysis** (test mode — no API key required)
-
-All readings appear within normal operating range for the given vehicle. Coolant temperature, RPM, and fuel trim values are nominal. No immediate concerns detected.
-
-Monitor oxygen sensor voltages over the next drive cycle for any lean/rich drift."""
-
-            prompt.contains("picture", ignoreCase = true) ||
-            prompt.contains("image", ignoreCase = true) ||
-            prompt.contains("diagram", ignoreCase = true) ->
-                """Here are a few automotive reference images:
-
-![OBD-II connector pinout](https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/OBD_II_DLC_connector.svg/1920px-OBD_II_DLC_connector.svg.png)
-![Engine warning light icon](https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/Check_engine_light.svg/1920px-Check_engine_light.svg.png)
-![Automotive CAN bus diagram](https://upload.wikimedia.org/wikipedia/commons/thumb/4/4e/CAN-Bus-Concept.svg/1920px-CAN-Bus-Concept.svg.png)
-"""
-
-            prompt.contains("Security", ignoreCase = true) ||
-            prompt.contains("Immobilizer", ignoreCase = true) ->
-                """**Mock Security Status** (test mode — no API key required)
-
-The immobilizer is active and functioning normally. The vehicle's anti-theft system is armed. Key recognition is confirmed — the ECU has successfully authenticated the key.
-
-If the vehicle is not starting despite this status, check the battery voltage and starter circuit."""
-
-            prompt.contains("Emissions", ignoreCase = true) ||
-            prompt.contains("readiness", ignoreCase = true) ->
-                """**Mock Emissions Analysis** (test mode — no API key required)
-
-The vehicle has incomplete readiness monitors. This is normal after a battery disconnect or DTC clear. Complete a full drive cycle (highway + city driving) to set all monitors before an emissions test.
-
-Estimated drive cycles needed: 1–2."""
-
-            else ->
-                """**ORION** (test mode — no API key required)
-
-You asked: "${prompt.take(200)}"
-
-I'm in offline test mode, so I can't give a live answer to that yet — with a real Gemini API key in `gradle.properties` I answer any question you type, car-related or not. Everything else in the app is fully functional for testing."""
-        }
-    }
 }
 
 data class ChatMessage(
@@ -588,6 +622,13 @@ data class ChatMessage(
     val imageUrls: List<String> = emptyList(),
     /** Direct HTTPS mp4/webm links played inline in the chat. */
     val videoUrls: List<String> = emptyList(),
+    /** Structured cards explaining what ORION is doing/found. */
+    val cards: List<OrionCard> = emptyList(),
+    /** Working action buttons under the message. */
+    val actions: List<OrionAction> = emptyList(),
+    /** Live-view still (base64 JPEG) ORION looked at; in-memory only. */
+    val capturedImageBase64: String? = null,
+    val pins: List<OrionPin> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
     // Unique per message: the chat list keys on this. Keying on the
     // timestamp alone crashed the chat (duplicate LazyColumn key)
@@ -599,7 +640,12 @@ data class ChatMessage(
 data class AIChatResponse(
     val text: String,
     val imageUrls: List<String> = emptyList(),
-    val videoUrls: List<String> = emptyList()
+    val videoUrls: List<String> = emptyList(),
+    /** App action the model asked ORION to run/propose, if any. */
+    val actionId: String? = null,
+    val pins: List<OrionPin> = emptyList(),
+    /** Web sources from Google Search grounding, when used. */
+    val sources: List<String> = emptyList()
 )
 
 enum class MessageRole(val apiRole: String, val displayName: String) {

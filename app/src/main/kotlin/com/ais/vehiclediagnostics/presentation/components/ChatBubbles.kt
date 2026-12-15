@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +43,8 @@ private val BubbleCyan = Color(0xFF4DD8FF)
 fun ChatHistory(
     messages: List<ChatMessage>,
     modifier: Modifier = Modifier,
-    isTyping: Boolean = false
+    isTyping: Boolean = false,
+    onOrionAction: (String) -> Unit = {}
 ) {
     if (messages.isEmpty()) {
         Box(
@@ -83,6 +85,7 @@ fun ChatHistory(
             items(messages.reversed(), key = { it.id }) { message ->
                 ChatBubble(
                     message = message,
+                    onOrionAction = onOrionAction,
                     streamText = message.timestamp == streamingTimestamp,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(280, easing = EaseOutCubic),
@@ -98,7 +101,8 @@ fun ChatHistory(
 fun ChatBubble(
     message: ChatMessage,
     modifier: Modifier = Modifier,
-    streamText: Boolean = false
+    streamText: Boolean = false,
+    onOrionAction: (String) -> Unit = {}
 ) {
     val isUser = message.role == MessageRole.USER
     val shape = RoundedCornerShape(
@@ -136,7 +140,7 @@ fun ChatBubble(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 340.dp)
+                .widthIn(max = if (message.cards.isNotEmpty()) 380.dp else 340.dp)
                 .animateContentSize(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
                 .clip(shape)
                 .background(
@@ -181,6 +185,19 @@ fun ChatBubble(
                     }
                 }
                 if (!isUser && streamComplete) {
+                    // Structured cards: what ORION is doing / found.
+                    message.capturedImageBase64?.let { frame ->
+                        Spacer(Modifier.height(10.dp))
+                        CapturedFrameView(frame, message.pins)
+                    }
+                    message.cards.forEach { card ->
+                        Spacer(Modifier.height(10.dp))
+                        OrionCardView(card)
+                    }
+                    if (message.actions.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        OrionActionRow(message.actions, onOrionAction)
+                    }
                     CarVisualDetector.detect(message.content)?.let { visual ->
                         Spacer(Modifier.height(10.dp))
                         CarVisualCard(visual)
@@ -367,6 +384,62 @@ private fun RemoteVideoBubble(videoUrl: String) {
                     .clip(RoundedCornerShape(50))
                     .background(Color.Black.copy(alpha = 0.45f))
                     .padding(horizontal = 18.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+/**
+ * The live-view still ORION looked at, with numbered pins where it
+ * identified parts. Pin positions are the model's best estimate
+ * (0-1000 coords) — labelled callouts, not a guarantee of exact
+ * placement, and the labels under the picture say what each pin is.
+ */
+@Composable
+private fun CapturedFrameView(base64: String, pins: List<com.ais.vehiclediagnostics.data.ai.OrionPin>) {
+    val bitmap = remember(base64) {
+        runCatching {
+            val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    } ?: return
+    Column {
+        Box(
+            Modifier.fillMaxWidth().height(240.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.Black)
+                .border(1.dp, BubbleCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "What ORION saw",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            pins.forEachIndexed { index, pin ->
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val x = (maxWidth.value * pin.x / 1000f - 13).dp
+                    val y = (maxHeight.value * pin.y / 1000f - 13).dp
+                    Box(
+                        Modifier.offset(x = x, y = y).size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE5484D))
+                            .border(2.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "${index + 1}", color = Color.White,
+                            fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+        pins.forEachIndexed { index, pin ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${index + 1}. ${pin.label}",
+                color = CosmicColors.textPrimary, fontSize = 13.sp
             )
         }
     }

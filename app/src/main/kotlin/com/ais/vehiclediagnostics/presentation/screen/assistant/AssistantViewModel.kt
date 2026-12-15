@@ -5,6 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
+import com.ais.vehiclediagnostics.data.ai.OrionAction
+import com.ais.vehiclediagnostics.data.ai.OrionActionIds
+import com.ais.vehiclediagnostics.data.ai.OrionCard
+import com.ais.vehiclediagnostics.data.ai.OrionCardKind
+import com.ais.vehiclediagnostics.data.ai.OrionCardRow
 import com.ais.vehiclediagnostics.data.diagnostics.AutoSanitizeEngine
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
@@ -38,7 +43,9 @@ data class AssistantUiState(
     val voiceReply: String = "",
     /** A mechanic summary built from the latest scan; the screen shares it once. */
     val mechanicSummary: String? = null,
-    val isBuildingSummary: Boolean = false
+    val isBuildingSummary: Boolean = false,
+    /** Route ORION asked the screen to open (action buttons). */
+    val pendingRoute: String? = null
 )
 
 @HiltViewModel
@@ -58,7 +65,9 @@ class AssistantViewModel @Inject constructor(
 
     // Set when ORION has asked "clear the codes?" and is waiting
     // for a yes/no. Clearing is never done on the first ask.
-    private var pendingClearConfirmation = false
+    // Destructive action waiting for Liv's explicit confirm tap
+    // (or typed yes). Nothing destructive runs on the first ask.
+    private var pendingConfirmation: String? = null
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
     private val _orbState = MutableStateFlow(OrbState.IDLE)
@@ -150,23 +159,78 @@ class AssistantViewModel @Inject constructor(
         val arr = org.json.JSONArray(json)
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
+            val cards = o.optJSONArray("cards")?.let { ca ->
+                (0 until ca.length()).map { j ->
+                    val c = ca.getJSONObject(j)
+                    OrionCard(
+                        kind = runCatching { OrionCardKind.valueOf(c.optString("kind")) }
+                            .getOrDefault(OrionCardKind.RESULT),
+                        title = c.optString("title"),
+                        body = c.optString("body"),
+                        severity = c.optString("severity", "INFO"),
+                        seriesLabel = c.optString("seriesLabel"),
+                        series = c.optJSONArray("series")?.let { sa ->
+                            (0 until sa.length()).map { sa.optDouble(it).toFloat() }
+                        } ?: emptyList(),
+                        rows = c.optJSONArray("rows")?.let { ra ->
+                            (0 until ra.length()).map { k ->
+                                val r = ra.getJSONObject(k)
+                                OrionCardRow(r.optString("label"), r.optString("value"))
+                            }
+                        } ?: emptyList()
+                    )
+                }
+            } ?: emptyList()
+            val actions = o.optJSONArray("actions")?.let { aa ->
+                (0 until aa.length()).map { j ->
+                    val a = aa.getJSONObject(j)
+                    OrionAction(a.optString("id"), a.optString("label"), a.optBoolean("destructive"))
+                }
+            } ?: emptyList()
             ChatMessage(
                 role = if (o.optString("role") == "user") MessageRole.USER else MessageRole.ASSISTANT,
                 content = o.optString("content"),
+                cards = cards,
+                actions = actions,
                 timestamp = o.optLong("ts", System.currentTimeMillis())
             )
-        }.filter { it.content.isNotBlank() }
+        }.filter { it.content.isNotBlank() || it.cards.isNotEmpty() }
     }.getOrDefault(emptyList())
 
     private fun saveChat(msgs: List<ChatMessage>) {
         runCatching {
             val arr = org.json.JSONArray()
             msgs.takeLast(50).forEach { m ->
+                val cards = org.json.JSONArray()
+                m.cards.forEach { c ->
+                    val rows = org.json.JSONArray()
+                    c.rows.forEach { r ->
+                        rows.put(org.json.JSONObject().put("label", r.label).put("value", r.value))
+                    }
+                    val series = org.json.JSONArray()
+                    c.series.forEach { series.put(it.toDouble()) }
+                    cards.put(
+                        org.json.JSONObject()
+                            .put("kind", c.kind.name).put("title", c.title)
+                            .put("body", c.body).put("severity", c.severity)
+                            .put("seriesLabel", c.seriesLabel)
+                            .put("series", series).put("rows", rows)
+                    )
+                }
+                val actions = org.json.JSONArray()
+                m.actions.forEach { a ->
+                    actions.put(
+                        org.json.JSONObject().put("id", a.id).put("label", a.label)
+                            .put("destructive", a.destructive)
+                    )
+                }
                 arr.put(
                     org.json.JSONObject()
                         .put("role", m.role.apiRole)
                         .put("content", m.content)
                         .put("ts", m.timestamp)
+                        .put("cards", cards)
+                        .put("actions", actions)
                 )
             }
             localStore.putOrionChatJson(arr.toString())
@@ -232,6 +296,12 @@ class AssistantViewModel @Inject constructor(
                         voiceManager.startListening()
                     }
                     _orbState.value = OrbState.IDLE
+                    // Agent marker: the model asked ORION to act.
+                    // Read-only runs now; destructive only proposes
+                    // a confirmation card (see executeOrionAction).
+                    response.actionId?.let { actionId ->
+                        viewModelScope.launch { executeOrionAction(actionId) }
+                    }
                 }.onFailure { error ->
                     // Show the failure in chat — the old code only flipped
                     // the orb to ALERT and left the user staring at nothing.
@@ -264,6 +334,72 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Live view question: the frame Liv's camera sees right now goes
+     * to the vision model with her words. The captured still + pins
+     * land in chat so she can see exactly what ORION looked at.
+     */
+    fun sendMessageWithImage(question: String, jpegBytes: ByteArray?) {
+        val text = question.trim().ifBlank { "What am I looking at?" }
+        if (jpegBytes == null) {
+            _uiState.update { state ->
+                state.copy(messages = state.messages + ChatMessage(MessageRole.USER, text))
+            }
+            postOrion(
+                "I couldn't get a camera frame — if you denied camera permission, allow it in Settings, then tap the camera again. " +
+                    "No picture was sent."
+            )
+            return
+        }
+        val base64 = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
+        _uiState.update { state ->
+            state.copy(
+                inputText = "", isTyping = true, voiceCaption = text,
+                messages = state.messages + ChatMessage(
+                    role = MessageRole.USER, content = text,
+                    capturedImageBase64 = base64
+                )
+            )
+        }
+        _orbState.value = OrbState.THINKING
+        viewModelScope.launch {
+            val prompt = text + "\n\n[Live view frame attached. Describe what you " +
+                "actually see, name the parts, point out anything worn, leaking, " +
+                "disconnected or unsafe, and add [[PIN:x,y,label]] markers for " +
+                "the parts you identify.]"
+            val result = kotlinx.coroutines.withTimeoutOrNull(45_000) {
+                aiRepository.sendVisionMessage(
+                    prompt, jpegBytes, _uiState.value.messages.dropLast(1)
+                )
+            } ?: Result.failure(
+                IllegalStateException("ORION took too long to look. Check your connection and try again.")
+            )
+            result.onSuccess { response ->
+                _uiState.update { state ->
+                    state.copy(
+                        isTyping = false, voiceReply = response.text,
+                        messages = state.messages + ChatMessage(
+                            role = MessageRole.ASSISTANT,
+                            content = response.text,
+                            imageUrls = response.imageUrls,
+                            videoUrls = response.videoUrls,
+                            capturedImageBase64 = base64,
+                            pins = response.pins
+                        )
+                    )
+                }
+                _orbState.value = OrbState.IDLE
+                if (!_uiState.value.isMuted) runCatching { voiceManager.speak(response.text) }
+                response.actionId?.let { viewModelScope.launch { executeOrionAction(it) } }
+            }.onFailure { error ->
+                postOrion(
+                    error.message ?: "I couldn't look at that frame right now. Try again."
+                )
+                _orbState.value = OrbState.ALERT
+            }
+        }
+    }
+
     private fun postExchange(userText: String, reply: String, userAlreadyPosted: Boolean = false) {
         _uiState.update { state ->
             state.copy(
@@ -281,102 +417,562 @@ class AssistantViewModel @Inject constructor(
         else if (_uiState.value.voiceChatActive) voiceManager.startListening()
     }
 
+    // ── ORION the agent ──────────────────────────────────────────
+    // ORION acts on its own using the app's real functions; cards
+    // in chat explain what it is doing. Read-only actions run
+    // immediately. Destructive actions are proposed on a confirm
+    // card and run only after Liv taps confirm (or types yes).
+    // NO SIMULATIONS anywhere: without an adapter ORION says so
+    // honestly and suggests what it CAN do without OBD2.
+
+    private fun adapterConnected(): Boolean =
+        activeOBDManager.connectionState.value is ConnectionState.Connected
+
+    private fun postOrion(
+        text: String,
+        cards: List<OrionCard> = emptyList(),
+        actions: List<OrionAction> = emptyList()
+    ) {
+        _uiState.update { state ->
+            state.copy(
+                isTyping = false,
+                voiceReply = text,
+                messages = state.messages + ChatMessage(
+                    role = MessageRole.ASSISTANT, content = text,
+                    cards = cards, actions = actions
+                )
+            )
+        }
+        _orbState.value = OrbState.IDLE
+        if (!_uiState.value.isMuted) runCatching { voiceManager.speak(text) }
+        else if (_uiState.value.voiceChatActive) voiceManager.startListening()
+    }
+
+    /** Post a status card, run [block], then replace it with the result. */
+    private suspend fun withStatusCard(
+        title: String,
+        steps: List<String>,
+        block: suspend () -> Unit
+    ) {
+        val status = ChatMessage(
+            role = MessageRole.ASSISTANT,
+            content = title,
+            cards = listOf(
+                OrionCard(
+                    OrionCardKind.STATUS, title,
+                    rows = steps.map { OrionCardRow(it, "…") }
+                )
+            )
+        )
+        _uiState.update { it.copy(isTyping = false, messages = it.messages + status) }
+        _orbState.value = OrbState.THINKING
+        try {
+            block()
+        } finally {
+            // Mark the status card done in place — the result cards
+            // that follow carry the details.
+            _uiState.update { state ->
+                state.copy(messages = state.messages.map { m ->
+                    if (m.id == status.id) m.copy(
+                        cards = listOf(
+                            OrionCard(
+                                OrionCardKind.STATUS, title,
+                                rows = steps.map { OrionCardRow(it, "Done") },
+                                severity = "OK"
+                            )
+                        )
+                    ) else m
+                })
+            }
+            _orbState.value = OrbState.IDLE
+        }
+    }
+
+    /** Honest no-adapter state + what ORION can do without OBD2. */
+    private fun noAdapterHelp(wanted: String) {
+        postOrion(
+            "I can't $wanted without the OBD2 adapter connected — and I won't fake it. " +
+                "Here's what I can do right now without it:",
+            cards = listOf(
+                OrionCard(
+                    OrionCardKind.RECOMMENDATION,
+                    "What I can do without OBD2",
+                    body = "Answer any question, explain a fault code you type in " +
+                        "(like P0300), walk you through visual checks under the hood, " +
+                        "build a parts/tools list and repair plan, or decode your VIN " +
+                        "from a photo. Connect the adapter and I'll run the real " +
+                        "function on the car myself.",
+                    severity = "LOW"
+                )
+            ),
+            actions = listOf(
+                OrionAction(OrionActionIds.CONNECT, "Connect adapter"),
+                OrionAction("explain_code", "Explain a code"),
+                OrionAction("visual_checks", "Visual checks"),
+                OrionAction(OrionActionIds.OPEN_VIN_SCAN, "Scan VIN")
+            )
+        )
+    }
+
+    private fun proposeConfirmation(actionId: String, title: String, body: String, confirmLabel: String) {
+        pendingConfirmation = actionId
+        postOrion(
+            "Before I do that, I need your OK:",
+            cards = listOf(
+                OrionCard(OrionCardKind.CONFIRM, title, body = body, severity = "HIGH")
+            ),
+            actions = listOf(
+                OrionAction(OrionActionIds.CONFIRM, confirmLabel, destructive = true),
+                OrionAction(OrionActionIds.CANCEL, "Cancel")
+            )
+        )
+    }
+
+    /** Action buttons in chat + AI action markers land here. */
+    fun onOrionAction(actionId: String) {
+        viewModelScope.launch { executeOrionAction(actionId) }
+    }
+
+    fun consumePendingRoute() {
+        _uiState.update { it.copy(pendingRoute = null) }
+    }
+
+    private suspend fun executeOrionAction(actionId: String) {
+        when {
+            actionId.startsWith("nav:") ->
+                _uiState.update { it.copy(pendingRoute = actionId.removePrefix("nav:")) }
+            actionId == OrionActionIds.CONFIRM -> confirmPending()
+            actionId == OrionActionIds.CANCEL -> {
+                pendingConfirmation = null
+                postOrion("Okay, I won't do that. Nothing was changed on the car.")
+            }
+            actionId == OrionActionIds.SCAN -> performHealthScan()
+            actionId == OrionActionIds.LIVE -> performLiveSnapshot(o2Waveform = true)
+            actionId == OrionActionIds.BATTERY -> performLiveSnapshot(batteryOnly = true)
+            actionId == OrionActionIds.VIN_READ -> performVinRead()
+            actionId == OrionActionIds.EMISSIONS -> performEmissionsCheck()
+            actionId == OrionActionIds.FREEZE_FRAME -> performFreezeFrame()
+            actionId == OrionActionIds.CLEAR_CODES -> proposeConfirmation(
+                OrionActionIds.CLEAR_CODES,
+                "Clear all fault codes?",
+                "I'll send the clear command to the car. This also resets " +
+                    "emissions readiness and erases freeze-frame data a mechanic " +
+                    "might want. Permanent codes stay until the car passes its " +
+                    "own checks.",
+                "Clear Codes"
+            )
+            actionId.startsWith("service_reset:") -> {
+                val id = actionId.removePrefix("service_reset:")
+                val name = serviceResetName(id)
+                if (!adapterConnected()) {
+                    noAdapterHelp("run the $name")
+                } else {
+                    // No validated per-vehicle procedure exists yet, so
+                    // ORION never sends a guessed reset. It opens the
+                    // real page, which explains exactly that.
+                    postOrion(
+                        "The $name procedure is make-specific and isn't validated " +
+                            "for your car yet, so I won't send a guessed command. " +
+                            "Here's the page with what it does and what to check:",
+                        actions = listOf(
+                            OrionAction(OrionActionIds.openServiceReset(id), "Open $name"),
+                            OrionAction("visual_checks", "Visual checks")
+                        )
+                    )
+                }
+            }
+            actionId == "clear_immo" -> proposeConfirmation(
+                "clear_immo", "Clear immobilizer faults?",
+                "I'll run your Clear Codes function on the car (Full-tier " +
+                    "adapter required). It clears stored immobilizer faults — " +
+                    "it does not program keys or bypass the immobilizer.",
+                "Clear Codes"
+            )
+            actionId == "reset_theft" -> proposeConfirmation(
+                "reset_theft", "Reset theft state?",
+                "I'll run your Reset Theft State function on the car " +
+                    "(Full-tier adapter required). It does not erase " +
+                    "registered keys. Cycle the ignition afterwards.",
+                "Reset Theft State"
+            )
+            actionId == "explain_code" -> postOrion(
+                "Type the code in — like P0300 or U0100 — and I'll explain what " +
+                    "it means, how serious it is, likely causes, and what to check " +
+                    "first. No adapter needed for that."
+            )
+            actionId == "visual_checks" -> postOrion(
+                "Here's what we can check by eye, no adapter needed:",
+                cards = listOf(
+                    OrionCard(
+                        OrionCardKind.RECOMMENDATION, "Visual check walkthrough",
+                        rows = listOf(
+                            OrionCardRow("Battery terminals", "Tight? White/green corrosion?"),
+                            OrionCardRow("Fluids", "Oil, coolant level + colour, leaks under car"),
+                            OrionCardRow("Belts & hoses", "Cracks, looseness, rubbing"),
+                            OrionCardRow("Air filter / intake", "Clogged? Loose clamps?"),
+                            OrionCardRow("Key fob", "Weak battery = key not recognized"),
+                            OrionCardRow("Warning lights", "Which are on? Photo helps")
+                        ),
+                        body = "Tell me what you see and I'll narrow it down.",
+                        severity = "LOW"
+                    )
+                ),
+                actions = listOf(OrionAction(OrionActionIds.CONNECT, "Connect adapter"))
+            )
+        }
+    }
+
+    private fun serviceResetName(id: String): String = when (id) {
+        "epb" -> "Electronic Parking Brake Service Mode"
+        "bms" -> "Battery Registration / BMS Reset"
+        "steering" -> "Steering Angle Calibration"
+        else -> "Oil Life Reset"
+    }
+
+    private suspend fun confirmPending() {
+        val action = pendingConfirmation
+        pendingConfirmation = null
+        when (action) {
+            OrionActionIds.CLEAR_CODES -> {
+                if (!adapterConnected()) { noAdapterHelp("clear codes"); return }
+                withStatusCard(
+                    "Clearing fault codes",
+                    listOf("Sending clear command", "Waiting for car to confirm")
+                ) {
+                    val cleared = runCatching { obdRepository.clearDTCs() }.getOrDefault(false)
+                    postOrion(
+                        if (cleared) "Done — codes cleared."
+                        else "The car didn't confirm the clear.",
+                        cards = listOf(
+                            OrionCard(
+                                OrionCardKind.RESULT,
+                                if (cleared) "Codes cleared" else "Clear not confirmed",
+                                body = if (cleared)
+                                    "Permanent codes stay until the car passes its own " +
+                                        "checks, and emissions readiness resets — drive " +
+                                        "normally for a few days before an emissions test."
+                                else "Make sure the adapter is connected and ignition " +
+                                    "is on, then ask me again.",
+                                severity = if (cleared) "OK" else "HIGH"
+                            )
+                        ),
+                        actions = listOf(
+                            OrionAction(OrionActionIds.SCAN, "Rescan"),
+                            OrionAction(OrionActionIds.EMISSIONS, "Check emissions")
+                        )
+                    )
+                }
+            }
+            "clear_immo", "reset_theft" -> {
+                if (!adapterConnected()) {
+                    noAdapterHelp(
+                        if (action == "clear_immo") "clear immobilizer faults"
+                        else "reset the theft state"
+                    )
+                    return
+                }
+                val label = if (action == "clear_immo") "Clear Codes" else "Reset Theft State"
+                withStatusCard(
+                    "Running $label",
+                    listOf("Opening session with the car", "Running your function", "Verifying the car's reply")
+                ) {
+                    val result = if (action == "clear_immo")
+                        obdRepository.clearImmobilizerFaults()
+                    else obdRepository.clearAntiTheft()
+                    result.onSuccess {
+                        postOrion(
+                            "Done — $label completed and the car confirmed it.",
+                            cards = listOf(
+                                OrionCard(
+                                    OrionCardKind.RESULT, "$label complete",
+                                    body = "Cycle the ignition and rescan to verify.",
+                                    severity = "OK"
+                                )
+                            ),
+                            actions = listOf(OrionAction(OrionActionIds.SCAN, "Rescan"))
+                        )
+                    }.onFailure { e ->
+                        postOrion(
+                            "$label didn't complete: ${e.message}",
+                            actions = listOf(
+                                OrionAction(OrionActionIds.OPEN_SECURITY, "Open Security"),
+                                OrionAction(OrionActionIds.CONNECT, "Connect adapter")
+                            )
+                        )
+                    }
+                }
+            }
+            else -> postOrion("There's nothing waiting for confirmation right now.")
+        }
+    }
+
+    private suspend fun performLiveSnapshot(
+        batteryOnly: Boolean = false,
+        o2Waveform: Boolean = false
+    ) {
+        if (!adapterConnected()) {
+            noAdapterHelp(if (batteryOnly) "check the battery" else "read live data")
+            return
+        }
+        withStatusCard(
+            if (batteryOnly) "Checking battery" else "Reading live data",
+            listOf("Asking the car for sensor values")
+        ) {
+            try {
+                val pids = if (batteryOnly) listOf(PID.CONTROL_MODULE_VOLTAGE)
+                else listOf(
+                    PID.CONTROL_MODULE_VOLTAGE, PID.COOLANT_TEMP, PID.ENGINE_RPM,
+                    PID.FUEL_LEVEL, PID.O2_VOLTAGE_B1S1, PID.O2_VOLTAGE_B1S2
+                )
+                val values = obdRepository.readLiveValues(pids)
+                if (values.isEmpty()) {
+                    postOrion(
+                        "No live values came back — is the ignition on?",
+                        actions = listOf(OrionAction(OrionActionIds.LIVE, "Try again"))
+                    )
+                    return@withStatusCard
+                }
+                // Real O2 waveform: sample the sensor repeatedly.
+                var series: List<Float> = emptyList()
+                if (o2Waveform && values.containsKey(PID.O2_VOLTAGE_B1S1)) {
+                    val samples = mutableListOf<Float>()
+                    repeat(10) {
+                        val v = runCatching {
+                            obdRepository.readLiveValues(listOf(PID.O2_VOLTAGE_B1S1))
+                        }.getOrNull()?.get(PID.O2_VOLTAGE_B1S1)?.value
+                        if (v != null) samples += v.toFloat()
+                        kotlinx.coroutines.delay(250)
+                    }
+                    if (samples.size >= 2) series = samples
+                }
+                val rows = values.values.map { v ->
+                    OrionCardRow(
+                        v.pid.displayName,
+                        "${v.formattedValue} ${v.pid.unit}" +
+                            if (v.isAbnormal) "  ⚠" else ""
+                    )
+                }
+                val battery = values[PID.CONTROL_MODULE_VOLTAGE]?.value
+                val verdict = when {
+                    battery == null -> ""
+                    battery < 11.0 -> "Battery voltage is low — charge/test it; low voltage causes phantom codes."
+                    battery < 12.0 -> "Battery is weak with engine off; watch it."
+                    battery > 15.0 -> "Voltage is high — charging system may be overcharging."
+                    else -> "Battery voltage looks healthy."
+                }
+                postOrion(
+                    if (batteryOnly) verdict.ifBlank { "Battery read done." }
+                    else "Here's what the car is reporting right now. $verdict",
+                    cards = listOf(
+                        OrionCard(
+                            OrionCardKind.LIVE,
+                            if (batteryOnly) "Battery" else "Live data snapshot",
+                            rows = rows,
+                            series = series,
+                            seriesLabel = if (series.isNotEmpty())
+                                "O2 Sensor B1S1 — real samples, volts" else "",
+                            severity = if (values.values.any { it.isAbnormal }) "MEDIUM" else "OK"
+                        )
+                    ),
+                    actions = listOf(
+                        OrionAction(OrionActionIds.OPEN_LIVE_DATA, "Open Live Data"),
+                        OrionAction(OrionActionIds.LIVE, "Read again")
+                    )
+                )
+            } catch (e: Exception) {
+                postOrion(
+                    "Couldn't read live data: ${e.message}",
+                    actions = listOf(OrionAction(OrionActionIds.CONNECT, "Connect adapter"))
+                )
+            }
+        }
+    }
+
+    private suspend fun performVinRead() {
+        if (!adapterConnected()) { noAdapterHelp("read the VIN from the car"); return }
+        withStatusCard("Reading VIN", listOf("Asking the car for its VIN")) {
+            val info = runCatching { obdRepository.fetchVehicleInfo() }.getOrNull()
+            if (info != null && info.vin.isNotBlank()) {
+                postOrion(
+                    "Got it — VIN read straight from the car.",
+                    cards = listOf(
+                        OrionCard(
+                            OrionCardKind.RESULT, "Vehicle VIN",
+                            rows = listOf(
+                                OrionCardRow("VIN", info.vin),
+                                OrionCardRow("Protocol", info.protocol.name)
+                            ),
+                            severity = "OK"
+                        )
+                    )
+                )
+            } else {
+                postOrion(
+                    "The car didn't report a VIN. You can scan it with the camera instead:",
+                    actions = listOf(
+                        OrionAction(OrionActionIds.OPEN_VIN_SCAN, "Scan VIN"),
+                        OrionAction(OrionActionIds.VIN_READ, "Try again")
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun performEmissionsCheck() {
+        if (!adapterConnected()) { noAdapterHelp("check emissions readiness"); return }
+        withStatusCard(
+            "Checking emissions readiness",
+            listOf("Reading readiness monitors")
+        ) {
+            try {
+                val e = obdRepository.getEmissionsStatus()
+                val incomplete = e.incompleteMonitors.map { it.name }
+                postOrion(
+                    when (e.isReadyForInspection) {
+                        true -> "Good news — readiness monitors are complete."
+                        false -> "Not ready for inspection yet."
+                        null -> "The car didn't report readiness clearly."
+                    },
+                    cards = listOf(
+                        OrionCard(
+                            OrionCardKind.RESULT, "Emissions readiness",
+                            rows = listOf(
+                                OrionCardRow(
+                                    "Check-engine light",
+                                    when (e.milOn) { true -> "ON"; false -> "Off"; null -> "Unknown" }
+                                ),
+                                OrionCardRow("Fault codes", e.dtcCount?.toString() ?: "Unknown"),
+                                OrionCardRow(
+                                    "Incomplete monitors",
+                                    if (incomplete.isEmpty()) "None" else incomplete.joinToString(", ")
+                                )
+                            ),
+                            body = if (e.isReadyForInspection == false)
+                                "Drive normally (city + highway) for a few days to " +
+                                    "complete the monitors, then ask me to check again."
+                            else "",
+                            severity = if (e.isReadyForInspection == true) "OK" else "MEDIUM"
+                        )
+                    ),
+                    actions = listOf(OrionAction(OrionActionIds.SCAN, "Scan codes"))
+                )
+            } catch (ex: Exception) {
+                postOrion("Couldn't check emissions: ${ex.message}")
+            }
+        }
+    }
+
+    private suspend fun performFreezeFrame() {
+        if (!adapterConnected()) { noAdapterHelp("read freeze-frame data"); return }
+        withStatusCard("Reading freeze frame", listOf("Asking for the snapshot")) {
+            val ff = runCatching { obdRepository.readFreezeFrame() }.getOrNull()
+            if (ff != null && ff.values.isNotEmpty()) {
+                postOrion(
+                    "Here's the snapshot from when ${ff.dtc ?: "the fault"} set:",
+                    cards = listOf(
+                        OrionCard(
+                            OrionCardKind.RESULT, "Freeze frame — ${ff.dtc ?: ""}",
+                            rows = ff.values.map { OrionCardRow(it.label, it.value) },
+                            severity = "MEDIUM"
+                        )
+                    ),
+                    actions = listOf(OrionAction(OrionActionIds.SCAN, "Scan codes"))
+                )
+            } else {
+                postOrion(
+                    "No freeze-frame snapshot is stored on the car right now.",
+                    actions = listOf(OrionAction(OrionActionIds.SCAN, "Scan codes"))
+                )
+            }
+        }
+    }
+
     /**
-     * Simple spoken/typed commands ORION acts on itself:
-     * "scan my car", "live data", "clear codes" (with a yes/no
-     * confirmation first). Returns true when handled locally.
-     * Key programming is deliberately NOT a chat action — that
-     * goes through the pay-per-key screen's confirmation flow.
+     * Typed/spoken commands ORION acts on itself. Returns true when
+     * handled locally; anything else goes to the AI, which can also
+     * trigger actions via its marker. Key programming is never a
+     * chat action — that keeps its own screen and confirmation.
      */
     private suspend fun handleLocalIntent(rawText: String, userAlreadyPosted: Boolean = false): Boolean {
         val text = rawText.lowercase().trim()
-        // Local replies must not re-add the user bubble sendMessage
-        // already posted.
-        fun reply(replyText: String) =
-            postExchange(rawText, replyText, userAlreadyPosted)
 
-        if (pendingClearConfirmation) {
-            pendingClearConfirmation = false
+        if (pendingConfirmation != null) {
             return when {
-                text in setOf("yes", "yeah", "yep", "confirm", "clear", "clear them", "do it", "ok", "okay") -> {
-                    try {
-                        val cleared = obdRepository.clearDTCs()
-                        reply(if (cleared)
-                                "Codes cleared. Permanent codes stay until the car " +
-                                    "passes its own checks, and emissions readiness " +
-                                    "resets — drive normally for a few days before " +
-                                    "an emissions test."
-                            else
-                                "The car didn't confirm the clear. Make sure the " +
-                                    "adapter is connected, ignition on, and try again."
-                        )
-                    } catch (e: Exception) {
-                        reply("Couldn't clear codes: ${e.message} " +
-                            "Connect your adapter and try again.")
-                    }
-                    true
+                text in setOf("yes", "yeah", "yep", "confirm", "do it", "ok", "okay", "clear", "clear them") -> {
+                    confirmPending(); true
                 }
                 text in setOf("no", "nope", "cancel", "don't", "dont", "stop") -> {
-                    reply("Okay, codes left as they are.")
+                    pendingConfirmation = null
+                    postOrion("Okay, I won't do that. Nothing was changed on the car.")
                     true
                 }
-                else -> false // unrelated message: drop the pending clear, answer normally
+                else -> { pendingConfirmation = null; false }
             }
         }
 
-        val clearIntent = Regex(
-            """\b(clear|reset|erase)\b.*\b(codes?|dtcs?|check engine|faults?)\b"""
-        ).containsMatchIn(text)
-        if (clearIntent) {
-            pendingClearConfirmation = true
-            reply("Clearing codes also resets emissions readiness and erases " +
-                    "freeze-frame data a mechanic might want. Reply yes to " +
-                    "clear them, or no to leave them."
-            )
-            return true
+        // A fault code typed in gets explained — no adapter needed.
+        val codeMatch = Regex("""\b([pcbu][0-9]{4})\b""").find(text)
+        if (codeMatch != null && Regex("""what|mean|explain|code|is|about""").containsMatchIn(text)) {
+            return false // AI explains it; prompt covers severity + causes.
         }
 
-        val scanIntent = Regex(
-            """\b(scan|check|read|pull)\b.*\b(car|codes?|faults?|dtcs?|health)\b|health scan|what codes"""
-        ).containsMatchIn(text)
-        if (scanIntent) {
-            if (!userAlreadyPosted) {
-                _uiState.update { state ->
-                    state.copy(messages = state.messages + ChatMessage(MessageRole.USER, rawText))
-                }
-            }
-            performHealthScan()
-            _uiState.update { it.copy(isTyping = false) }
-            return true
+        val serviceReset = when {
+            Regex("""oil (life|change).*(reset|light)|reset.*oil""").containsMatchIn(text) -> "oil"
+            Regex("""parking brake|epb""").containsMatchIn(text) &&
+                Regex("""reset|service|mode|release|retract""").containsMatchIn(text) -> "epb"
+            Regex("""battery (registration|reset)|bms reset|register.*battery""").containsMatchIn(text) -> "bms"
+            Regex("""steering angle""").containsMatchIn(text) -> "steering"
+            else -> null
         }
+        if (serviceReset != null) { executeOrionAction("service_reset:$serviceReset"); return true }
 
-        val liveIntent = Regex(
-            """live data|battery voltage|coolant temp|engine rpm|how.*(battery|coolant)"""
-        ).containsMatchIn(text)
-        if (liveIntent) {
-            try {
-                val values = obdRepository.readLiveValues(
-                    listOf(
-                        PID.CONTROL_MODULE_VOLTAGE, PID.COOLANT_TEMP,
-                        PID.ENGINE_RPM, PID.FUEL_LEVEL
-                    )
+        if (Regex("""clear|reset|erase""").containsMatchIn(text) &&
+            Regex("""immobilizer|immo""").containsMatchIn(text)) {
+            executeOrionAction("clear_immo"); return true
+        }
+        if (Regex("""reset|clear""").containsMatchIn(text) &&
+            Regex("""theft|anti-?theft|alarm""").containsMatchIn(text)) {
+            executeOrionAction("reset_theft"); return true
+        }
+        if (Regex("""\b(clear|reset|erase)\b.*\b(codes?|dtcs?|check engine|faults?|light)\b""")
+                .containsMatchIn(text)) {
+            executeOrionAction(OrionActionIds.CLEAR_CODES); return true
+        }
+        if (Regex("""connect.*(adapter|obd|dongle)|pair.*(adapter|obd)""").containsMatchIn(text)) {
+            if (adapterConnected()) {
+                postOrion("Your adapter is already connected — ask me to scan, check live data, or clear codes.")
+            } else {
+                postOrion(
+                    "Let's get you connected — plug the adapter into the OBD2 port " +
+                        "(usually under the dash, driver side), ignition on, then tap below:",
+                    actions = listOf(OrionAction(OrionActionIds.CONNECT, "Connect adapter"))
                 )
-                if (values.isEmpty()) {
-                    reply("No live values came back — is the " +
-                        "adapter connected and ignition on?")
-                } else {
-                    val lines = values.values.joinToString("\n") { v ->
-                        "${v.pid.displayName}: ${"%.1f".format(v.value)} ${v.pid.unit}"
-                    }
-                    reply("Live data:\n$lines")
-                }
-            } catch (e: Exception) {
-                reply("Couldn't read live data: ${e.message} " +
-                    "Connect your adapter and try again.")
             }
             return true
         }
-
+        if (Regex("""\bvin\b""").containsMatchIn(text) &&
+            Regex("""read|get|what|check|pull|find""").containsMatchIn(text)) {
+            performVinRead(); return true
+        }
+        if (Regex("""emission|smog|inspection|readiness""").containsMatchIn(text)) {
+            performEmissionsCheck(); return true
+        }
+        if (Regex("""freeze ?frame""").containsMatchIn(text)) {
+            performFreezeFrame(); return true
+        }
+        if (Regex("""battery|voltage|charging|alternator""").containsMatchIn(text) &&
+            Regex("""check|test|read|how|what|is|voltage""").containsMatchIn(text)) {
+            performLiveSnapshot(batteryOnly = true); return true
+        }
+        if (Regex("""live data|o2 sensor|oxygen sensor|coolant|rpm|fuel trim|sensor""")
+                .containsMatchIn(text) &&
+            Regex("""check|read|show|live|what|how|test""").containsMatchIn(text)) {
+            performLiveSnapshot(o2Waveform = true); return true
+        }
+        if (Regex("""\b(scan|check|read|pull|diagnose)\b.*\b(car|codes?|faults?|dtcs?|health|engine)\b|health scan|what codes|check engine|why.*(light|engine)""")
+                .containsMatchIn(text)) {
+            performHealthScan(); return true
+        }
         return false
     }
 
@@ -396,7 +992,7 @@ class AssistantViewModel @Inject constructor(
                 // PROGRAM KEY is intercepted by the screen and opens
                 // the pay-per-key flow. Chat never programs a key.
                 "HEALTH SCAN" -> performHealthScan()
-                "LIVE DATA" -> handleLocalIntent("live data", userAlreadyPosted = true)
+                "LIVE DATA" -> performLiveSnapshot(o2Waveform = true)
             }
         }
     }
@@ -415,40 +1011,90 @@ class AssistantViewModel @Inject constructor(
 
 
     private suspend fun performHealthScan() {
-        _orbState.value = OrbState.THINKING
-        try {
-            val scan = obdRepository.performFullScan()
-            val count = scan.totalDTCs
-            val summary = when {
-                !scan.dtcsRead ->
-                    "Health scan couldn't read the fault codes — try again with the adapter connected."
-                count == 0 && scan.milOn == true ->
-                    "Health scan complete — no trouble codes, but the check-engine light is on. See the Scan tab for details."
-                count == 0 ->
-                    "Health scan complete — no trouble codes found. Your car looks good."
-                else -> {
-                    val codes = scan.allDTCs.joinToString(", ") { it.code }
-                    "Health scan complete — $count code${if (count != 1) "s" else ""} found: $codes. See the Scan tab for details."
+        if (!adapterConnected()) { noAdapterHelp("scan your car"); return }
+        withStatusCard(
+            "Scanning your car",
+            listOf("Reading stored codes", "Reading pending codes", "Checking check-engine light")
+        ) {
+            try {
+                val scan = obdRepository.performFullScan()
+                if (!scan.dtcsRead) {
+                    postOrion(
+                        "The scan couldn't read fault codes — the car didn't answer fully.",
+                        cards = listOf(
+                            OrionCard(
+                                OrionCardKind.RESULT, "Scan incomplete",
+                                body = "Check the adapter is seated and ignition is on, then rescan.",
+                                severity = "HIGH"
+                            )
+                        ),
+                        actions = listOf(OrionAction(OrionActionIds.SCAN, "Rescan"))
+                    )
+                    return@withStatusCard
                 }
-            }
-            _uiState.update { state ->
-                state.copy(
-                    isTyping = false,
-                    messages = state.messages + ChatMessage(MessageRole.ASSISTANT, summary)
-                )
-            }
-            _orbState.value = OrbState.IDLE
-        } catch (e: Exception) {
-            _uiState.update { state ->
-                state.copy(
-                    isTyping = false,
-                    messages = state.messages + ChatMessage(
-                        MessageRole.ASSISTANT,
-                        "Health scan couldn't run: ${e.message}"
+                val count = scan.totalDTCs
+                if (count == 0) {
+                    postOrion(
+                        if (scan.milOn == true)
+                            "Scan done — no trouble codes, but the check-engine light is on."
+                        else "Scan done — no trouble codes found. Your car looks good.",
+                        cards = listOf(
+                            OrionCard(
+                                OrionCardKind.RESULT, "Health scan complete",
+                                rows = listOf(
+                                    OrionCardRow("Fault codes", "0"),
+                                    OrionCardRow(
+                                        "Check-engine light",
+                                        when (scan.milOn) { true -> "ON"; false -> "Off"; null -> "Unknown" }
+                                    )
+                                ),
+                                severity = if (scan.milOn == true) "MEDIUM" else "OK"
+                            )
+                        ),
+                        actions = listOf(
+                            OrionAction(OrionActionIds.LIVE, "Check live data"),
+                            OrionAction(OrionActionIds.EMISSIONS, "Check emissions")
+                        )
+                    )
+                    return@withStatusCard
+                }
+                val faultCards = scan.allDTCs.take(6).map { dtc ->
+                    OrionCard(
+                        OrionCardKind.FAULT,
+                        "${dtc.code} — ${dtc.type.name.lowercase()}",
+                        body = dtc.description.ifBlank { "No description in the database — ask me and I'll explain it." },
+                        rows = listOf(
+                            OrionCardRow("System", dtc.system.description),
+                            OrionCardRow("Severity", dtc.severity.name.lowercase())
+                        ) + dtc.possibleCauses.take(3).mapIndexed { i, cause ->
+                            OrionCardRow(if (i == 0) "Likely causes" else "", cause)
+                        },
+                        severity = dtc.severity.name
+                    )
+                }
+                postOrion(
+                    "Scan done — $count code${if (count != 1) "s" else ""} found. " +
+                        "Here's what the car is reporting:",
+                    cards = faultCards + OrionCard(
+                        OrionCardKind.RECOMMENDATION, "Recommended next",
+                        body = "Ask me about any code and I'll explain it in plain " +
+                            "words. I can check live data to confirm, or clear the " +
+                            "codes — I'll always ask before clearing.",
+                        severity = "LOW"
+                    ),
+                    actions = listOf(
+                        OrionAction(OrionActionIds.LIVE, "Check live data"),
+                        OrionAction(OrionActionIds.CLEAR_CODES, "Clear Codes", destructive = true),
+                        OrionAction(OrionActionIds.FREEZE_FRAME, "Freeze frame"),
+                        OrionAction(OrionActionIds.SCAN, "Rescan")
                     )
                 )
+            } catch (e: Exception) {
+                postOrion(
+                    "Health scan couldn't run: ${e.message}",
+                    actions = listOf(OrionAction(OrionActionIds.CONNECT, "Connect adapter"))
+                )
             }
-            _orbState.value = OrbState.ALERT
         }
     }
 

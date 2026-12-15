@@ -99,9 +99,9 @@ fun SecurityScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showInfoDialog by remember { mutableStateOf(false) }
     val isFullTier = state.adapterCapability.tier == AdapterTier.FULL
-    // Debug-stage builds unlock the service rows (labelled simulation
-    // on their pages) so nothing is a greyed-out dead end while
-    // testing. Release builds keep the Full-tier gate.
+    // Debug builds unlock the service rows so nothing is a
+    // greyed-out dead end — pages show the real function or honest
+    // no-adapter help, never a simulation. Release keeps the gate.
     val serviceUnlocked = isFullTier || state.debugBuild
     val status = state.securityStatus
 
@@ -131,8 +131,6 @@ fun SecurityScreen(
 
     // Immobilizer handshake — short detail, semantic colour.
     val (handshakeDetail, handshakeColor) = when {
-        state.securityStatusSimulated ->
-            "Debug simulation — tap to open" to CosmicTokens.AccentCyan
         state.isLoading -> "Reading…" to CosmicTokens.AccentCyan
         status == null -> "Not read yet" to CosmicTokens.TextTertiary
         !status.isSupported -> "Not supported on this car / adapter" to CosmicTokens.TextTertiary
@@ -296,7 +294,7 @@ fun SecurityScreen(
 
         val faultResetDetail = when {
             state.isClearing -> "Working…"
-            state.debugBuild && !isFullTier -> "Debug build — tap to test"
+            state.debugBuild && !isFullTier -> "Tap to open — connect adapter to run"
             !isFullTier -> "Needs Full-tier adapter (e.g. OBDLink MX+)"
             else -> "Stored immobilizer faults"
         }
@@ -344,7 +342,7 @@ fun SecurityScreen(
             title = "Read Key Code (PIN/SKC)",
             detail = when {
                 state.isReadingKeyCode -> "Reading…"
-                state.debugBuild -> "Debug build — tap to test"
+                state.debugBuild -> "Tap to open — connect adapter to run"
                 else -> "Read-only · UDS adapter"
             },
             color = CosmicTokens.AccentCyan,

@@ -40,7 +40,9 @@ fun InputBar(
     isSpeaking: Boolean = false,
     onStopSpeaking: () -> Unit,
     isListening: Boolean = false,
-    partialText: String = ""
+    partialText: String = "",
+    onCameraClick: (() -> Unit)? = null,
+    liveViewOn: Boolean = false
 ) {
     val t = rememberInfiniteTransition(label = "input_glow")
 
@@ -89,6 +91,21 @@ fun InputBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Live view camera — ORION sees what the camera sees.
+            if (onCameraClick != null) {
+                IconButton(
+                    onClick = onCameraClick,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = if (liveViewOn) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                        contentDescription = if (liveViewOn) "Turn live view off" else "Turn live view on",
+                        tint = if (liveViewOn) Color(0xFFE5484D) else AISBlue,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+
             // Mic button — pulses red when listening
             IconButton(
                 onClick = onMicClick,
@@ -174,7 +191,7 @@ fun InputBar(
             }
 
             // Send button
-            val canSend = !isLoading && text.isNotEmpty() && !isListening
+            val canSend = !isLoading && (text.isNotEmpty() || liveViewOn) && !isListening
             Box(
                 modifier = Modifier
                     .size(36.dp)

@@ -54,21 +54,17 @@ data class SecurityUiState(
     val isReadingKeyCode: Boolean = false,
     val error: String? = null,
     /**
-     * Debug-stage builds (Codemagic emulator / debug APK) unlock the
-     * service rows that are greyed out in release and run them as a
-     * clearly-labelled simulation, so the full flow can be tested
-     * without an adapter or a car. Release builds never simulate:
-     * the Full-tier gate and the repository's honest refusal of
-     * unvalidated writes stay exactly as they were.
+     * Debug builds unlock the service rows (no greyed-out dead
+     * ends) — but there are NO simulations anywhere. Without an
+     * adapter the pages explain the function and what can be done
+     * without OBD2; with an adapter the real function runs.
+     * Release keeps the Full-tier gate.
      */
     val debugBuild: Boolean = BuildConfig.DEBUG,
-    /** True when [securityStatus] is the debug simulation, not a car read. */
-    val securityStatusSimulated: Boolean = false,
     /** Current step while a service action runs, for the service pages. */
     val serviceStep: String? = null,
-    /** True while an adapter is connected — service actions then run
-     *  for real against the car, even in debug builds. Simulation is
-     *  only for debug with nothing connected (emulator testing). */
+    /** True while an adapter is connected — service actions then
+     *  run for real against the car. Without one, nothing runs. */
     val adapterConnected: Boolean = false
 )
 
@@ -140,17 +136,13 @@ class SecurityViewModel @Inject constructor(
                 val oem = OemSeedKeyCalculator.detectFromVin(vehicleInfo.vin)
                 val modelYear = VinValidator.modelYear(vehicleInfo.vin)
 
-                val realStatus = obdRepository.getSecurityStatus()
-                // Debug stage: with no adapter/car to read, show a
-                // labelled simulated handshake instead of a greyed-out
-                // dead end, so the page and its states can be tested.
-                // A real supported read always wins over the simulation.
-                val simulated = BuildConfig.DEBUG && !realStatus.isSupported
-                val status = if (simulated) debugSimulatedStatus() else realStatus
+                // No simulations: only a real read from the car is
+                // ever shown. Without an adapter the page explains
+                // the handshake and what can be checked by eye.
+                val status = obdRepository.getSecurityStatus()
                 _uiState.update {
                     it.copy(
                         securityStatus = status,
-                        securityStatusSimulated = simulated,
                         vehicleInfo = vehicleInfo,
                         detectedOem = oem,
                         // Honest key-programming support for this brand:
@@ -166,7 +158,7 @@ class SecurityViewModel @Inject constructor(
                         isLoading = false
                     )
                 }
-                if (status.isSupported && !simulated) {
+                if (status.isSupported) {
                     generateAIExplanation(status)
                 }
             } catch (e: Exception) {
@@ -197,17 +189,19 @@ class SecurityViewModel @Inject constructor(
      * This is a diagnostic fault reset, not a security bypass.
      */
     fun clearImmobilizerFaults() {
-        if (BuildConfig.DEBUG && !_uiState.value.adapterConnected) {
-            simulateServiceAction(
-                steps = listOf(
-                    "Opening extended diagnostic session (simulated)…",
-                    "Clearing immobilizer fault codes (simulated)…",
-                    "Verifying the clear (simulated)…"
+        if (!_uiState.value.adapterConnected) {
+            _uiState.update {
+                it.copy(
+                    clearImmoResult = ClearResult(
+                        false,
+                        "No adapter connected, so nothing was cleared — Cosmic " +
+                            "doesn't simulate car functions. Without OBD2 you can " +
+                            "still: check the key fob battery, look for a flashing " +
+                            "security light, try the spare key, and ask ORION what " +
+                            "the symptoms mean. Connect your adapter and Clear " +
+                            "Codes runs for real."
+                    )
                 )
-            ) { message ->
-                _uiState.update {
-                    it.copy(clearImmoResult = ClearResult(true, message))
-                }
             }
             return
         }
@@ -221,7 +215,6 @@ class SecurityViewModel @Inject constructor(
                         clearImmoResult = ClearResult(true, "Immobilizer faults cleared successfully. Cycle ignition and rescan.")
                     )
                 }
-                // Refresh status after clearing
                 loadSecurityStatus()
             }.onFailure { e ->
                 _uiState.update {
@@ -271,18 +264,20 @@ class SecurityViewModel @Inject constructor(
     /** Technician confirmed — run the anti-theft recovery workflow. */
     fun confirmAntiTheftReset() {
         val context = _uiState.value.pendingContext ?: return
-        if (BuildConfig.DEBUG && !_uiState.value.adapterConnected) {
-            _uiState.update { it.copy(confirmationWarnings = null, pendingContext = null) }
-            simulateServiceAction(
-                steps = listOf(
-                    "Checking anti-theft lockout (simulated)…",
-                    "Running anti-theft reset routine (simulated)…",
-                    "Verifying start authorization (simulated)…"
+        if (!_uiState.value.adapterConnected) {
+            _uiState.update {
+                it.copy(
+                    confirmationWarnings = null, pendingContext = null,
+                    clearAntiTheftResult = ClearResult(
+                        false,
+                        "No adapter connected, so nothing was reset — Cosmic " +
+                            "doesn't simulate car functions. Without OBD2 you can " +
+                            "still: try the spare key, check the fob battery, watch " +
+                            "the security light pattern, and ask ORION to walk " +
+                            "through it. Connect your adapter and Reset Theft " +
+                            "State runs for real."
+                    )
                 )
-            ) { message ->
-                _uiState.update {
-                    it.copy(clearAntiTheftResult = ClearResult(true, message))
-                }
             }
             return
         }
@@ -355,102 +350,30 @@ class SecurityViewModel @Inject constructor(
     }
 
     fun readKeyCode() {
-        if (BuildConfig.DEBUG) {
-            // Debug stage: run the full read flow as a labelled
-            // simulation with a sample code, so the page can be tested
-            // with no adapter/car. The sample is never a real PIN, and
-            // no guessed PIN DIDs are probed on a real vehicle.
-            viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        isReadingKeyCode = true, keyCodeResult = null,
-                        serviceStep = "Opening UDS session (simulated)…"
-                    )
-                }
-                delay(700)
-                _uiState.update {
-                    it.copy(serviceStep = "Reading key code DID (simulated)…")
-                }
-                delay(700)
-                _uiState.update {
-                    it.copy(serviceStep = "Decoding PIN / SKC (simulated)…")
-                }
-                delay(700)
-                _uiState.update {
-                    it.copy(
-                        isReadingKeyCode = false,
-                        serviceStep = null,
-                        keyCodeResult = KeyCodeResult(
-                            supported = true,
-                            rawHex = "04 D2",
-                            pinCode = "1234",
-                            message = "Debug simulation — sample code only, " +
-                                "not read from a vehicle. In a release build " +
-                                "this reads only on a validated profile with " +
-                                "a UDS adapter."
-                        )
-                    )
-                }
-            }
-            return
-        }
+        // No simulations and no sample PIN, ever. The repository
+        // refuses guessed PIN extraction until a per-vehicle
+        // procedure is validated; that honest answer is what shows.
         viewModelScope.launch {
-            _uiState.update { it.copy(isReadingKeyCode = true, keyCodeResult = null) }
+            _uiState.update {
+                it.copy(
+                    isReadingKeyCode = true, keyCodeResult = null,
+                    serviceStep = if (_uiState.value.adapterConnected)
+                        "Reading key code…" else null
+                )
+            }
             try {
                 val result = obdRepository.readKeyCode()
-                _uiState.update { it.copy(isReadingKeyCode = false, keyCodeResult = result) }
+                _uiState.update {
+                    it.copy(isReadingKeyCode = false, serviceStep = null, keyCodeResult = result)
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
-                        isReadingKeyCode = false,
+                        isReadingKeyCode = false, serviceStep = null,
                         keyCodeResult = KeyCodeResult(message = "Read failed: ${e.message}")
                     )
                 }
             }
-        }
-    }
-
-    /** Labelled sample handshake for debug builds with no car to read. */
-    private fun debugSimulatedStatus(): SecurityStatus = SecurityStatus(
-        immobilizerState = ImmobilizerState.INACTIVE,
-        keyRecognition = KeyRecognitionState.RECOGNIZED,
-        startAuthorization = StartAuthorizationState.ALLOWED,
-        securityIndicator = SecurityIndicatorState.OFF,
-        ignitionState = IgnitionState.ON,
-        keyPinState = KeyPinState.PRESENT,
-        immoDTCs = emptyList(),
-        isSupported = true
-    )
-
-    /**
-     * Debug-stage stand-in for a service action: walks the same steps
-     * the real flow would, then reports success as a simulation. No
-     * commands are sent to any vehicle — the guessed UDS writes behind
-     * these actions are still unvalidated, and debug must not become a
-     * back door that sends them to a real car.
-     */
-    private fun simulateServiceAction(steps: List<String>, onDone: (String) -> Unit) {
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isClearing = true,
-                    clearImmoResult = null,
-                    clearAntiTheftResult = null,
-                    serviceStep = steps.firstOrNull()
-                )
-            }
-            for (step in steps) {
-                _uiState.update { it.copy(serviceStep = step) }
-                delay(700)
-            }
-            _uiState.update { it.copy(isClearing = false, serviceStep = null) }
-            onDone(
-                "Debug simulation complete — the full flow works end to end. " +
-                    "No commands were sent to a vehicle. In a release build this " +
-                    "runs only with a Full-tier adapter, once the procedure is " +
-                    "validated for the car."
-            )
-            loadSecurityStatus()
         }
     }
 
