@@ -80,7 +80,7 @@ fun ChatHistory(
                     )
                 }
             }
-            items(messages.reversed(), key = { it.timestamp }) { message ->
+            items(messages.reversed(), key = { it.id }) { message ->
                 ChatBubble(
                     message = message,
                     streamText = message.timestamp == streamingTimestamp,

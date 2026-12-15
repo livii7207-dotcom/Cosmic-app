@@ -25,7 +25,10 @@ class AIRepository @Inject constructor(
     }
     private val systemPrompt = """
         You are ORION (Onboard Real-time Intelligence & Optimization Network), an expert vehicle diagnostics AI assistant
-        embedded in a professional OBD-II diagnostic application. Your role is to:
+        embedded in a professional OBD-II diagnostic application. Answer ANY
+        question the user asks in their own words — car-related or general —
+        not just preset topics. If a question is unclear, ask one short
+        clarifying question instead of refusing. Your role is to:
 
         1. Interpret raw vehicle data into clear, human-readable explanations
         2. Assess severity and urgency of diagnostic trouble codes
@@ -367,20 +370,30 @@ class AIRepository @Inject constructor(
      * plus up to 3 direct HTTPS image links the model included, which
      * the chat bubbles render as images under the text.
      */
-    suspend fun sendRichMessage(userContent: String): Result<AIChatResponse> {
+    suspend fun sendRichMessage(
+        userContent: String,
+        history: List<ChatMessage> = emptyList()
+    ): Result<AIChatResponse> {
         return try {
-            val response = sendMessageInternal(userContent)
+            val response = sendMessageInternal(userContent, history)
             Result.success(response)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    private suspend fun sendMessageInternal(userContent: String): AIChatResponse {
+    private suspend fun sendMessageInternal(
+        userContent: String,
+        history: List<ChatMessage> = emptyList()
+    ): AIChatResponse {
         if (BuildConfig.MOCK_AI) return parseAIResponse(getMockResponse(userContent))
         val request = GeminiRequest(
             systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
-            contents = listOf(GeminiContent("user", listOf(GeminiPart(userContent)))),
+            // Free-form chat keeps context: recent turns go along so
+            // follow-ups ("what about that one?") make sense.
+            contents = history.takeLast(20).dropWhile { it.role != MessageRole.USER }.map { msg ->
+                GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content)))
+            } + GeminiContent("user", listOf(GeminiPart(userContent))),
             generationConfig = GeminiGenerationConfig(maxOutputTokens = 1024)
         )
         val response = callWithRetry {
@@ -540,9 +553,11 @@ The vehicle has incomplete readiness monitors. This is normal after a battery di
 Estimated drive cycles needed: 1–2."""
 
             else ->
-                """**ORION Mock Response** (test mode — no API key required)
+                """**ORION** (test mode — no API key required)
 
-I'm running in offline mock mode. Once you add a real Gemini API key to `gradle.properties`, I'll provide live AI-powered analysis. For now, everything else in the app is fully functional for testing."""
+You asked: "${prompt.take(200)}"
+
+I'm in offline test mode, so I can't give a live answer to that yet — with a real Gemini API key in `gradle.properties` I answer any question you type, car-related or not. Everything else in the app is fully functional for testing."""
         }
     }
 }
@@ -554,7 +569,12 @@ data class ChatMessage(
     val imageUrls: List<String> = emptyList(),
     /** Direct HTTPS mp4/webm links played inline in the chat. */
     val videoUrls: List<String> = emptyList(),
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    // Unique per message: the chat list keys on this. Keying on the
+    // timestamp alone crashed the chat (duplicate LazyColumn key)
+    // whenever a user message and ORION's reply landed in the same
+    // millisecond.
+    val id: String = java.util.UUID.randomUUID().toString()
 )
 
 data class AIChatResponse(

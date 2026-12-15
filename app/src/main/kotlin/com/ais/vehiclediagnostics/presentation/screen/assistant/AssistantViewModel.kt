@@ -127,17 +127,28 @@ class AssistantViewModel @Inject constructor(
     }
 
     fun sendMessage(overrideText: String? = null) {
-        val text = overrideText ?: _uiState.value.inputText
+        val text = (overrideText ?: _uiState.value.inputText).trim()
         if (text.isBlank()) return
 
-        _uiState.update { it.copy(inputText = "", isTyping = true) }
+        // Show the user's message in the chat immediately. It used to
+        // be appended only together with ORION's reply, so a typed
+        // message looked like it never sent while the AI was thinking
+        // (or if the request hung/failed).
+        _uiState.update { state ->
+            state.copy(
+                inputText = "",
+                isTyping = true,
+                voiceCaption = text,
+                messages = state.messages + ChatMessage(MessageRole.USER, text)
+            )
+        }
         _orbState.value = OrbState.THINKING
 
         viewModelScope.launch {
             // Local actions first: these run on the adapter itself,
             // so they work with no internet and on any transport
             // (Bluetooth, WiFi, USB) — the AI is only for answers.
-            if (handleLocalIntent(text)) return@launch
+            if (handleLocalIntent(text, userAlreadyPosted = true)) return@launch
             val metrics = _uiState.value.liveMetrics
             val messageForAI = if (metrics.isNotEmpty()) {
                 val prefix = "[Live OBD: ${metrics.entries.joinToString(", ") { "${it.key}: ${it.value}" }}]"
@@ -147,20 +158,17 @@ class AssistantViewModel @Inject constructor(
             try {
                 // Mixed text + image chat: image links in the reply are
                 // rendered as images under the text (see ChatBubbles).
-                val result = aiRepository.sendRichMessage(messageForAI)
+                val result = aiRepository.sendRichMessage(messageForAI, _uiState.value.messages.dropLast(1))
                 result.onSuccess { response ->
                     _uiState.update { state ->
                         state.copy(
                             isTyping = false,
-                            messages = state.messages + listOf(
-                                ChatMessage(MessageRole.USER, text),
-                                ChatMessage(
+                            messages = state.messages + ChatMessage(
                                     role = MessageRole.ASSISTANT,
                                     content = response.text,
                                     imageUrls = response.imageUrls,
                                     videoUrls = response.videoUrls
                                 )
-                            )
                         )
                     }
                     _uiState.update { it.copy(voiceReply = response.text) }
@@ -177,13 +185,10 @@ class AssistantViewModel @Inject constructor(
                     _uiState.update { state ->
                         state.copy(
                             isTyping = false,
-                            messages = state.messages + listOf(
-                                ChatMessage(MessageRole.USER, text),
-                                ChatMessage(
+                            messages = state.messages + ChatMessage(
                                     MessageRole.ASSISTANT,
                                     "I couldn't reach the AI right now. Check your connection and try again."
                                 )
-                            )
                         )
                     }
                     _orbState.value = OrbState.ALERT
@@ -192,13 +197,10 @@ class AssistantViewModel @Inject constructor(
                 _uiState.update { state ->
                     state.copy(
                         isTyping = false,
-                        messages = state.messages + listOf(
-                            ChatMessage(MessageRole.USER, text),
-                            ChatMessage(
+                        messages = state.messages + ChatMessage(
                                 MessageRole.ASSISTANT,
                                 "I couldn't reach the AI right now. Check your connection and try again."
                             )
-                        )
                     )
                 }
                 _orbState.value = OrbState.ALERT
@@ -206,16 +208,16 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
-    private fun postExchange(userText: String, reply: String) {
+    private fun postExchange(userText: String, reply: String, userAlreadyPosted: Boolean = false) {
         _uiState.update { state ->
             state.copy(
                 voiceCaption = userText,
                 voiceReply = reply,
                 isTyping = false,
-                messages = state.messages + listOf(
-                    ChatMessage(MessageRole.USER, userText),
+                messages = state.messages +
+                    (if (userAlreadyPosted) emptyList()
+                     else listOf(ChatMessage(MessageRole.USER, userText))) +
                     ChatMessage(MessageRole.ASSISTANT, reply)
-                )
             )
         }
         _orbState.value = OrbState.IDLE
@@ -230,8 +232,12 @@ class AssistantViewModel @Inject constructor(
      * Key programming is deliberately NOT a chat action — that
      * goes through the pay-per-key screen's confirmation flow.
      */
-    private suspend fun handleLocalIntent(rawText: String): Boolean {
+    private suspend fun handleLocalIntent(rawText: String, userAlreadyPosted: Boolean = false): Boolean {
         val text = rawText.lowercase().trim()
+        // Local replies must not re-add the user bubble sendMessage
+        // already posted.
+        fun reply(replyText: String) =
+            postExchange(rawText, replyText, userAlreadyPosted)
 
         if (pendingClearConfirmation) {
             pendingClearConfirmation = false
@@ -239,9 +245,7 @@ class AssistantViewModel @Inject constructor(
                 text in setOf("yes", "yeah", "yep", "confirm", "clear", "clear them", "do it", "ok", "okay") -> {
                     try {
                         val cleared = obdRepository.clearDTCs()
-                        postExchange(
-                            rawText,
-                            if (cleared)
+                        reply(if (cleared)
                                 "Codes cleared. Permanent codes stay until the car " +
                                     "passes its own checks, and emissions readiness " +
                                     "resets — drive normally for a few days before " +
@@ -251,13 +255,13 @@ class AssistantViewModel @Inject constructor(
                                     "adapter is connected, ignition on, and try again."
                         )
                     } catch (e: Exception) {
-                        postExchange(rawText, "Couldn't clear codes: ${e.message} " +
+                        reply("Couldn't clear codes: ${e.message} " +
                             "Connect your adapter and try again.")
                     }
                     true
                 }
                 text in setOf("no", "nope", "cancel", "don't", "dont", "stop") -> {
-                    postExchange(rawText, "Okay, codes left as they are.")
+                    reply("Okay, codes left as they are.")
                     true
                 }
                 else -> false // unrelated message: drop the pending clear, answer normally
@@ -269,9 +273,7 @@ class AssistantViewModel @Inject constructor(
         ).containsMatchIn(text)
         if (clearIntent) {
             pendingClearConfirmation = true
-            postExchange(
-                rawText,
-                "Clearing codes also resets emissions readiness and erases " +
+            reply("Clearing codes also resets emissions readiness and erases " +
                     "freeze-frame data a mechanic might want. Reply yes to " +
                     "clear them, or no to leave them."
             )
@@ -282,8 +284,10 @@ class AssistantViewModel @Inject constructor(
             """\b(scan|check|read|pull)\b.*\b(car|codes?|faults?|dtcs?|health)\b|health scan|what codes"""
         ).containsMatchIn(text)
         if (scanIntent) {
-            _uiState.update { state ->
-                state.copy(messages = state.messages + ChatMessage(MessageRole.USER, rawText))
+            if (!userAlreadyPosted) {
+                _uiState.update { state ->
+                    state.copy(messages = state.messages + ChatMessage(MessageRole.USER, rawText))
+                }
             }
             performHealthScan()
             _uiState.update { it.copy(isTyping = false) }
@@ -302,16 +306,16 @@ class AssistantViewModel @Inject constructor(
                     )
                 )
                 if (values.isEmpty()) {
-                    postExchange(rawText, "No live values came back — is the " +
+                    reply("No live values came back — is the " +
                         "adapter connected and ignition on?")
                 } else {
                     val lines = values.values.joinToString("\n") { v ->
                         "${v.pid.displayName}: ${"%.1f".format(v.value)} ${v.pid.unit}"
                     }
-                    postExchange(rawText, "Live data:\n$lines")
+                    reply("Live data:\n$lines")
                 }
             } catch (e: Exception) {
-                postExchange(rawText, "Couldn't read live data: ${e.message} " +
+                reply("Couldn't read live data: ${e.message} " +
                     "Connect your adapter and try again.")
             }
             return true
@@ -321,18 +325,28 @@ class AssistantViewModel @Inject constructor(
     }
 
     fun selectFloatingSuggestion(suggestion: String) {
+        _uiState.update { state ->
+            state.copy(
+                isTyping = true,
+                messages = state.messages + ChatMessage(
+                    MessageRole.USER,
+                    suggestion.lowercase().replaceFirstChar { it.uppercase() }
+                )
+            )
+        }
         viewModelScope.launch {
             when (suggestion) {
                 "DASH CLEAR" -> performDashClear()
                 // PROGRAM KEY is intercepted by the screen and opens
                 // the pay-per-key flow. Chat never programs a key.
                 "HEALTH SCAN" -> performHealthScan()
-                "LIVE DATA" -> handleLocalIntent("live data")
+                "LIVE DATA" -> handleLocalIntent("live data", userAlreadyPosted = true)
             }
         }
     }
 
     private suspend fun performDashClear() {
+        _uiState.update { it.copy(isTyping = false) }
         _orbState.value = OrbState.THINKING
         autoSanitizeEngine.totalDashClear().onSuccess {
             _orbState.value = OrbState.SUCCESS
@@ -362,12 +376,16 @@ class AssistantViewModel @Inject constructor(
                 }
             }
             _uiState.update { state ->
-                state.copy(messages = state.messages + ChatMessage(MessageRole.ASSISTANT, summary))
+                state.copy(
+                    isTyping = false,
+                    messages = state.messages + ChatMessage(MessageRole.ASSISTANT, summary)
+                )
             }
             _orbState.value = OrbState.IDLE
         } catch (e: Exception) {
             _uiState.update { state ->
                 state.copy(
+                    isTyping = false,
                     messages = state.messages + ChatMessage(
                         MessageRole.ASSISTANT,
                         "Health scan couldn't run: ${e.message}"

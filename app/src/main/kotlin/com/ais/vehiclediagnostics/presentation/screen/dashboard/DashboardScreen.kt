@@ -613,12 +613,14 @@ fun DashboardScreen(
                 uiState = uiState,
                 onClose = { orionSheetOpen = false },
                 onAskOrion = { query ->
-                    orionSheetOpen = false
+                    // Navigate first, close after: closing first and
+                    // swallowing a navigation failure lost the typed
+                    // message and just shut the sheet.
                     runCatching {
                         navController.navigate(
                             "assistant?query=" + android.net.Uri.encode(query)
                         ) { launchSingleTop = true }
-                    }
+                    }.onSuccess { orionSheetOpen = false }
                 },
                 onClearCodes = { viewModel.clearCodesAfterConfirmation() },
                 onDismissClearMessage = { viewModel.dismissClearMessage() },
