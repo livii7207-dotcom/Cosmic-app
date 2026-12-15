@@ -404,11 +404,22 @@ class AIRepository @Inject constructor(
                 thinkingConfig = GeminiThinkingConfig(thinkingBudget = 0)
             )
         )
-        val response = callWithRetry {
-            apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+        val response = try {
+            callWithRetry {
+                apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)
+            }
+        } catch (e: retrofit2.HttpException) {
+            throw IllegalStateException(
+                when (e.code()) {
+                    400, 401, 403 -> "The AI rejected the request (HTTP ${e.code()}). The API key in this build may be missing or invalid."
+                    429 -> "The AI is rate-limited right now (HTTP 429). Wait a minute and try again."
+                    else -> "The AI service returned an error (HTTP ${e.code()}). Try again in a bit."
+                }
+            )
         }
-        val raw = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-            ?: "Unable to generate explanation."
+        val raw = response.candidates?.firstOrNull()?.content?.parts
+            ?.mapNotNull { it.text }?.joinToString("")?.takeIf { it.isNotBlank() }
+            ?: "ORION got an empty reply from the AI. Try asking again."
         return parseAIResponse(raw)
     }
 
