@@ -64,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -152,7 +153,10 @@ import kotlinx.coroutines.launch
 
 // Survives leaving/returning home so the carousel restores the card
 // the user came from (e.g. Settings) instead of resetting to Scan.
-private object HomeCarouselState { var position: Float = HomeModule.SCAN.ordinal.toFloat() }
+// Stored as a module, not a position: the ring changes size when an
+// adapter connects (Connect card leaves), so a raw position would
+// restore onto the wrong card.
+private object HomeCarouselState { var module: HomeModule = HomeModule.SCAN }
 
 private enum class HomeModule(
     val title: String,
@@ -187,35 +191,43 @@ private data class StatusRowData(val text: String, val color: Color, val route: 
 // computed over a zero-width layout) used to reach roundToInt() in
 // composition, which throws on NaN — a hard crash. Never again.
 
-private val MODULE_COUNT = HomeModule.entries.size
+/**
+ * Cards on the home ring. Once an adapter is connected the Connect
+ * Adapter card leaves the home screen entirely — its job is done —
+ * and comes back if the adapter disconnects. The ring simply has
+ * one fewer card; all carousel math is count-based, not ordinal.
+ */
+private fun modulesFor(isConnected: Boolean): List<HomeModule> =
+    if (isConnected) HomeModule.entries.filter { it != HomeModule.CONNECT }
+    else HomeModule.entries
 
 private fun finiteOr(value: Float, fallback: Float): Float =
     if (value.isFinite()) value else fallback
 
 /** Index of the centred module for any (unbounded) position. */
-private fun centeredIndex(position: Float): Int {
-    val safe = finiteOr(position, HomeModule.SCAN.ordinal.toFloat())
+private fun centeredIndex(position: Float, count: Int): Int {
+    val safe = finiteOr(position, 0f)
     val rounded = safe.roundToInt()
-    return ((rounded % MODULE_COUNT) + MODULE_COUNT) % MODULE_COUNT
+    return ((rounded % count) + count) % count
 }
 
 /**
- * Signed offset of [module] from [position], folded into
+ * Signed offset of the card at [index] from [position], folded into
  * [-count/2, count/2] so the card always takes its shortest place
- * on the ring (Settings sits at +1 from VIN Search, not -4).
+ * on the ring.
  */
-private fun wrappedOffset(module: HomeModule, position: Float): Float {
-    val safe = finiteOr(position, HomeModule.SCAN.ordinal.toFloat())
-    val raw = module.ordinal - safe
-    val turns = floor(raw / MODULE_COUNT + 0.5f)
-    return raw - turns * MODULE_COUNT
+private fun wrappedOffset(index: Int, position: Float, count: Int): Float {
+    val safe = finiteOr(position, 0f)
+    val raw = index - safe
+    val turns = floor(raw / count + 0.5f)
+    return raw - turns * count
 }
 
 /** Equivalent position folded into [0, count) — same visual state. */
-private fun normalizedPosition(position: Float): Float {
-    val safe = finiteOr(position, HomeModule.SCAN.ordinal.toFloat())
-    val folded = safe - floor(safe / MODULE_COUNT) * MODULE_COUNT
-    return if (folded.isFinite()) folded else HomeModule.SCAN.ordinal.toFloat()
+private fun normalizedPosition(position: Float, count: Int): Float {
+    val safe = finiteOr(position, 0f)
+    val folded = safe - floor(safe / count) * count
+    return if (folded.isFinite()) folded else 0f
 }
 
 @Composable
@@ -245,18 +257,50 @@ fun DashboardScreen(
     // every card, status rows, capsule — on every drag/animation
     // frame, plus launch an effect per frame. Now a swipe only
     // invalidates layers and draw, which is what makes it butter.
-    val positionState = rememberSaveable { mutableFloatStateOf(HomeCarouselState.position) }
-    var activePosition by positionState
-    DisposableEffect(Unit) {
-        onDispose { HomeCarouselState.position = positionState.floatValue }
+    val initialModules = modulesFor(uiState.isConnected)
+    val positionState = rememberSaveable {
+        mutableFloatStateOf(
+            initialModules.indexOf(HomeCarouselState.module)
+                .coerceAtLeast(0).toFloat()
+        )
     }
+    var activePosition by positionState
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var lastLaunchAt by remember { mutableStateOf(0L) }
     // Bounds-safe by construction: floor-modulo, never a raw index.
     // Derived: recomposes dependents only when the centred card
     // actually changes, not on every position frame.
-    val centered by remember {
-        derivedStateOf { HomeModule.entries[centeredIndex(positionState.floatValue)] }
+    val modules = remember(uiState.isConnected) { modulesFor(uiState.isConnected) }
+    val moduleCount = modules.size
+    val centered by remember(modules) {
+        derivedStateOf {
+            modules[centeredIndex(positionState.floatValue, modules.size)]
+        }
+    }
+    val currentModules by rememberUpdatedState(modules)
+    DisposableEffect(Unit) {
+        onDispose {
+            val ring = currentModules
+            HomeCarouselState.module =
+                ring[centeredIndex(positionState.floatValue, ring.size)]
+        }
+    }
+    // When the ring changes size (adapter connects/disconnects), keep
+    // the user on the same card if it still exists; if they were on
+    // Connect Adapter when it vanished, land on Scan My Car.
+    var previousModules by remember { mutableStateOf(modules) }
+    LaunchedEffect(modules) {
+        if (previousModules != modules) {
+            val wasCentered = previousModules[
+                centeredIndex(positionState.floatValue, previousModules.size)
+            ]
+            val target = if (wasCentered in modules) wasCentered
+            else HomeModule.SCAN
+            settleJob?.cancel()
+            activePosition = modules.indexOf(target).toFloat()
+            HomeCarouselState.module = modules[centeredIndex(activePosition, moduleCount)]
+            previousModules = modules
+        }
     }
 
     BackHandler(enabled = drawerOpen || orionSheetOpen) {
@@ -274,11 +318,11 @@ fun DashboardScreen(
     // before Settings; wrappedOffset folds the cards around.
     fun centreOn(target: Float, velocityCardsPerSec: Float = 0f) {
         settleJob?.cancel()
-        val safeTarget = finiteOr(target, normalizedPosition(activePosition))
+        val safeTarget = finiteOr(target, normalizedPosition(activePosition, moduleCount))
         val safeVelocity = finiteOr(velocityCardsPerSec, 0f).coerceIn(-8f, 8f)
         if (!motionOn) {
-            activePosition = normalizedPosition(safeTarget)
-            HomeCarouselState.position = activePosition
+            activePosition = normalizedPosition(safeTarget, moduleCount)
+            HomeCarouselState.module = modules[centeredIndex(activePosition, moduleCount)]
             return
         }
         settleJob = scope.launch {
@@ -294,14 +338,14 @@ fun DashboardScreen(
             // without bound over a long swiping session. Only runs
             // if this settle finished — a new grab cancels the job
             // and animate() throws before reaching here.
-            activePosition = normalizedPosition(activePosition)
-            HomeCarouselState.position = activePosition
+            activePosition = normalizedPosition(activePosition, moduleCount)
+            HomeCarouselState.module = modules[centeredIndex(activePosition, moduleCount)]
         }
     }
 
     // Centre a module by the shortest way around the ring.
     fun centreOnModule(module: HomeModule) {
-        centreOn(activePosition + wrappedOffset(module, activePosition))
+        centreOn(activePosition + wrappedOffset(modules.indexOf(module), activePosition, moduleCount))
     }
 
     fun launch(module: HomeModule) {
@@ -369,6 +413,7 @@ fun DashboardScreen(
                     }
             ) {
                 TelemetryHud(
+                    modules = modules,
                     positionState = positionState,
                     uiState = uiState,
                     isConnected = uiState.isConnected,
@@ -389,12 +434,13 @@ fun DashboardScreen(
                     .staggeredEntrance(entered, 2, motionOn)
             ) {
                 CoverFlow(
+                    modules = modules,
                     positionState = positionState,
                     motionOn = motionOn,
                     onDragStart = {
                         settleJob?.cancel()
                         // Keep the float small; visually identical.
-                        activePosition = normalizedPosition(activePosition)
+                        activePosition = normalizedPosition(activePosition, moduleCount)
                     },
                     onDrag = { deltaCards ->
                         // No bounds: the carousel wraps forever.
@@ -411,7 +457,7 @@ fun DashboardScreen(
                         centreOn(projected.roundToInt().toFloat(), velocity)
                     },
                     onCardTap = { module ->
-                        val offset = wrappedOffset(module, activePosition)
+                        val offset = wrappedOffset(modules.indexOf(module), activePosition, moduleCount)
                         if (abs(offset) < 0.25f) launch(module)
                         else centreOnModule(module)
                     }
@@ -655,6 +701,7 @@ private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () 
 
 @Composable
 private fun TelemetryHud(
+    modules: List<HomeModule>,
     positionState: State<Float>,
     uiState: DashboardUiState,
     isConnected: Boolean,
@@ -670,22 +717,24 @@ private fun TelemetryHud(
     // times per swipe instead of every frame. Fraction, accent blend,
     // dot closeness and cross-fade alpha are computed inside Canvas /
     // graphicsLayer lambdas from the state object.
-    val pair by remember {
+    val pair by remember(modules) {
         derivedStateOf {
-            val normalized = normalizedPosition(positionState.value)
-            val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
-            HomeModule.entries[baseIndex] to
-                HomeModule.entries[(baseIndex + 1) % MODULE_COUNT]
+            val normalized = normalizedPosition(positionState.value, modules.size)
+            val baseIndex = floor(normalized).toInt()
+                .coerceIn(0, modules.size - 1)
+            modules[baseIndex] to modules[(baseIndex + 1) % modules.size]
         }
     }
     val (fromModule, toModule) = pair
-    val centered by remember {
-        derivedStateOf { HomeModule.entries[centeredIndex(positionState.value)] }
+    val centered by remember(modules) {
+        derivedStateOf {
+            modules[centeredIndex(positionState.value, modules.size)]
+        }
     }
 
     fun fractionOf(position: Float): Float {
-        val normalized = normalizedPosition(position)
-        val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
+        val normalized = normalizedPosition(position, modules.size)
+        val baseIndex = floor(normalized).toInt().coerceIn(0, modules.size - 1)
         val raw = (normalized - baseIndex).coerceIn(0f, 1f)
         return if (motionOn) {
             raw * raw * (3f - 2f * raw)
@@ -701,12 +750,13 @@ private fun TelemetryHud(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val position = positionState.value
-            val normalized = normalizedPosition(position)
-            val baseIndex = floor(normalized).toInt().coerceIn(0, MODULE_COUNT - 1)
+            val normalized = normalizedPosition(position, modules.size)
+            val baseIndex = floor(normalized).toInt()
+                .coerceIn(0, modules.size - 1)
             val fraction = fractionOf(position)
             val accent = lerp(
-                moduleColor(HomeModule.entries[baseIndex]),
-                moduleColor(HomeModule.entries[(baseIndex + 1) % MODULE_COUNT]),
+                moduleColor(modules[baseIndex]),
+                moduleColor(modules[(baseIndex + 1) % modules.size]),
                 fraction
             )
             val arcWidth = size.width * 0.92f
@@ -792,13 +842,15 @@ private fun TelemetryHud(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            HomeModule.entries.forEach { module ->
+            modules.forEachIndexed { index, module ->
                 Box(
                     modifier = Modifier
                         .size(9.dp)
                         .graphicsLayer {
                             val closeness = (1f - abs(
-                                wrappedOffset(module, positionState.value)
+                                wrappedOffset(
+                                    index, positionState.value, modules.size
+                                )
                             )).coerceIn(0f, 1f)
                             val scale = 0.55f + 0.45f * closeness
                             scaleX = scale
@@ -1010,6 +1062,7 @@ private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadou
 
 @Composable
 private fun CoverFlow(
+    modules: List<HomeModule>,
     positionState: State<Float>,
     motionOn: Boolean,
     onDragStart: () -> Unit,
@@ -1043,11 +1096,15 @@ private fun CoverFlow(
     // crosses the ±2 boundary or the hero changes), so CoverFlow
     // itself does not recompose per drag frame. Each card reads the
     // position state in its own layout/layer/draw phases.
-    val orderedModules by remember {
+    val orderedModules by remember(modules) {
         derivedStateOf {
-            HomeModule.entries
-                .filter { abs(wrappedOffset(it, positionState.value)) < 2.05f }
-                .sortedByDescending { abs(wrappedOffset(it, positionState.value)) }
+            modules.indices
+                .filter {
+                    abs(wrappedOffset(it, positionState.value, modules.size)) < 2.05f
+                }
+                .sortedByDescending {
+                    abs(wrappedOffset(it, positionState.value, modules.size))
+                }
         }
     }
 
@@ -1074,16 +1131,15 @@ private fun CoverFlow(
                         onTap = { tap ->
                             val centreX = size.width / 2f
                             val dx = tap.x - centreX
-                            val centre = centeredIndex(positionState.value)
+                            val centre = centeredIndex(
+                                positionState.value, modules.size
+                            )
                             val module = when {
-                                abs(dx) <= heroWidthPx / 2f ->
-                                    HomeModule.entries[centre]
-                                dx < 0 -> HomeModule.entries[
-                                    (centre - 1 + MODULE_COUNT) % MODULE_COUNT
+                                abs(dx) <= heroWidthPx / 2f -> modules[centre]
+                                dx < 0 -> modules[
+                                    (centre - 1 + modules.size) % modules.size
                                 ]
-                                else -> HomeModule.entries[
-                                    (centre + 1) % MODULE_COUNT
-                                ]
+                                else -> modules[(centre + 1) % modules.size]
                             }
                             currentOnCardTap(module)
                         }
@@ -1112,9 +1168,13 @@ private fun CoverFlow(
                 },
             contentAlignment = Alignment.Center
         ) {
-            orderedModules.forEach { module ->
+            orderedModules.forEach { index ->
+                val module = modules[index]
+                key(module) {
                 CoverCard(
                     module = module,
+                    index = index,
+                    count = modules.size,
                     positionState = positionState,
                     pressedState = heroPressed,
                     breatheState = breathe,
@@ -1124,6 +1184,7 @@ private fun CoverFlow(
                         .width(heroWidth)
                         .height(heroHeight)
                 )
+                }
             }
         }
     }
@@ -1137,6 +1198,8 @@ private fun interpolate(absOffset: Float, v0: Float, v1: Float, v2: Float): Floa
 @Composable
 private fun CoverCard(
     module: HomeModule,
+    index: Int,
+    count: Int,
     positionState: State<Float>,
     pressedState: State<Boolean>,
     breatheState: State<Float>,
@@ -1176,7 +1239,7 @@ private fun CoverCard(
     Box(
         modifier = modifier
             .offset {
-                val offset = wrappedOffset(module, positionState.value)
+                val offset = wrappedOffset(index, positionState.value, count)
                 val absOffset = abs(offset)
                 val translateX = sign(offset) * (
                     minOf(absOffset, 1f) * heroWidthPx * 0.70f +
@@ -1185,7 +1248,7 @@ private fun CoverCard(
                 IntOffset(translateX.roundToInt(), 0)
             }
             .graphicsLayer {
-                val offset = wrappedOffset(module, positionState.value)
+                val offset = wrappedOffset(index, positionState.value, count)
                 val absOffset = abs(offset)
                 val scale = interpolate(absOffset, 1f, 0.80f, 0.66f)
                 val pressScale =
@@ -1214,7 +1277,7 @@ private fun CoverCard(
         // Hero-dependent washes/glow/dimming in ONE draw pass reading
         // state in the draw phase.
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val offset = wrappedOffset(module, positionState.value)
+            val offset = wrappedOffset(index, positionState.value, count)
             val absOffset = abs(offset)
             val heroAmount = (1f - absOffset).coerceIn(0f, 1f)
             val glowAlpha = breatheState.value * heroAmount
