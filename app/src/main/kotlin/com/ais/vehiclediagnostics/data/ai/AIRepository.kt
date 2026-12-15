@@ -23,6 +23,10 @@ class AIRepository @Inject constructor(
         val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
+    // Set when the key/tier rejects Google Search grounding (HTTP 400
+    // with tools); later calls skip grounding instead of failing.
+    @Volatile private var searchGroundingUnavailable = false
+
     private val systemPrompt = """
         You are ORION (Onboard Real-time Intelligence & Optimization Network), an expert vehicle diagnostics AI assistant
         embedded in a professional OBD-II diagnostic application. Answer ANY
