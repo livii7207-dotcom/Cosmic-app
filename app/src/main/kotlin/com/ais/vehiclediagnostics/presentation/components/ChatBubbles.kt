@@ -184,6 +184,12 @@ fun ChatBubble(
                         RemoteVideoBubble(videoUrl = videoUrl)
                     }
                 }
+                if (streamComplete) {
+                    message.attachments.forEach { attachment ->
+                        Spacer(Modifier.height(10.dp))
+                        AttachmentView(attachment)
+                    }
+                }
                 if (!isUser && streamComplete) {
                     // Structured cards: what ORION is doing / found.
                     message.capturedImageBase64?.let { frame ->
@@ -440,6 +446,140 @@ private fun CapturedFrameView(base64: String, pins: List<com.ais.vehiclediagnost
             Text(
                 "${index + 1}. ${pin.label}",
                 color = CosmicColors.textPrimary, fontSize = 13.sp
+            )
+        }
+    }
+}
+
+/** Attachment in chat: image (tap to enlarge), video inline, doc chip (tap to open). */
+@Composable
+private fun AttachmentView(
+    attachment: com.ais.vehiclediagnostics.data.ai.OrionAttachment
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var enlarged by remember(attachment.id) { mutableStateOf(false) }
+    val file = remember(attachment.path) { java.io.File(attachment.path) }
+    when (attachment.kind) {
+        com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.IMAGE -> {
+            val bitmap = remember(attachment.path) {
+                runCatching {
+                    BitmapFactory.decodeFile(attachment.path)
+                }.getOrNull()
+            }
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = attachment.name,
+                    modifier = Modifier.fillMaxWidth().height(220.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { enlarged = true },
+                    contentScale = ContentScale.Crop
+                )
+                if (enlarged) {
+                    androidx.compose.ui.window.Dialog(
+                        onDismissRequest = { enlarged = false }
+                    ) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = attachment.name,
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { enlarged = false },
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+            } else {
+                AttachmentChip(attachment) {}
+            }
+        }
+        com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.VIDEO -> {
+            var playing by remember(attachment.id) { mutableStateOf(false) }
+            Box(
+                Modifier.fillMaxWidth().height(220.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black)
+                    .clickable { playing = !playing },
+                contentAlignment = Alignment.Center
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            setVideoPath(attachment.path)
+                            setOnPreparedListener { it.isLooping = true }
+                        }
+                    },
+                    update = { view ->
+                        if (playing && !view.isPlaying) view.start()
+                        if (!playing && view.isPlaying) view.pause()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (!playing) {
+                    Text(
+                        "▶", color = Color.White, fontSize = 34.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = 18.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            Text(
+                attachment.name, color = CosmicColors.textDim, fontSize = 11.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.DOCUMENT -> {
+            AttachmentChip(attachment) {
+                runCatching {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        context, context.packageName + ".fileprovider", file
+                    )
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_VIEW
+                    ).apply {
+                        setDataAndType(uri, attachment.mimeType)
+                        addFlags(
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                        )
+                    }
+                    context.startActivity(intent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentChip(
+    attachment: com.ais.vehiclediagnostics.data.ai.OrionAttachment,
+    onClick: () -> Unit
+) {
+    val sizeText = when {
+        attachment.sizeBytes >= 1024 * 1024 ->
+            "%.1f MB".format(attachment.sizeBytes / 1024.0 / 1024.0)
+        attachment.sizeBytes >= 1024 -> "${attachment.sizeBytes / 1024} KB"
+        else -> "${attachment.sizeBytes} B"
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CosmicColors.surface.copy(alpha = 0.72f))
+            .border(1.dp, BubbleCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("📄", fontSize = 20.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                attachment.name, color = CosmicColors.textPrimary,
+                fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+            )
+            Text(
+                "$sizeText · tap to open", color = CosmicColors.textDim, fontSize = 11.sp
             )
         }
     }

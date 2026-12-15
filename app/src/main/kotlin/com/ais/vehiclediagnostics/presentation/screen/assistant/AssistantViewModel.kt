@@ -10,6 +10,10 @@ import com.ais.vehiclediagnostics.data.ai.OrionActionIds
 import com.ais.vehiclediagnostics.data.ai.OrionCard
 import com.ais.vehiclediagnostics.data.ai.OrionCardKind
 import com.ais.vehiclediagnostics.data.ai.OrionCardRow
+import com.ais.vehiclediagnostics.data.ai.GeminiInlineData
+import com.ais.vehiclediagnostics.data.ai.GeminiPart
+import com.ais.vehiclediagnostics.data.ai.OrionAttachment
+import com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind
 import com.ais.vehiclediagnostics.data.diagnostics.AutoSanitizeEngine
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
@@ -187,14 +191,30 @@ class AssistantViewModel @Inject constructor(
                     OrionAction(a.optString("id"), a.optString("label"), a.optBoolean("destructive"))
                 }
             } ?: emptyList()
+            val attachments = o.optJSONArray("attachments")?.let { aa ->
+                (0 until aa.length()).map { j ->
+                    val a = aa.getJSONObject(j)
+                    OrionAttachment(
+                        id = a.optString("id"),
+                        name = a.optString("name"),
+                        mimeType = a.optString("mime"),
+                        kind = runCatching {
+                            OrionAttachmentKind.valueOf(a.optString("kind"))
+                        }.getOrDefault(OrionAttachmentKind.DOCUMENT),
+                        path = a.optString("path"),
+                        sizeBytes = a.optLong("size")
+                    )
+                }
+            } ?: emptyList()
             ChatMessage(
                 role = if (o.optString("role") == "user") MessageRole.USER else MessageRole.ASSISTANT,
                 content = o.optString("content"),
                 cards = cards,
                 actions = actions,
+                attachments = attachments,
                 timestamp = o.optLong("ts", System.currentTimeMillis())
             )
-        }.filter { it.content.isNotBlank() || it.cards.isNotEmpty() }
+        }.filter { it.content.isNotBlank() || it.cards.isNotEmpty() || it.attachments.isNotEmpty() }
     }.getOrDefault(emptyList())
 
     private fun saveChat(msgs: List<ChatMessage>) {
@@ -224,6 +244,14 @@ class AssistantViewModel @Inject constructor(
                             .put("destructive", a.destructive)
                     )
                 }
+                val attachments = org.json.JSONArray()
+                m.attachments.forEach { a ->
+                    attachments.put(
+                        org.json.JSONObject().put("id", a.id).put("name", a.name)
+                            .put("mime", a.mimeType).put("kind", a.kind.name)
+                            .put("path", a.path).put("size", a.sizeBytes)
+                    )
+                }
                 arr.put(
                     org.json.JSONObject()
                         .put("role", m.role.apiRole)
@@ -231,6 +259,7 @@ class AssistantViewModel @Inject constructor(
                         .put("ts", m.timestamp)
                         .put("cards", cards)
                         .put("actions", actions)
+                        .put("attachments", attachments)
                 )
             }
             localStore.putOrionChatJson(arr.toString())
@@ -397,6 +426,221 @@ class AssistantViewModel @Inject constructor(
                 )
                 _orbState.value = OrbState.ALERT
             }
+        }
+    }
+
+    /**
+     * Attachments: ORION looks at each file immediately and responds
+     * directly to it — no waiting for a follow-up question. Images
+     * are downscaled, PDFs/video go inline when they fit the API
+     * limit, big videos fall back to extracted frames, text docs are
+     * read as text. Anything too large gets an honest in-chat note.
+     */
+    fun sendAttachments(attachments: List<OrionAttachment>, question: String) {
+        if (attachments.isEmpty()) return
+        val text = question.trim().ifBlank {
+            "Look at ${if (attachments.size == 1) "this" else "these"} and tell me what you see."
+        }
+        _uiState.update { state ->
+            state.copy(
+                inputText = "", isTyping = true, voiceCaption = text,
+                messages = state.messages + ChatMessage(
+                    role = MessageRole.USER, content = text,
+                    attachments = attachments
+                )
+            )
+        }
+        _orbState.value = OrbState.THINKING
+        viewModelScope.launch {
+            val notes = mutableListOf<String>()
+            val parts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                buildAttachmentParts(attachments, notes)
+            }
+            if (parts.isEmpty()) {
+                postOrion(
+                    "I couldn't read ${if (attachments.size == 1) "that file" else "those files"}. " +
+                        notes.joinToString(" ")
+                )
+                return@launch
+            }
+            val prompt = text + "\n\n[Attached: " +
+                attachments.joinToString(", ") { "${it.name} (${it.kind.name.lowercase()})" } +
+                ". Analyse each attachment directly and proactively: what it is, " +
+                "what matters, anything worn/damaged/unsafe or needing attention, " +
+                "and what to do next. For documents summarise key points, totals " +
+                "and dates. Pin parts in photos with [[PIN:x,y,label]].]" +
+                if (notes.isNotEmpty()) "\nNote: " + notes.joinToString(" ") else ""
+            val result = kotlinx.coroutines.withTimeoutOrNull(90_000) {
+                aiRepository.sendAttachmentMessage(
+                    prompt, parts, _uiState.value.messages.dropLast(1)
+                )
+            } ?: Result.failure(
+                IllegalStateException("ORION took too long analysing that. Try a smaller file.")
+            )
+            result.onSuccess { response ->
+                _uiState.update { state ->
+                    state.copy(
+                        isTyping = false, voiceReply = response.text,
+                        messages = state.messages + ChatMessage(
+                            role = MessageRole.ASSISTANT,
+                            content = response.text,
+                            imageUrls = response.imageUrls,
+                            videoUrls = response.videoUrls,
+                            pins = response.pins,
+                            attachments = attachments.filter {
+                                it.kind == OrionAttachmentKind.IMAGE
+                            }
+                        )
+                    )
+                }
+                _orbState.value = OrbState.IDLE
+                if (!_uiState.value.isMuted) runCatching { voiceManager.speak(response.text) }
+                response.actionId?.let { viewModelScope.launch { executeOrionAction(it) } }
+            }.onFailure { error ->
+                postOrion(
+                    error.message ?: "I couldn't analyse that attachment right now."
+                )
+                _orbState.value = OrbState.ALERT
+            }
+        }
+    }
+
+    private fun inlinePart(mime: String, bytes: ByteArray) = GeminiPart(
+        inlineData = GeminiInlineData(
+            mimeType = mime,
+            data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        )
+    )
+
+    private fun buildAttachmentParts(
+        attachments: List<OrionAttachment>,
+        notes: MutableList<String>
+    ): List<GeminiPart> {
+        val parts = mutableListOf<GeminiPart>()
+        var totalBytes = 0L
+        val maxTotal = 15L * 1024 * 1024
+        for (att in attachments) {
+            val file = java.io.File(att.path)
+            if (!file.exists()) {
+                notes += "${att.name} is missing from storage."
+                continue
+            }
+            when (att.kind) {
+                OrionAttachmentKind.IMAGE -> {
+                    val jpeg = runCatching { downscaleImage(file) }.getOrNull()
+                    if (jpeg == null) notes += "Couldn't read ${att.name} as an image."
+                    else if (totalBytes + jpeg.size > maxTotal) {
+                        notes += "${att.name} skipped — attachments over the size limit."
+                    } else {
+                        parts += inlinePart("image/jpeg", jpeg)
+                        totalBytes += jpeg.size
+                    }
+                }
+                OrionAttachmentKind.VIDEO -> {
+                    val size = file.length()
+                    if (size <= maxTotal - totalBytes &&
+                        att.mimeType in setOf("video/mp4", "video/quicktime", "video/webm", "video/mpeg")
+                    ) {
+                        // Whole video inline: ORION sees AND hears it.
+                        val bytes = file.readBytes()
+                        parts += inlinePart(att.mimeType, bytes)
+                        totalBytes += bytes.size
+                    } else {
+                        val frames = extractVideoFrames(file)
+                        if (frames.isEmpty()) {
+                            notes += "Couldn't read frames from ${att.name}."
+                        } else {
+                            frames.forEach { parts += inlinePart("image/jpeg", it) }
+                            notes += "${att.name} was large, so I analysed " +
+                                "${frames.size} frames from it (audio not included)."
+                        }
+                    }
+                }
+                OrionAttachmentKind.DOCUMENT -> {
+                    when {
+                        att.mimeType == "application/pdf" -> {
+                            val size = file.length()
+                            if (size > maxTotal - totalBytes) {
+                                notes += "${att.name} is too large to send " +
+                                    "(${size / 1024 / 1024}MB, limit about 15MB total)."
+                            } else {
+                                val bytes = file.readBytes()
+                                parts += inlinePart("application/pdf", bytes)
+                                totalBytes += bytes.size
+                            }
+                        }
+                        att.mimeType.startsWith("text/") ||
+                            att.name.endsWith(".txt", true) ||
+                            att.name.endsWith(".md", true) ||
+                            att.name.endsWith(".csv", true) -> {
+                            val docText = runCatching {
+                                file.readText().take(50_000)
+                            }.getOrNull()
+                            if (docText.isNullOrBlank()) {
+                                notes += "Couldn't read text from ${att.name}."
+                            } else {
+                                parts += GeminiPart(
+                                    "Document ${att.name}:\n$docText"
+                                )
+                            }
+                        }
+                        else -> notes +=
+                            "${att.name}: I can analyse PDFs and text documents " +
+                                "directly; this type (${att.mimeType}) isn't readable yet."
+                    }
+                }
+            }
+        }
+        return parts
+    }
+
+    private fun downscaleImage(file: java.io.File): ByteArray? {
+        var bitmap = android.graphics.BitmapFactory.decodeFile(file.path) ?: return null
+        val maxSide = 1280
+        val scale = maxOf(bitmap.width, bitmap.height).toFloat() / maxSide
+        if (scale > 1f) {
+            bitmap = android.graphics.Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width / scale).toInt().coerceAtLeast(1),
+                (bitmap.height / scale).toInt().coerceAtLeast(1),
+                true
+            )
+        }
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        return out.toByteArray()
+    }
+
+    private fun extractVideoFrames(file: java.io.File): List<ByteArray> {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.path)
+            val durationMs = retriever.extractMetadata(
+                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull() ?: 0L
+            val times = if (durationMs > 0) {
+                listOf(0.1, 0.35, 0.6, 0.85).map { (durationMs * it * 1000).toLong() }
+            } else listOf(0L)
+            times.mapNotNull { t ->
+                val frame = retriever.getFrameAtTime(
+                    t, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: return@mapNotNull null
+                val maxSide = 1024
+                val scale = maxOf(frame.width, frame.height).toFloat() / maxSide
+                val scaled = if (scale > 1f) android.graphics.Bitmap.createScaledBitmap(
+                    frame,
+                    (frame.width / scale).toInt().coerceAtLeast(1),
+                    (frame.height / scale).toInt().coerceAtLeast(1),
+                    true
+                ) else frame
+                val out = java.io.ByteArrayOutputStream()
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+                out.toByteArray()
+            }
+        } catch (e: Exception) {
+            emptyList()
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 

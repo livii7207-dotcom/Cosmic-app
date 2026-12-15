@@ -52,3 +52,19 @@ object OrionActionIds {
 
 /** A labelled point ORION identified in a live-view frame (0-1000 coords). */
 data class OrionPin(val x: Int, val y: Int, val label: String)
+
+enum class OrionAttachmentKind { IMAGE, VIDEO, DOCUMENT }
+
+/**
+ * A file Liv attached in ORION chat. Copied into app-private
+ * storage so history survives restart; only the path is persisted,
+ * never base64 in LocalStore.
+ */
+data class OrionAttachment(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String,
+    val mimeType: String,
+    val kind: OrionAttachmentKind,
+    val path: String,
+    val sizeBytes: Long = 0L
+)

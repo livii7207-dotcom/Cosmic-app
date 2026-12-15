@@ -154,6 +154,98 @@ fun AssistantScreen(
             viewModel.sendMessageWithImage(question, frame)
         }
     }
+    // Attachments: pics, videos, PDFs/docs — copied into app
+    // storage so chat history survives restart, then ORION
+    // analyses them immediately (proactive, no follow-up needed).
+    var showAttachMenu by remember { mutableStateOf(false) }
+    fun copyAttachments(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            val copied = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val dir = java.io.File(context.filesDir, "orion_attachments")
+                    .apply { mkdirs() }
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val resolver = context.contentResolver
+                        val mime = resolver.getType(uri) ?: "application/octet-stream"
+                        var name = "attachment"
+                        resolver.query(uri, null, null, null, null)?.use { cursor ->
+                            val idx = cursor.getColumnIndex(
+                                android.provider.OpenableColumns.DISPLAY_NAME
+                            )
+                            if (idx >= 0 && cursor.moveToFirst()) {
+                                name = cursor.getString(idx) ?: name
+                            }
+                        }
+                        val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val dest = java.io.File(
+                            dir,
+                            java.util.UUID.randomUUID().toString() + "-" + safeName
+                        )
+                        resolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { input.copyTo(it) }
+                        } ?: return@runCatching null
+                        val kind = when {
+                            mime.startsWith("image/") ->
+                                com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.IMAGE
+                            mime.startsWith("video/") ->
+                                com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.VIDEO
+                            else ->
+                                com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.DOCUMENT
+                        }
+                        com.ais.vehiclediagnostics.data.ai.OrionAttachment(
+                            name = name, mimeType = mime, kind = kind,
+                            path = dest.absolutePath, sizeBytes = dest.length()
+                        )
+                    }.getOrNull()
+                }
+            }
+            if (copied.isNotEmpty()) {
+                viewModel.sendAttachments(copied, state.inputText)
+            }
+        }
+    }
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
+    ) { uris -> copyAttachments(uris) }
+    val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
+    ) { uris -> copyAttachments(uris) }
+    val docPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> copyAttachments(uris) }
+    if (showAttachMenu) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showAttachMenu = false },
+            title = { Text("Attach for ORION") },
+            text = { Text("ORION will look at it right away and tell you what it sees.") },
+            confirmButton = {
+                Column {
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false; photoPicker.launch("image/*")
+                    }) { Text("Photos") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false; videoPicker.launch("video/*")
+                    }) { Text("Videos") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false
+                        docPicker.launch(
+                            arrayOf(
+                                "application/pdf", "text/plain", "text/csv",
+                                "text/markdown", "application/msword",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            )
+                        )
+                    }) { Text("PDF / documents") }
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showAttachMenu = false }
+                ) { Text("Cancel") }
+            }
+        )
+    }
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
@@ -271,6 +363,7 @@ fun AssistantScreen(
                     },
                     onCameraClick = { toggleLiveView() },
                     liveViewOn = liveViewOn,
+                    onAttachClick = { showAttachMenu = true },
                     isLoading = state.isTyping,
                     isMuted = state.isMuted,
                     onMicClick = onMicClick,

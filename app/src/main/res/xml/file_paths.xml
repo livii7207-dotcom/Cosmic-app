@@ -2,4 +2,6 @@
 <paths>
     <!-- Key-vault photos live in app-private storage. -->
     <files-path name="key_photos" path="keyvault/" />
+    <!-- ORION chat attachments copied into app storage. -->
+    <files-path name="orion_attachments" path="orion_attachments/" />
 </paths>

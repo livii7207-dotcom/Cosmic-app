@@ -42,7 +42,8 @@ fun InputBar(
     isListening: Boolean = false,
     partialText: String = "",
     onCameraClick: (() -> Unit)? = null,
-    liveViewOn: Boolean = false
+    liveViewOn: Boolean = false,
+    onAttachClick: (() -> Unit)? = null
 ) {
     val t = rememberInfiniteTransition(label = "input_glow")
 
@@ -102,6 +103,17 @@ fun InputBar(
                         contentDescription = if (liveViewOn) "Turn live view off" else "Turn live view on",
                         tint = if (liveViewOn) Color(0xFFE5484D) else AISBlue,
                         modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+
+            // Attach pics / videos / documents for ORION to analyse.
+            if (onAttachClick != null) {
+                IconButton(onClick = onAttachClick, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.AttachFile,
+                        contentDescription = "Attach photo, video or document",
+                        tint = AISBlue, modifier = Modifier.size(20.dp)
                     )
                 }
             }

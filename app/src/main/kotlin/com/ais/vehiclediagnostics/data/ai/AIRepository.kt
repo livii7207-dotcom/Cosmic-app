@@ -430,10 +430,26 @@ class AIRepository @Inject constructor(
         }
     }
 
+    /** Attachments (images/video/PDF as inline parts) analysed directly. */
+    suspend fun sendAttachmentMessage(
+        userContent: String,
+        parts: List<GeminiPart>,
+        history: List<ChatMessage> = emptyList()
+    ): Result<AIChatResponse> {
+        return try {
+            Result.success(
+                sendMessageInternal(userContent, history, extraParts = parts)
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private suspend fun sendMessageInternal(
         userContent: String,
         history: List<ChatMessage> = emptyList(),
-        jpegBytes: ByteArray? = null
+        jpegBytes: ByteArray? = null,
+        extraParts: List<GeminiPart> = emptyList()
     ): AIChatResponse {
         if (BuildConfig.AI_API_KEY.isBlank()) {
             throw IllegalStateException(
@@ -455,8 +471,7 @@ class AIRepository @Inject constructor(
                 GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content)))
             } + GeminiContent(
                 "user",
-                listOfNotNull(
-                    GeminiPart(userContent),
+                listOf(GeminiPart(userContent)) + extraParts + listOfNotNull(
                     jpegBytes?.let {
                         GeminiPart(
                             inlineData = GeminiInlineData(
@@ -629,6 +644,7 @@ data class ChatMessage(
     /** Live-view still (base64 JPEG) ORION looked at; in-memory only. */
     val capturedImageBase64: String? = null,
     val pins: List<OrionPin> = emptyList(),
+    val attachments: List<OrionAttachment> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
     // Unique per message: the chat list keys on this. Keying on the
     // timestamp alone crashed the chat (duplicate LazyColumn key)
