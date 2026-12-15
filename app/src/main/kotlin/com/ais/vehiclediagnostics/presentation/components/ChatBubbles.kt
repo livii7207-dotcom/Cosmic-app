@@ -82,7 +82,7 @@ fun ChatHistory(
                     )
                 }
             }
-            items(messages.reversed(), key = { it.id }) { message ->
+            items(messages.reversed().distinctBy { it.id }, key = { it.id }) { message ->
                 ChatBubble(
                     message = message,
                     onOrionAction = onOrionAction,
@@ -233,7 +233,7 @@ private fun RemoteImageBubble(
                 }
                 connection.getInputStream().use { input ->
                     val bytes = input.readBytesCapped(16 * 1024 * 1024)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    decodeSampled(bytes, maxSide = 1600)
                 }
             }.getOrNull()
                 ?.let { RemoteImageState.Success(it) }
@@ -463,7 +463,7 @@ private fun AttachmentView(
         com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.IMAGE -> {
             val bitmap = remember(attachment.path) {
                 runCatching {
-                    BitmapFactory.decodeFile(attachment.path)
+                    decodeSampledFile(attachment.path, maxSide = 1200)
                 }.getOrNull()
             }
             if (bitmap != null) {
@@ -583,4 +583,32 @@ private fun AttachmentChip(
             )
         }
     }
+}
+
+
+/**
+ * Decode an image downsampled to [maxSide] instead of full camera
+ * resolution. A full-size photo bitmap in a chat bubble is an OOM
+ * crash waiting to happen; the bubble never shows it that large.
+ */
+private fun decodeSampled(bytes: ByteArray, maxSide: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+}
+
+private fun decodeSampledFile(path: String, maxSide: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(path, opts)
 }

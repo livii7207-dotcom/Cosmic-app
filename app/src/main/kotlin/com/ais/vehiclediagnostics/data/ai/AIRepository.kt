@@ -300,7 +300,16 @@ class AIRepository @Inject constructor(
      */
     private suspend fun callGemini(request: GeminiRequest): GeminiResponse {
         return try {
-            callGemini(request)
+            // BUG FIX (crash when texting ORION): this used to call
+            // callGemini(request) — itself — recursing until
+            // StackOverflowError killed the app on every AI text.
+            // StackOverflowError is an Error, not an Exception, so
+            // none of the catch (Exception) guards caught it.
+            callWithRetry {
+                apiService.generateContent(
+                    BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request
+                )
+            }
         } catch (e: retrofit2.HttpException) {
             if (e.code() == 400 && request.tools != null) {
                 searchGroundingUnavailable = true
@@ -412,7 +421,12 @@ class AIRepository @Inject constructor(
         return try {
             val response = sendMessageInternal(userContent, history)
             Result.success(response)
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Throwable, not just Exception: an Error (OOM, stack
+            // overflow) here must become an in-chat error message,
+            // never an app crash.
             Result.failure(e)
         }
     }
@@ -425,7 +439,9 @@ class AIRepository @Inject constructor(
     ): Result<AIChatResponse> {
         return try {
             Result.success(sendMessageInternal(userContent, history, jpegBytes))
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
             Result.failure(e)
         }
     }
@@ -440,7 +456,9 @@ class AIRepository @Inject constructor(
             Result.success(
                 sendMessageInternal(userContent, history, extraParts = parts)
             )
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
             Result.failure(e)
         }
     }

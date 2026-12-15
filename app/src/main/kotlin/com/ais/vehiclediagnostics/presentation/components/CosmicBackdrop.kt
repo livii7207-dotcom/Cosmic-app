@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
@@ -83,7 +85,13 @@ private object OrionNebulaCache {
                 val encoded = context.assets.open("orion_nebula.b64")
                     .bufferedReader().use { it.readText() }
                 val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                // RGB_565: same 1620x2880 resolution (still crisp),
+                // half the memory (~9MB instead of ~19MB) so the
+                // backdrop never pressures the chat/attachments.
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             }.getOrNull()?.also { bitmap = it }
         }
     }
@@ -115,10 +123,17 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                 bitmap = nebula.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                // Less occupancy (Liv): the nebula sits back —
+                // translucent and desaturated — so cards and text
+                // are what the eye lands on, not the photo.
+                colorFilter = ColorFilter.colorMatrix(
+                    ColorMatrix().apply { setToSaturation(0.72f) }
+                ),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val d = nebulaDrift.value
+                        alpha = if (lightSky) 0.46f else 0.58f
                         scaleX = 1.10f
                         scaleY = 1.10f
                         translationX = (d - 0.5f) * 30f
@@ -134,13 +149,13 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                 .background(
                     Brush.verticalGradient(
                         colors = if (lightSky) listOf(
-                            Color.White.copy(alpha = 0.66f),
-                            Color.White.copy(alpha = 0.58f),
-                            Color.White.copy(alpha = 0.68f)
+                            Color.White.copy(alpha = 0.82f),
+                            Color.White.copy(alpha = 0.76f),
+                            Color.White.copy(alpha = 0.84f)
                         ) else listOf(
-                            Color.Black.copy(alpha = 0.42f),
-                            Color.Black.copy(alpha = 0.26f),
-                            Color.Black.copy(alpha = 0.48f)
+                            Color.Black.copy(alpha = 0.64f),
+                            Color.Black.copy(alpha = 0.54f),
+                            Color.Black.copy(alpha = 0.68f)
                         )
                     )
                 )

@@ -124,7 +124,8 @@ fun AssistantScreen(
     // data, VIN scan, service reset pages…).
     LaunchedEffect(state.pendingRoute) {
         state.pendingRoute?.let { route ->
-            navController?.navigate(route)
+            // Never let a bad route crash the chat.
+            runCatching { navController?.navigate(route) }
             viewModel.consumePendingRoute()
         }
     }
@@ -150,7 +151,8 @@ fun AssistantScreen(
     }
     fun askWithLiveView(question: String) {
         scope.launch {
-            val frame = frameCapture.capture?.invoke()
+            val frame = runCatching { frameCapture.capture?.invoke() }
+                .getOrNull()
             viewModel.sendMessageWithImage(question, frame)
         }
     }
@@ -161,7 +163,8 @@ fun AssistantScreen(
     fun copyAttachments(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
-            val copied = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val copied = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val dir = java.io.File(context.filesDir, "orion_attachments")
                     .apply { mkdirs() }
                 uris.mapNotNull { uri ->
@@ -199,6 +202,11 @@ fun AssistantScreen(
                         )
                     }.getOrNull()
                 }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                emptyList()
             }
             if (copied.isNotEmpty()) {
                 viewModel.sendAttachments(copied, state.inputText)

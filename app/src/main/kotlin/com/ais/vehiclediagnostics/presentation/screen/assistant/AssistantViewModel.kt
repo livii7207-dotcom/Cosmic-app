@@ -74,6 +74,40 @@ class AssistantViewModel @Inject constructor(
     private var pendingConfirmation: String? = null
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
+    /**
+     * Every ORION work coroutine goes through here. An uncaught
+     * throw inside viewModelScope.launch kills the whole app —
+     * that is how texting ORION crashed. Failures now land in the
+     * chat as an honest error message instead. Throwable (not just
+     * Exception) so Errors are caught too; cancellation still
+     * propagates normally.
+     */
+    private fun launchGuarded(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                runCatching {
+                    _uiState.update { state ->
+                        state.copy(
+                            isTyping = false,
+                            messages = state.messages + ChatMessage(
+                                MessageRole.ASSISTANT,
+                                "Something went wrong handling that, so I stopped " +
+                                    "instead of crashing. Nothing was changed on " +
+                                    "the car. Try again — if it keeps happening, " +
+                                    "Settings shows the last crash record."
+                            )
+                        )
+                    }
+                    _orbState.value = OrbState.ALERT
+                }
+            }
+        }
+    }
+
     private val _orbState = MutableStateFlow(OrbState.IDLE)
     val orbState: StateFlow<OrbState> = combine(
         _orbState,
@@ -123,7 +157,9 @@ class AssistantViewModel @Inject constructor(
         // Observe Auto-Sanitize events for voice feedback
         viewModelScope.launch {
             autoSanitizeEngine.clearedCodes.collect { event ->
-                orionVoiceEngine.speakCodeCleared(event.code, event.description)
+                runCatching {
+                    orionVoiceEngine.speakCodeCleared(event.code, event.description)
+                }
             }
         }
 
@@ -289,11 +325,13 @@ class AssistantViewModel @Inject constructor(
         }
         _orbState.value = OrbState.THINKING
 
-        viewModelScope.launch {
+        launchGuarded {
             // Local actions first: these run on the adapter itself,
             // so they work with no internet and on any transport
             // (Bluetooth, WiFi, USB) — the AI is only for answers.
-            if (handleLocalIntent(text, userAlreadyPosted = true)) return@launch
+            // INSIDE the guard: this used to run before the try, so
+            // any throw here crashed the app on send.
+            if (handleLocalIntent(text, userAlreadyPosted = true)) return@launchGuarded
             val metrics = _uiState.value.liveMetrics
             val messageForAI = if (metrics.isNotEmpty()) {
                 val prefix = "[Live OBD: ${metrics.entries.joinToString(", ") { "${it.key}: ${it.value}" }}]"
@@ -323,14 +361,14 @@ class AssistantViewModel @Inject constructor(
                     if (!_uiState.value.isMuted) runCatching { voiceManager.speak(response.text) }
                     else if (_uiState.value.voiceChatActive) {
                         // Muted: no speech to wait for, listen again.
-                        voiceManager.startListening()
+                        runCatching { voiceManager.startListening() }
                     }
                     _orbState.value = OrbState.IDLE
                     // Agent marker: the model asked ORION to act.
                     // Read-only runs now; destructive only proposes
                     // a confirmation card (see executeOrionAction).
                     response.actionId?.let { actionId ->
-                        viewModelScope.launch { executeOrionAction(actionId) }
+                        launchGuarded { executeOrionAction(actionId) }
                     }
                 }.onFailure { error ->
                     // Show the failure in chat — the old code only flipped
@@ -349,13 +387,13 @@ class AssistantViewModel @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 _uiState.update { it.copy(isTyping = false) }
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 _uiState.update { state ->
                     state.copy(
                         isTyping = false,
                         messages = state.messages + ChatMessage(
                                 MessageRole.ASSISTANT,
-                                e.message ?: "I couldn't reach the AI right now. Check your connection and try again."
+                                "I couldn't reach the AI right now. Check your connection and try again."
                             )
                     )
                 }
@@ -392,7 +430,7 @@ class AssistantViewModel @Inject constructor(
             )
         }
         _orbState.value = OrbState.THINKING
-        viewModelScope.launch {
+        launchGuarded {
             val prompt = text + "\n\n[Live view frame attached. Describe what you " +
                 "actually see, name the parts, point out anything worn, leaking, " +
                 "disconnected or unsafe, and add [[PIN:x,y,label]] markers for " +
@@ -420,7 +458,7 @@ class AssistantViewModel @Inject constructor(
                 }
                 _orbState.value = OrbState.IDLE
                 if (!_uiState.value.isMuted) runCatching { voiceManager.speak(response.text) }
-                response.actionId?.let { viewModelScope.launch { executeOrionAction(it) } }
+                response.actionId?.let { launchGuarded { executeOrionAction(it) } }
             }.onFailure { error ->
                 postOrion(
                     error.message ?: "I couldn't look at that frame right now. Try again."
@@ -452,7 +490,7 @@ class AssistantViewModel @Inject constructor(
             )
         }
         _orbState.value = OrbState.THINKING
-        viewModelScope.launch {
+        launchGuarded {
             val notes = mutableListOf<String>()
             val parts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 buildAttachmentParts(attachments, notes)
@@ -462,7 +500,7 @@ class AssistantViewModel @Inject constructor(
                     "I couldn't read ${if (attachments.size == 1) "that file" else "those files"}. " +
                         notes.joinToString(" ")
                 )
-                return@launch
+                return@launchGuarded
             }
             val prompt = text + "\n\n[Attached: " +
                 attachments.joinToString(", ") { "${it.name} (${it.kind.name.lowercase()})" } +
@@ -496,7 +534,7 @@ class AssistantViewModel @Inject constructor(
                 }
                 _orbState.value = OrbState.IDLE
                 if (!_uiState.value.isMuted) runCatching { voiceManager.speak(response.text) }
-                response.actionId?.let { viewModelScope.launch { executeOrionAction(it) } }
+                response.actionId?.let { launchGuarded { executeOrionAction(it) } }
             }.onFailure { error ->
                 postOrion(
                     error.message ?: "I couldn't analyse that attachment right now."
@@ -543,9 +581,13 @@ class AssistantViewModel @Inject constructor(
                         att.mimeType in setOf("video/mp4", "video/quicktime", "video/webm", "video/mpeg")
                     ) {
                         // Whole video inline: ORION sees AND hears it.
-                        val bytes = file.readBytes()
-                        parts += inlinePart(att.mimeType, bytes)
-                        totalBytes += bytes.size
+                        val bytes = runCatching { file.readBytes() }.getOrNull()
+                        if (bytes == null) {
+                            notes += "Couldn't read ${att.name}."
+                        } else {
+                            parts += inlinePart(att.mimeType, bytes)
+                            totalBytes += bytes.size
+                        }
                     } else {
                         val frames = extractVideoFrames(file)
                         if (frames.isEmpty()) {
@@ -565,9 +607,13 @@ class AssistantViewModel @Inject constructor(
                                 notes += "${att.name} is too large to send " +
                                     "(${size / 1024 / 1024}MB, limit about 15MB total)."
                             } else {
-                                val bytes = file.readBytes()
-                                parts += inlinePart("application/pdf", bytes)
-                                totalBytes += bytes.size
+                                val bytes = runCatching { file.readBytes() }.getOrNull()
+                                if (bytes == null) {
+                                    notes += "Couldn't read ${att.name}."
+                                } else {
+                                    parts += inlinePart("application/pdf", bytes)
+                                    totalBytes += bytes.size
+                                }
                             }
                         }
                         att.mimeType.startsWith("text/") ||
@@ -659,7 +705,9 @@ class AssistantViewModel @Inject constructor(
         }
         _orbState.value = OrbState.IDLE
         if (!_uiState.value.isMuted) runCatching { voiceManager.speak(reply) }
-        else if (_uiState.value.voiceChatActive) voiceManager.startListening()
+        else if (_uiState.value.voiceChatActive) {
+            runCatching { voiceManager.startListening() }
+        }
     }
 
     // ── ORION the agent ──────────────────────────────────────────
@@ -690,7 +738,9 @@ class AssistantViewModel @Inject constructor(
         }
         _orbState.value = OrbState.IDLE
         if (!_uiState.value.isMuted) runCatching { voiceManager.speak(text) }
-        else if (_uiState.value.voiceChatActive) voiceManager.startListening()
+        else if (_uiState.value.voiceChatActive) {
+            runCatching { voiceManager.startListening() }
+        }
     }
 
     /** Post a status card, run [block], then replace it with the result. */
@@ -775,7 +825,7 @@ class AssistantViewModel @Inject constructor(
 
     /** Action buttons in chat + AI action markers land here. */
     fun onOrionAction(actionId: String) {
-        viewModelScope.launch { executeOrionAction(actionId) }
+        launchGuarded { executeOrionAction(actionId) }
     }
 
     fun consumePendingRoute() {
@@ -784,8 +834,21 @@ class AssistantViewModel @Inject constructor(
 
     private suspend fun executeOrionAction(actionId: String) {
         when {
-            actionId.startsWith("nav:") ->
-                _uiState.update { it.copy(pendingRoute = actionId.removePrefix("nav:")) }
+            actionId.startsWith("nav:") -> {
+                // Only routes that exist. The model can invent a
+                // marker like nav:settings; navigating to a route
+                // that doesn't exist throws and crashes the app.
+                val route = actionId.removePrefix("nav:")
+                val known = route in setOf(
+                    "connection", "livedata", "diagnostics", "vinscan",
+                    "security", "dashboard", "settings", "emissions"
+                ) || route.matches(Regex("servicereset/(oil|epb|bms|steering)"))
+                if (known) {
+                    _uiState.update { it.copy(pendingRoute = route) }
+                } else {
+                    postOrion("I can't open that screen from chat.")
+                }
+            }
             actionId == OrionActionIds.CONFIRM -> confirmPending()
             actionId == OrionActionIds.CANCEL -> {
                 pendingConfirmation = null
@@ -1231,7 +1294,7 @@ class AssistantViewModel @Inject constructor(
                 )
             )
         }
-        viewModelScope.launch {
+        launchGuarded {
             when (suggestion) {
                 "DASH CLEAR" -> performDashClear()
                 // PROGRAM KEY is intercepted by the screen and opens
@@ -1349,7 +1412,7 @@ class AssistantViewModel @Inject constructor(
      * the text to the Android share sheet and the user picks who gets it.
      */
     fun buildMechanicSummary() {
-        viewModelScope.launch {
+        launchGuarded {
             _uiState.update { it.copy(isBuildingSummary = true) }
             try {
                 val scan = obdRepository.performFullScan()
