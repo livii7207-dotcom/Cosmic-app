@@ -106,7 +106,7 @@ class AssistantViewModel @Inject constructor(
 
         // Shared conversation: only the first ViewModel wires the
         // long-lived collectors/restore; later entry points reuse it.
-        if (chatStore.initialized) return
+        if (!chatStore.initialized) {
         chatStore.initialized = true
 
         // Observe voice state
@@ -155,6 +155,7 @@ class AssistantViewModel @Inject constructor(
             _uiState.map { it.messages }.distinctUntilChanged().collect { msgs ->
                 saveChat(msgs)
             }
+        }
         }
     }
 
