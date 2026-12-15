@@ -120,6 +120,7 @@ class LocalStore @Inject constructor(
         private const val KEY_AUTO_CONNECT_ENABLED = "auto_connect_enabled"
         private const val KEY_LAST_ADAPTER = "last_adapter"
         private const val KEY_REPORTS = "saved_reports"
+        private const val KEY_ORION_CHAT = "orion_chat_json"
         const val MAX_REPORTS = 50
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
@@ -217,6 +218,11 @@ class LocalStore @Inject constructor(
     /** True once the user has agreed to the current legal text. */
     // ── VIN decode cache (NHTSA vPIC raw JSON, keyed by VIN) ──
     // A car decoded once keeps its details offline forever after.
+
+    fun getOrionChatJson(): String? = prefs.getString(KEY_ORION_CHAT, null)
+    fun putOrionChatJson(json: String) {
+        prefs.edit().putString(KEY_ORION_CHAT, json).apply()
+    }
 
     fun getCachedVinDecode(vin: String): String? =
         prefs.getString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), null)

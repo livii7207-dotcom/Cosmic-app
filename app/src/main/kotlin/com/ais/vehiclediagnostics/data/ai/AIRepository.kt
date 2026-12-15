@@ -257,25 +257,18 @@ class AIRepository @Inject constructor(
      * Never surfaces 429 to the user — just waits and retries transparently.
      */
     private suspend fun callWithRetry(block: suspend () -> GeminiResponse): GeminiResponse {
-        val backoffMs = longArrayOf(1_000, 2_000, 4_000, 8_000, 16_000)
+        // Only rate-limit/unavailable retry, twice. Retrying every
+        // generic error 5 times (each up to the 60s read timeout) left
+        // the thinking dots spinning for minutes with no answer.
+        val backoffMs = longArrayOf(1_500, 4_000)
         for (i in backoffMs.indices) {
             try {
                 return block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: retrofit2.HttpException) {
                 val code = e.code()
-                // Retry on 429 (Rate Limit) and 503 (Service Unavailable)
-                if ((code == 429 || code == 503) && i < backoffMs.lastIndex) {
-                    delay(backoffMs[i])
-                } else {
-                    throw e
-                }
-            } catch (e: Exception) {
-                // Also retry on generic network errors
-                if (i < backoffMs.lastIndex) {
-                    delay(backoffMs[i])
-                } else {
-                    throw e
-                }
+                if (code == 429 || code == 503) delay(backoffMs[i]) else throw e
             }
         }
         return block()
@@ -387,6 +380,18 @@ class AIRepository @Inject constructor(
         history: List<ChatMessage> = emptyList()
     ): AIChatResponse {
         if (BuildConfig.MOCK_AI) return parseAIResponse(getMockResponse(userContent))
+        if (BuildConfig.AI_API_KEY.isBlank()) {
+            throw IllegalStateException(
+                "ORION's AI key isn't set in this build, so I can't answer live yet. " +
+                    "Local commands like 'scan my car' and 'live data' still work."
+            )
+        }
+        if (!isNetworkAvailable()) {
+            throw IllegalStateException(
+                "No internet connection, so I can't reach the AI. " +
+                    "Local commands like 'scan my car' and 'live data' still work."
+            )
+        }
         val request = GeminiRequest(
             systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
             // Free-form chat keeps context: recent turns go along so
@@ -394,7 +399,10 @@ class AIRepository @Inject constructor(
             contents = history.takeLast(20).dropWhile { it.role != MessageRole.USER }.map { msg ->
                 GeminiContent(msg.role.apiRole, listOf(GeminiPart(msg.content)))
             } + GeminiContent("user", listOf(GeminiPart(userContent))),
-            generationConfig = GeminiGenerationConfig(maxOutputTokens = 1024)
+            generationConfig = GeminiGenerationConfig(
+                maxOutputTokens = 1024,
+                thinkingConfig = GeminiThinkingConfig(thinkingBudget = 0)
+            )
         )
         val response = callWithRetry {
             apiService.generateContent(BuildConfig.AI_MODEL, BuildConfig.AI_API_KEY, request)

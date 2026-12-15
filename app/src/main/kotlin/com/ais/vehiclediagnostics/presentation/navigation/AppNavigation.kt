@@ -38,6 +38,7 @@ import com.ais.vehiclediagnostics.presentation.screen.security.ImmobilizerHandsh
 import com.ais.vehiclediagnostics.presentation.screen.security.ReadKeyCodeScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.ResetAntiTheftScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
+import com.ais.vehiclediagnostics.presentation.screen.servicereset.ServiceResetScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
 import com.ais.vehiclediagnostics.presentation.screen.trips.TripsScreen
 import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
@@ -196,6 +197,15 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
                 initialQuery = entry.arguments?.getString("query"),
                 startInVoiceChat = entry.arguments?.getBoolean("voice") == true
             )
+        }
+
+        composable(
+            "servicereset/{resetId}",
+            arguments = listOf(navArgument("resetId") { type = NavType.StringType }),
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { entry ->
+            ServiceResetScreen(navController, entry.arguments?.getString("resetId") ?: "oil")
         }
 
         composable(Routes.VIN_SCAN,

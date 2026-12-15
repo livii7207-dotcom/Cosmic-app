@@ -107,62 +107,56 @@ fun InputBar(
                 )
             }
 
-            // Text input field
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.90f)),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                when {
-                    isListening && partialText.isBlank() -> {
-                        // "Listening..." placeholder with pulse
-                        Text(
-                            text = "Listening...",
-                            color = StatusCritical.copy(alpha = micPulse),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontStyle = FontStyle.Italic,
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
-                    }
-                    isListening && partialText.isNotBlank() -> {
-                        // Ghost partial text
-                        Text(
-                            text = partialText,
-                            color = Color(0xFF04050F).copy(alpha = 0.60f),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
-                    }
-                    text.isEmpty() && !isListening -> {
-                        Text(
-                            text = if (isLoading) "ORION is thinking..." else "Ask ORION...",
-                            color = if (isLoading) AISBlue else Color(0xFF9AAABB),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
-                    }
-                }
-                if (!isListening) {
-                    BasicTextField(
-                        value = text,
-                        onValueChange = onTextChange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 40.dp)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF04050F)),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Text,
-                            imeAction = ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(onSend = { onSend() }),
-                        singleLine = true,
-                        enabled = !isLoading
+            // Text input field — explicit colours so typed text and
+            // the placeholder are always visible (the old BasicTextField
+            // rendered as a blank white pill on Liv's phone).
+            if (isListening) {
+                Box(
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = partialText.ifBlank { "Listening..." },
+                        color = if (partialText.isBlank()) StatusCritical.copy(alpha = micPulse)
+                                else CosmicColors.textPrimary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontStyle = FontStyle.Italic,
+                        modifier = Modifier.padding(horizontal = 14.dp)
                     )
                 }
+            } else {
+                TextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            if (isLoading) "ORION is thinking..." else "Ask ORION anything...",
+                            color = Color(0xFF5B6B82)
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF04050F)),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.White.copy(alpha = 0.95f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.95f),
+                        disabledContainerColor = Color.White.copy(alpha = 0.95f),
+                        focusedTextColor = Color(0xFF04050F),
+                        unfocusedTextColor = Color(0xFF04050F),
+                        disabledTextColor = Color(0xFF04050F),
+                        cursorColor = AISBlue,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
+                    ),
+                    shape = RoundedCornerShape(24.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(onSend = { onSend() }),
+                    singleLine = true,
+                    enabled = !isLoading
+                )
             }
 
             // Mute toggle

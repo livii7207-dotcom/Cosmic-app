@@ -6,6 +6,7 @@ import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.ChatMessage
 import com.ais.vehiclediagnostics.data.ai.MessageRole
 import com.ais.vehiclediagnostics.data.diagnostics.AutoSanitizeEngine
+import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.diagnostics.VoltageWatchdog
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
 import com.ais.vehiclediagnostics.data.obd.ConnectionState
@@ -48,7 +49,8 @@ class AssistantViewModel @Inject constructor(
     private val voiceManager: VoiceManager,
     private val orionVoiceEngine: ORIONVoiceEngine,
     private val autoSanitizeEngine: AutoSanitizeEngine,
-    private val voltageWatchdog: VoltageWatchdog
+    private val voltageWatchdog: VoltageWatchdog,
+    private val localStore: LocalStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AssistantUiState())
@@ -109,16 +111,59 @@ class AssistantViewModel @Inject constructor(
         // Short greeting — the old one was a wall of text listing every
         // capability. Keep it to one line; the suggestions below show
         // what to do next.
-        viewModelScope.launch {
-            val initialMessage = "Hi, I'm ORION. Connect your adapter and ask me about your car — or tap a suggestion below."
-            
-            _uiState.update { state ->
-                state.copy(
+        // Restore the saved conversation; only seed the greeting when
+        // there is nothing yet. This used to overwrite messages
+        // unconditionally, wiping a typed message that arrived via
+        // the home sheet before this coroutine ran — leaving only the
+        // greeting and endless thinking dots.
+        val restored = loadSavedChat()
+        _uiState.update { state ->
+            when {
+                state.messages.isNotEmpty() -> state
+                restored.isNotEmpty() -> state.copy(messages = restored)
+                else -> state.copy(
                     messages = listOf(
-                        ChatMessage(MessageRole.ASSISTANT, initialMessage)
+                        ChatMessage(
+                            MessageRole.ASSISTANT,
+                            "Hi, I'm ORION. Connect your adapter and ask me about your car — or tap a suggestion below."
+                        )
                     )
                 )
             }
+        }
+        // Persist every change so leaving/restarting keeps the chat.
+        viewModelScope.launch {
+            _uiState.map { it.messages }.distinctUntilChanged().collect { msgs ->
+                saveChat(msgs)
+            }
+        }
+    }
+
+    private fun loadSavedChat(): List<ChatMessage> = runCatching {
+        val json = localStore.getOrionChatJson() ?: return emptyList()
+        val arr = org.json.JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            ChatMessage(
+                role = if (o.optString("role") == "user") MessageRole.USER else MessageRole.ASSISTANT,
+                content = o.optString("content"),
+                timestamp = o.optLong("ts", System.currentTimeMillis())
+            )
+        }.filter { it.content.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    private fun saveChat(msgs: List<ChatMessage>) {
+        runCatching {
+            val arr = org.json.JSONArray()
+            msgs.takeLast(50).forEach { m ->
+                arr.put(
+                    org.json.JSONObject()
+                        .put("role", m.role.apiRole)
+                        .put("content", m.content)
+                        .put("ts", m.timestamp)
+                )
+            }
+            localStore.putOrionChatJson(arr.toString())
         }
     }
 
@@ -158,7 +203,9 @@ class AssistantViewModel @Inject constructor(
             try {
                 // Mixed text + image chat: image links in the reply are
                 // rendered as images under the text (see ChatBubbles).
-                val result = aiRepository.sendRichMessage(messageForAI, _uiState.value.messages.dropLast(1))
+                val result = kotlinx.coroutines.withTimeoutOrNull(45_000) {
+                    aiRepository.sendRichMessage(messageForAI, _uiState.value.messages.dropLast(1))
+                } ?: Result.failure(IllegalStateException("ORION took too long to answer. Check your connection and try again."))
                 result.onSuccess { response ->
                     _uiState.update { state ->
                         state.copy(
@@ -173,13 +220,13 @@ class AssistantViewModel @Inject constructor(
                     }
                     _uiState.update { it.copy(voiceReply = response.text) }
                     _orbState.value = OrbState.SPEAKING
-                    if (!_uiState.value.isMuted) voiceManager.speak(response.text)
+                    if (!_uiState.value.isMuted) runCatching { voiceManager.speak(response.text) }
                     else if (_uiState.value.voiceChatActive) {
                         // Muted: no speech to wait for, listen again.
                         voiceManager.startListening()
                     }
                     _orbState.value = OrbState.IDLE
-                }.onFailure {
+                }.onFailure { error ->
                     // Show the failure in chat — the old code only flipped
                     // the orb to ALERT and left the user staring at nothing.
                     _uiState.update { state ->
@@ -187,19 +234,22 @@ class AssistantViewModel @Inject constructor(
                             isTyping = false,
                             messages = state.messages + ChatMessage(
                                     MessageRole.ASSISTANT,
-                                    "I couldn't reach the AI right now. Check your connection and try again."
+                                    error.message ?: "I couldn't reach the AI right now. Check your connection and try again."
                                 )
                         )
                     }
                     _orbState.value = OrbState.ALERT
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _uiState.update { it.copy(isTyping = false) }
+                throw e
             } catch (e: Exception) {
                 _uiState.update { state ->
                     state.copy(
                         isTyping = false,
                         messages = state.messages + ChatMessage(
                                 MessageRole.ASSISTANT,
-                                "I couldn't reach the AI right now. Check your connection and try again."
+                                e.message ?: "I couldn't reach the AI right now. Check your connection and try again."
                             )
                     )
                 }
@@ -221,7 +271,7 @@ class AssistantViewModel @Inject constructor(
             )
         }
         _orbState.value = OrbState.IDLE
-        if (!_uiState.value.isMuted) voiceManager.speak(reply)
+        if (!_uiState.value.isMuted) runCatching { voiceManager.speak(reply) }
         else if (_uiState.value.voiceChatActive) voiceManager.startListening()
     }
 

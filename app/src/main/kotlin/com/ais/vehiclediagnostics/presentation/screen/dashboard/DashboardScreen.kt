@@ -632,6 +632,11 @@ fun DashboardScreen(
                             launchSingleTop = true
                         }
                     }
+                },
+                onServiceReset = { id ->
+                    runCatching {
+                        navController.navigate("servicereset/$id") { launchSingleTop = true }
+                    }.onSuccess { orionSheetOpen = false }
                 }
             )
         }
@@ -2265,6 +2270,10 @@ private fun GarageDrawer(
                     if (total < -64f) onClose()
                 }
             }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 14.dp)
     ) {
@@ -2551,7 +2560,8 @@ private fun OrionUtilitySheet(
     onClearCodes: () -> Unit,
     onDismissClearMessage: () -> Unit,
     onPair: () -> Unit,
-    onTalk: () -> Unit
+    onTalk: () -> Unit,
+    onServiceReset: (String) -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -2592,6 +2602,12 @@ private fun OrionUtilitySheet(
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
             .navigationBarsPadding()
             .imePadding()
+            // Consume taps: without this, taps on empty sheet area fell
+            // through to the full-screen scrim behind and closed it.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { }
             .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 12.dp)
     ) {
         // Grab handle — drag down to dismiss (interruptible sheet).
@@ -2712,11 +2728,11 @@ private fun OrionUtilitySheet(
         // functions Cosmic does not implement yet. Shown so the sheet
         // is complete; never faked, per make when real.
         listOf(
-            "Oil Life Reset" to "After an oil change",
-            "Electronic Parking Brake (EPB) Service Mode" to "For rear brake work",
-            "Battery Registration / BMS Reset" to "After replacing the battery",
-            "Steering Angle Calibration" to "After alignment or suspension work"
-        ).forEach { (title, subtitle) ->
+            Triple("oil", "Oil Life Reset", "After an oil change"),
+            Triple("epb", "Electronic Parking Brake (EPB) Service Mode", "For rear brake work"),
+            Triple("bms", "Battery Registration / BMS Reset", "After replacing the battery"),
+            Triple("steering", "Steering Angle Calibration", "After alignment or suspension work")
+        ).forEach { (id, title, subtitle) ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2724,6 +2740,7 @@ private fun OrionUtilitySheet(
                     .clip(RoundedCornerShape(16.dp))
                     .background(CosmicTokens.SmokedGlass)
                     .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+                    .clickable { onServiceReset(id) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2737,16 +2754,17 @@ private fun OrionUtilitySheet(
                     Text(subtitle, color = CosmicTokens.TextSecondary, fontSize = 12.sp)
                 }
                 Text(
-                    "Not available yet",
-                    color = CosmicTokens.Amber,
+                    "Open ›",
+                    color = CosmicTokens.AccentCyan,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         }
         Text(
-            "Service resets are make-specific and aren't in Cosmic yet — " +
-                "they'll appear here per vehicle once they're real and tested.",
+            "Service resets are make-specific. Open one to see what it " +
+                "does and run the labelled debug simulation — no commands " +
+                "are sent to the car until a procedure is validated per vehicle.",
             color = CosmicTokens.TextTertiary,
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 6.dp)
