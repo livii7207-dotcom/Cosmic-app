@@ -60,7 +60,6 @@ private val BACKDROP_WISPS = listOf(
     BackdropWisp(0.08f, 0.52f, 0.50f, 0.28f, -16f, Color(0xFFF472B6), 0.05f),
     BackdropWisp(0.50f, 0.95f, 0.85f, 0.36f, 6f, Color(0xFF6366F1), 0.12f)
 )
-)
 
 /** Deterministic star field: x, y, brightness, radius as fractions. */
 private data class BackdropStar(
