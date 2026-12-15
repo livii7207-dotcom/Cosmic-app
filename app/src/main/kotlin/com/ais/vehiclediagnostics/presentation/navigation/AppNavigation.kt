@@ -33,6 +33,9 @@ import com.ais.vehiclediagnostics.presentation.screen.onboardkey.OnboardKeyGuide
 import com.ais.vehiclediagnostics.presentation.screen.payperkey.PayPerKeyScreen
 import com.ais.vehiclediagnostics.presentation.screen.prepurchase.PrePurchaseScreen
 import com.ais.vehiclediagnostics.presentation.screen.seedcracker.SeedCrackerScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.ClearImmobilizerFaultsScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.ImmobilizerHandshakeScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.ResetAntiTheftScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
 import com.ais.vehiclediagnostics.presentation.screen.trips.TripsScreen
@@ -44,6 +47,9 @@ object Routes {
     const val DIAGNOSTICS = "diagnostics"
     const val LIVE_DATA  = "livedata"
     const val SECURITY   = "security"
+    const val HANDSHAKE = "handshake"
+    const val CLEAR_IMMO_FAULTS = "clearimmofaults"
+    const val RESET_ANTI_THEFT = "resetantitheft"
     const val EMISSIONS  = "emissions"
     const val ASSISTANT  = "assistant"
     const val VIN_SCAN   = "vinscan"
@@ -144,6 +150,21 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { SecurityScreen(navController) }
+
+        composable(Routes.HANDSHAKE,
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { ImmobilizerHandshakeScreen(navController) }
+
+        composable(Routes.CLEAR_IMMO_FAULTS,
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { ClearImmobilizerFaultsScreen(navController) }
+
+        composable(Routes.RESET_ANTI_THEFT,
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { ResetAntiTheftScreen(navController) }
 
         composable(Routes.EMISSIONS,
             enterTransition = { navEnter }, exitTransition = { navExit },

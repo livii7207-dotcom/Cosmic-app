@@ -97,11 +97,12 @@ fun SecurityScreen(
     viewModel: SecurityViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var showImmoDialog by remember { mutableStateOf(false) }
-    var showAntiTheftDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
-    var showHandshakeDialog by remember { mutableStateOf(false) }
     val isFullTier = state.adapterCapability.tier == AdapterTier.FULL
+    // Debug-stage builds unlock the service rows (labelled simulation
+    // on their pages) so nothing is a greyed-out dead end while
+    // testing. Release builds keep the Full-tier gate.
+    val serviceUnlocked = isFullTier || state.debugBuild
     val status = state.securityStatus
 
     // Short vehicle / connection line under the title.
@@ -130,6 +131,8 @@ fun SecurityScreen(
 
     // Immobilizer handshake — short detail, semantic colour.
     val (handshakeDetail, handshakeColor) = when {
+        state.securityStatusSimulated ->
+            "Debug simulation — tap to open" to CosmicTokens.AccentCyan
         state.isLoading -> "Reading…" to CosmicTokens.AccentCyan
         status == null -> "Not read yet" to CosmicTokens.TextTertiary
         !status.isSupported -> "Not supported on this car / adapter" to CosmicTokens.TextTertiary
@@ -212,7 +215,7 @@ fun SecurityScreen(
             title = "Immobilizer Handshake",
             detail = handshakeDetail,
             color = handshakeColor,
-            onClick = { showHandshakeDialog = true }
+            onClick = { navController.navigate("handshake") }
         )
         Spacer(Modifier.height(10.dp))
         ModuleStatusRow(
@@ -293,15 +296,16 @@ fun SecurityScreen(
 
         val faultResetDetail = when {
             state.isClearing -> "Working…"
+            state.debugBuild && !isFullTier -> "Debug build — tap to test"
             !isFullTier -> "Needs Full-tier adapter (e.g. OBDLink MX+)"
             else -> "Stored immobilizer faults"
         }
         ModuleStatusRow(
             title = "Clear Immobilizer Faults",
             detail = faultResetDetail,
-            color = if (isFullTier) CosmicTokens.Amber else CosmicTokens.TextTertiary,
-            onClick = if (isFullTier && !state.isClearing) {
-                { showImmoDialog = true }
+            color = if (serviceUnlocked) CosmicTokens.Amber else CosmicTokens.TextTertiary,
+            onClick = if (serviceUnlocked) {
+                { navController.navigate("clearimmofaults") }
             } else null
         )
         state.clearImmoResult?.let { result ->
@@ -313,9 +317,9 @@ fun SecurityScreen(
             title = "Reset Anti-Theft State",
             detail = if (state.isClearing) "Working…" else faultResetDetail
                 .replace("Stored immobilizer faults", "Anti-theft reset routine"),
-            color = if (isFullTier) CosmicTokens.Amber else CosmicTokens.TextTertiary,
-            onClick = if (isFullTier && !state.isClearing) {
-                { showAntiTheftDialog = true }
+            color = if (serviceUnlocked) CosmicTokens.Amber else CosmicTokens.TextTertiary,
+            onClick = if (serviceUnlocked) {
+                { navController.navigate("resetantitheft") }
             } else null
         )
         state.clearAntiTheftResult?.let { result ->
@@ -359,43 +363,7 @@ fun SecurityScreen(
             onDismiss = { showInfoDialog = false }
         )
     }
-    if (showHandshakeDialog) {
-        HandshakeDialog(
-            status = status,
-            keyType = state.keyType,
-            aiExplanation = state.aiExplanation,
-            isAiLoading = state.isAiLoading,
-            onDismiss = { showHandshakeDialog = false }
-        )
-    }
-    if (showImmoDialog) {
-        ClearConfirmDialog(
-            title = "Clear Immobilizer Faults",
-            message = "This will clear stored immobilizer DTCs and reset the security module fault state. " +
-                "The vehicle must be accessible and the ignition on. Proceed?",
-            onConfirm = { showImmoDialog = false; viewModel.clearImmobilizerFaults() },
-            onDismiss = { showImmoDialog = false }
-        )
-    }
-    if (showAntiTheftDialog) {
-        ClearConfirmDialog(
-            title = "Reset Anti-Theft State",
-            message = "This will run the anti-theft reset routine via UDS and clear security-related fault codes. " +
-                "Cycle the ignition after completion. Proceed?",
-            onConfirm = { showAntiTheftDialog = false; viewModel.clearAntiTheft() },
-            onDismiss = { showAntiTheftDialog = false }
-        )
-    }
-    // Orion workflow warnings: shown after the ViewModel builds the
-    // anti-theft context. Nothing is reset until the user confirms here.
-    state.confirmationWarnings?.let { warnings ->
-        ClearConfirmDialog(
-            title = "Before the anti-theft reset — read this",
-            message = warnings.joinToString("\n\n"),
-            onConfirm = { viewModel.confirmAntiTheftReset() },
-            onDismiss = { viewModel.dismissConfirmation() }
-        )
-    }
+
 }
 
 /**

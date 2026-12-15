@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.presentation.screen.security
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
@@ -50,7 +51,20 @@ data class SecurityUiState(
     val isCheckingAlignment: Boolean = false,
     val keyCodeResult: KeyCodeResult? = null,
     val isReadingKeyCode: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /**
+     * Debug-stage builds (Codemagic emulator / debug APK) unlock the
+     * service rows that are greyed out in release and run them as a
+     * clearly-labelled simulation, so the full flow can be tested
+     * without an adapter or a car. Release builds never simulate:
+     * the Full-tier gate and the repository's honest refusal of
+     * unvalidated writes stay exactly as they were.
+     */
+    val debugBuild: Boolean = BuildConfig.DEBUG,
+    /** True when [securityStatus] is the debug simulation, not a car read. */
+    val securityStatusSimulated: Boolean = false,
+    /** Current step while a service action runs, for the service pages. */
+    val serviceStep: String? = null
 )
 
 data class ClearResult(val success: Boolean, val message: String)
@@ -114,10 +128,17 @@ class SecurityViewModel @Inject constructor(
                 val oem = OemSeedKeyCalculator.detectFromVin(vehicleInfo.vin)
                 val modelYear = VinValidator.modelYear(vehicleInfo.vin)
 
-                val status = obdRepository.getSecurityStatus()
+                val realStatus = obdRepository.getSecurityStatus()
+                // Debug stage: with no adapter/car to read, show a
+                // labelled simulated handshake instead of a greyed-out
+                // dead end, so the page and its states can be tested.
+                // A real supported read always wins over the simulation.
+                val simulated = BuildConfig.DEBUG && !realStatus.isSupported
+                val status = if (simulated) debugSimulatedStatus() else realStatus
                 _uiState.update {
                     it.copy(
                         securityStatus = status,
+                        securityStatusSimulated = simulated,
                         vehicleInfo = vehicleInfo,
                         detectedOem = oem,
                         // Honest key-programming support for this brand:
@@ -133,7 +154,7 @@ class SecurityViewModel @Inject constructor(
                         isLoading = false
                     )
                 }
-                if (status.isSupported) {
+                if (status.isSupported && !simulated) {
                     generateAIExplanation(status)
                 }
             } catch (e: Exception) {
@@ -164,6 +185,20 @@ class SecurityViewModel @Inject constructor(
      * This is a diagnostic fault reset, not a security bypass.
      */
     fun clearImmobilizerFaults() {
+        if (BuildConfig.DEBUG) {
+            simulateServiceAction(
+                steps = listOf(
+                    "Opening extended diagnostic session (simulated)…",
+                    "Clearing immobilizer fault codes (simulated)…",
+                    "Verifying the clear (simulated)…"
+                )
+            ) { message ->
+                _uiState.update {
+                    it.copy(clearImmoResult = ClearResult(true, message))
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isClearing = true, clearImmoResult = null) }
             val result = obdRepository.clearImmobilizerFaults()
@@ -224,6 +259,21 @@ class SecurityViewModel @Inject constructor(
     /** Technician confirmed — run the anti-theft recovery workflow. */
     fun confirmAntiTheftReset() {
         val context = _uiState.value.pendingContext ?: return
+        if (BuildConfig.DEBUG) {
+            _uiState.update { it.copy(confirmationWarnings = null, pendingContext = null) }
+            simulateServiceAction(
+                steps = listOf(
+                    "Checking anti-theft lockout (simulated)…",
+                    "Running anti-theft reset routine (simulated)…",
+                    "Verifying start authorization (simulated)…"
+                )
+            ) { message ->
+                _uiState.update {
+                    it.copy(clearAntiTheftResult = ClearResult(true, message))
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isClearing = true, confirmationWarnings = null) }
             try {
@@ -306,6 +356,50 @@ class SecurityViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    /** Labelled sample handshake for debug builds with no car to read. */
+    private fun debugSimulatedStatus(): SecurityStatus = SecurityStatus(
+        immobilizerState = ImmobilizerState.INACTIVE,
+        keyRecognition = KeyRecognitionState.RECOGNIZED,
+        startAuthorization = StartAuthorizationState.ALLOWED,
+        securityIndicator = SecurityIndicatorState.OFF,
+        ignitionState = IgnitionState.ON,
+        keyPinState = KeyPinState.PRESENT,
+        immoDTCs = emptyList(),
+        isSupported = true
+    )
+
+    /**
+     * Debug-stage stand-in for a service action: walks the same steps
+     * the real flow would, then reports success as a simulation. No
+     * commands are sent to any vehicle — the guessed UDS writes behind
+     * these actions are still unvalidated, and debug must not become a
+     * back door that sends them to a real car.
+     */
+    private fun simulateServiceAction(steps: List<String>, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isClearing = true,
+                    clearImmoResult = null,
+                    clearAntiTheftResult = null,
+                    serviceStep = steps.firstOrNull()
+                )
+            }
+            for (step in steps) {
+                _uiState.update { it.copy(serviceStep = step) }
+                delay(700)
+            }
+            _uiState.update { it.copy(isClearing = false, serviceStep = null) }
+            onDone(
+                "Debug simulation complete — the full flow works end to end. " +
+                    "No commands were sent to a vehicle. In a release build this " +
+                    "runs only with a Full-tier adapter, once the procedure is " +
+                    "validated for the car."
+            )
+            loadSecurityStatus()
         }
     }
 
