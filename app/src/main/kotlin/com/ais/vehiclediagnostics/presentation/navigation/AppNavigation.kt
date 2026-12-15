@@ -35,6 +35,7 @@ import com.ais.vehiclediagnostics.presentation.screen.prepurchase.PrePurchaseScr
 import com.ais.vehiclediagnostics.presentation.screen.seedcracker.SeedCrackerScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.ClearImmobilizerFaultsScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.ImmobilizerHandshakeScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.ReadKeyCodeScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.ResetAntiTheftScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
@@ -50,6 +51,7 @@ object Routes {
     const val HANDSHAKE = "handshake"
     const val CLEAR_IMMO_FAULTS = "clearimmofaults"
     const val RESET_ANTI_THEFT = "resetantitheft"
+    const val READ_KEY_CODE = "readkeycode"
     const val EMISSIONS  = "emissions"
     const val ASSISTANT  = "assistant"
     const val VIN_SCAN   = "vinscan"
@@ -165,6 +167,11 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { ResetAntiTheftScreen(navController) }
+
+        composable(Routes.READ_KEY_CODE,
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { ReadKeyCodeScreen(navController) }
 
         composable(Routes.EMISSIONS,
             enterTransition = { navEnter }, exitTransition = { navExit },

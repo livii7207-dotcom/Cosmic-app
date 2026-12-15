@@ -19,14 +19,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -426,6 +430,148 @@ fun ResetAntiTheftScreen(
                 )
             }
         }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+
+// ── Read Key Code (PIN/SKC) ──────────────────────────────────────────
+
+@Composable
+fun ReadKeyCodeScreen(
+    navController: NavController,
+    viewModel: SecurityViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    val result = state.keyCodeResult
+
+    // Read-only, so start the read as soon as the page opens — tapping
+    // the row should actually do the function, not land on a dead page.
+    LaunchedEffect(Unit) {
+        if (state.keyCodeResult == null && !state.isReadingKeyCode) {
+            viewModel.readKeyCode()
+        }
+    }
+
+    ModuleScaffold(
+        title = "Read Key Code (PIN/SKC)",
+        subtitle = if (state.debugBuild) "Debug build — simulated read"
+        else "Read-only · UDS adapter",
+        onBack = { navController.popBackStack() },
+        onAskOrion = { navController.navigate("assistant") },
+        orionHint = "Ask ORION about key codes…"
+    ) {
+        Spacer(Modifier.height(10.dp))
+        InfoCard(
+            "Reads the vehicle's transponder key code (PIN/SKC) over UDS. " +
+                "This is read-only — nothing is written to the car. The code " +
+                "is what a programmer needs before a new key can be learned; " +
+                "keep it private, anyone with it and the car can make a key."
+        )
+        Spacer(Modifier.height(12.dp))
+        if (state.debugBuild) {
+            DebugBanner(
+                "Debug build: this runs the full read flow as a simulation " +
+                    "with a sample code. No vehicle is probed and the code " +
+                    "shown is not a real PIN."
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        PreconditionRow(
+            label = "Adapter",
+            value = when {
+                state.adapterCapability.supportsUds ->
+                    "UDS — ${state.adapterCapability.adapterName}"
+                state.debugBuild -> "Debug unlock (release needs a UDS adapter)"
+                else -> "Needs a UDS-capable adapter"
+            },
+            ok = state.adapterCapability.supportsUds || state.debugBuild
+        )
+        PreconditionRow(
+            label = "Vehicle VIN",
+            value = state.scannedVin.ifBlank {
+                state.vehicleInfo.vin.ifBlank { "Not scanned yet" }
+            },
+            ok = state.scannedVin.isNotBlank() || state.vehicleInfo.vin.isNotBlank() ||
+                state.debugBuild
+        )
+        PreconditionRow(
+            label = "Ignition",
+            value = when (state.securityStatus?.ignitionState) {
+                IgnitionState.ON, IgnitionState.START -> "ON"
+                IgnitionState.ACCESSORY -> "ACC — turn to ON"
+                IgnitionState.OFF -> "OFF — turn ignition on"
+                else -> if (state.debugBuild) "Simulated ON" else "Unknown"
+            },
+            ok = state.debugBuild ||
+                state.securityStatus?.ignitionState == IgnitionState.ON
+        )
+        Spacer(Modifier.height(16.dp))
+
+        if (state.isReadingKeyCode) {
+            RunningRow(state.serviceStep ?: "Reading key code…")
+            Spacer(Modifier.height(12.dp))
+        }
+
+        if (result != null && !state.isReadingKeyCode) {
+            if (result.rawHex != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CosmicTokens.SmokedGlass)
+                        .border(
+                            1.dp, CosmicTokens.AccentCyan.copy(alpha = 0.5f),
+                            RoundedCornerShape(16.dp)
+                        )
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.VpnKey, contentDescription = null,
+                        tint = CosmicTokens.AccentCyan, modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (state.debugBuild) "PIN / KEY CODE (SIMULATED)"
+                            else "PIN / KEY CODE",
+                            color = CosmicTokens.TextSecondary, fontSize = 11.sp
+                        )
+                        Text(
+                            result.pinCode ?: result.rawHex,
+                            color = CosmicTokens.AccentCyan, fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 3.sp
+                        )
+                        Text(
+                            "Raw: ${result.rawHex}",
+                            color = CosmicTokens.TextTertiary, fontSize = 11.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                ServiceResultBanner(true, result.message)
+                Spacer(Modifier.height(12.dp))
+                ServiceButton(label = "Copy code", secondary = true) {
+                    clipboard.setText(AnnotatedString(result.pinCode ?: result.rawHex))
+                }
+                Spacer(Modifier.height(10.dp))
+            } else {
+                ServiceResultBanner(false, result.message)
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        ServiceButton(
+            label = when {
+                state.isReadingKeyCode -> "Reading…"
+                result != null -> "Read again"
+                state.debugBuild -> "Run debug simulation"
+                else -> "Read key code"
+            },
+            enabled = !state.isReadingKeyCode
+        ) { viewModel.readKeyCode() }
         Spacer(Modifier.height(20.dp))
     }
 }

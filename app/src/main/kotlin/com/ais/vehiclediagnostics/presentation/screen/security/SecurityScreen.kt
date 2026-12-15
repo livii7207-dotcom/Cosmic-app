@@ -342,16 +342,14 @@ fun SecurityScreen(
         Spacer(Modifier.height(10.dp))
         ModuleStatusRow(
             title = "Read Key Code (PIN/SKC)",
-            detail = if (state.isReadingKeyCode) "Reading…" else "Read-only · UDS adapter",
+            detail = when {
+                state.isReadingKeyCode -> "Reading…"
+                state.debugBuild -> "Debug build — tap to test"
+                else -> "Read-only · UDS adapter"
+            },
             color = CosmicTokens.AccentCyan,
-            onClick = if (!state.isReadingKeyCode) {
-                { viewModel.readKeyCode() }
-            } else null
+            onClick = { navController.navigate("readkeycode") }
         )
-        state.keyCodeResult?.let { kc ->
-            Spacer(Modifier.height(10.dp))
-            KeyCodeResultCard(kc)
-        }
         Spacer(Modifier.height(20.dp))
     }
 

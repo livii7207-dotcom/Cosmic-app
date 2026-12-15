@@ -343,6 +343,45 @@ class SecurityViewModel @Inject constructor(
     }
 
     fun readKeyCode() {
+        if (BuildConfig.DEBUG) {
+            // Debug stage: run the full read flow as a labelled
+            // simulation with a sample code, so the page can be tested
+            // with no adapter/car. The sample is never a real PIN, and
+            // no guessed PIN DIDs are probed on a real vehicle.
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        isReadingKeyCode = true, keyCodeResult = null,
+                        serviceStep = "Opening UDS session (simulated)…"
+                    )
+                }
+                delay(700)
+                _uiState.update {
+                    it.copy(serviceStep = "Reading key code DID (simulated)…")
+                }
+                delay(700)
+                _uiState.update {
+                    it.copy(serviceStep = "Decoding PIN / SKC (simulated)…")
+                }
+                delay(700)
+                _uiState.update {
+                    it.copy(
+                        isReadingKeyCode = false,
+                        serviceStep = null,
+                        keyCodeResult = KeyCodeResult(
+                            supported = true,
+                            rawHex = "04 D2",
+                            pinCode = "1234",
+                            message = "Debug simulation — sample code only, " +
+                                "not read from a vehicle. In a release build " +
+                                "this reads only on a validated profile with " +
+                                "a UDS adapter."
+                        )
+                    )
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isReadingKeyCode = true, keyCodeResult = null) }
             try {
