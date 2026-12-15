@@ -55,6 +55,35 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 
+/**
+ * Floating back button — always visible above scrolling content,
+ * top-left, safe-area aware via the caller's modifier. Liv asked for
+ * this so she never has to scroll back up to go back. One shared
+ * style/position on every screen. No title is added with it.
+ */
+@Composable
+fun FloatingBackButton(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF171A2E).copy(alpha = 0.88f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .clickable(onClick = onBack),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            tint = Color.White,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
 // ── Module screen scaffold (Liv's mockups) ──────────────────────────────────
 // Small back + title only (no header wasting space), starfield canvas,
 // content, Ask ORION capsule pinned at the bottom. Minimal words.
@@ -82,24 +111,15 @@ fun ModuleScaffold(
                 .padding(horizontal = CosmicTokens.ScreenPadding)
         ) {
             Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(CosmicTokens.SmokedGlass)
-                        .border(1.dp, CosmicTokens.CardBorder, CircleShape)
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = CosmicTokens.TextPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
+            // Title row sits clear of the floating back button
+            // (overlaid below); content scrolls underneath both.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .padding(start = 56.dp)
+            ) {
                 Column {
                     Text(
                         title,
@@ -177,6 +197,13 @@ fun ModuleScaffold(
             }
             Spacer(Modifier.height(12.dp))
         }
+        FloatingBackButton(
+            onBack = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = CosmicTokens.ScreenPadding, top = 6.dp)
+        )
     }
 }
 

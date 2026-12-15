@@ -72,6 +72,7 @@ import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.OrbState
+import com.ais.vehiclediagnostics.presentation.components.FloatingBackButton
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
@@ -128,7 +129,7 @@ fun ConnectionScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF171A2E).copy(alpha = 0.82f)).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).clickable { if (!navController.popBackStack()) navController.navigate(Routes.DASHBOARD) }, contentAlignment = Alignment.Center) { Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(22.dp)) } }
+            Spacer(modifier = Modifier.height(52.dp))
             AppLogoSection()
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -210,6 +211,17 @@ fun ConnectionScreen(
 
             Spacer(modifier = Modifier.height(110.dp))
         }
+        FloatingBackButton(
+            onBack = {
+                if (!navController.popBackStack()) {
+                    navController.navigate(Routes.DASHBOARD)
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 24.dp, top = 16.dp)
+        )
         // Sticky CONNECT / SCAN bar (iOS parity): always visible,
         // never buried below the hero/device list.
         if (screenState.uiState is ConnectionUiState.Idle || screenState.uiState is ConnectionUiState.Scanning) {

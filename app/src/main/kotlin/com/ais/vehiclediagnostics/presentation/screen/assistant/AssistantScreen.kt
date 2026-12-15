@@ -300,9 +300,9 @@ fun AssistantScreen(
     ) {
         CosmicBackdrop(motionOn = true, modifier = Modifier.fillMaxSize())
             Column(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
-                CircleIconButton(icon = Icons.AutoMirrored.Filled.ArrowBack, description = "Back", onClick = { navController?.popBackStack() })
-            }
+            // No header/title — just the floating back button overlaid
+            // below, always reachable while the chat scrolls.
+            Spacer(Modifier.statusBarsPadding().height(60.dp))
 
             // Chat — always visible, no swipe-to-reveal, no orb in the way.
             // Before the first real exchange, the centered empty state
@@ -436,6 +436,14 @@ fun AssistantScreen(
                 )
             }
         }
+
+        FloatingBackButton(
+            onBack = { navController?.popBackStack() },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 16.dp, top = 12.dp)
+        )
 
         TopNotificationSystem(
             notification = currentNotification,
