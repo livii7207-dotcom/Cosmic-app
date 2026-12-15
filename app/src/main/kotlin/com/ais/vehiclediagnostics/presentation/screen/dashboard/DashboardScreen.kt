@@ -1421,14 +1421,35 @@ private fun CoverCard(
 
 @Composable
 private fun ModuleIcon(module: HomeModule, modifier: Modifier = Modifier) {
+    // Subtle life in every icon, read in the draw phase only so the
+    // carousel never recomposes for it: gauge needle + heart-monitor
+    // trace, slow gear spin, LED blinks, shield scan sweep.
+    val transition = rememberInfiniteTransition(label = "icon_life")
+    val cycle = transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cycle"
+    )
+    val slowSpin = transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 60_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "gear_spin"
+    )
     Canvas(modifier = modifier) {
+        val t = cycle.value
         when (module) {
-            HomeModule.SCAN -> drawEngineIcon()
-            HomeModule.LIVE_DATA -> drawGaugeIcon()
-            HomeModule.CONNECT -> drawAdapterIcon()
-            HomeModule.PROGRAM_KEY -> drawFobIcon()
-            HomeModule.VIN_SEARCH -> drawShieldIcon()
-            HomeModule.SETTINGS -> drawGearIcon()
+            HomeModule.SCAN -> drawEngineIcon(t)
+            HomeModule.LIVE_DATA -> drawGaugeIcon(t)
+            HomeModule.CONNECT -> drawAdapterIcon(t)
+            HomeModule.PROGRAM_KEY -> drawFobIcon(t)
+            HomeModule.VIN_SEARCH -> drawShieldIcon(t)
+            HomeModule.SETTINGS -> drawGearIcon(slowSpin.value)
         }
     }
 }
@@ -1441,7 +1462,7 @@ private fun ModuleIcon(module: HomeModule, modifier: Modifier = Modifier) {
  * connector underneath with two rows of gold pins in its recess.
  * Slight tilt, soft floor shadow — a product shot, not a pictogram.
  */
-private fun DrawScope.drawAdapterIcon() {
+private fun DrawScope.drawAdapterIcon(t: Float) {
     val w = size.width
     val h = size.height
     val violet = Color(0xFF9B5CFF)
@@ -1618,8 +1639,14 @@ private fun DrawScope.drawAdapterIcon() {
         )
         ledColors.forEachIndexed { i, led ->
             val cx = w * (0.415f + i * 0.085f)
-            drawCircle(led.copy(alpha = 0.30f), w * 0.042f, Offset(cx, ledY))
-            drawCircle(led, w * 0.021f, Offset(cx, ledY))
+            // Power steady, link/data blink like a real adapter talking.
+            val lit = when (i) {
+                0 -> 1f
+                1 -> if ((t * 2f + 0.5f) % 1f < 0.55f) 1f else 0.25f
+                else -> if ((t * 3f) % 1f < 0.4f) 1f else 0.2f
+            }
+            drawCircle(led.copy(alpha = 0.32f * lit), w * 0.042f, Offset(cx, ledY))
+            drawCircle(led.copy(alpha = 0.35f + 0.65f * lit), w * 0.021f, Offset(cx, ledY))
             drawCircle(
                 Color.White.copy(alpha = 0.85f), w * 0.007f,
                 Offset(cx - w * 0.007f, ledY - w * 0.007f)
@@ -1650,7 +1677,7 @@ private fun DrawScope.drawAdapterIcon() {
 }
 
 /** Amber check-engine outline, like the dash light itself. */
-private fun DrawScope.drawEngineIcon() {
+private fun DrawScope.drawEngineIcon(t: Float) {
     val w = size.width
     val h = size.height
     val amber = CosmicTokens.Amber
@@ -1684,8 +1711,9 @@ private fun DrawScope.drawEngineIcon() {
     )
     // Neon tube glow: wide soft passes under a bright core, like
     // the glowing dash lamp in Liv's mockup.
-    drawPath(path, amber.copy(alpha = 0.16f), style = Stroke(width = w * 0.16f, join = StrokeJoin.Round))
-    drawPath(path, amber.copy(alpha = 0.30f), style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
+    val lampPulse = 0.78f + 0.22f * sin(t * 6.283f)
+    drawPath(path, amber.copy(alpha = 0.16f * lampPulse), style = Stroke(width = w * 0.16f, join = StrokeJoin.Round))
+    drawPath(path, amber.copy(alpha = 0.30f * lampPulse), style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
     drawPath(path, amber, style = Stroke(width = w * 0.045f, join = StrokeJoin.Round))
     drawPath(path, Color(0xFFFFE3B3), style = Stroke(width = w * 0.018f, join = StrokeJoin.Round))
     // Circuit traces inside the block, with node dots.
@@ -1714,7 +1742,7 @@ private fun DrawScope.drawEngineIcon() {
 }
 
 /** Tachometer gauge with ticks, redline arc and needle. */
-private fun DrawScope.drawGaugeIcon() {
+private fun DrawScope.drawGaugeIcon(t: Float) {
     val centre = Offset(size.width / 2f, size.height * 0.54f)
     val radius = size.width * 0.46f
     val cyan = CosmicTokens.AccentCyan
@@ -1762,7 +1790,7 @@ private fun DrawScope.drawGaugeIcon() {
             cap = StrokeCap.Round
         )
     }
-    val needle = Math.toRadians(215.0)
+    val needle = Math.toRadians(218.0 + 38.0 * sin(t * 6.283))
     drawLine(
         color = Color.White,
         start = centre,
@@ -1774,21 +1802,43 @@ private fun DrawScope.drawGaugeIcon() {
         cap = StrokeCap.Round
     )
     drawCircle(Color.White, size.width * 0.045f, centre)
-    // Pulse trace under the gauge, like her Live Data card.
-    val trace = Path().apply {
-        moveTo(size.width * 0.22f, size.height * 0.88f)
-        lineTo(size.width * 0.40f, size.height * 0.88f)
-        lineTo(size.width * 0.48f, size.height * 0.80f)
-        lineTo(size.width * 0.56f, size.height * 0.94f)
-        lineTo(size.width * 0.64f, size.height * 0.88f)
-        lineTo(size.width * 0.78f, size.height * 0.88f)
+    // Glass reflection over the instrument face.
+    drawArc(
+        color = Color.White.copy(alpha = 0.10f),
+        startAngle = 200f, sweepAngle = 80f, useCenter = false,
+        topLeft = Offset(centre.x - radius * 0.86f, centre.y - radius * 0.86f),
+        size = Size(radius * 1.72f, radius * 1.72f),
+        style = Stroke(width = size.width * 0.07f, cap = StrokeCap.Round)
+    )
+    // Heart-monitor trace scrolling under the gauge, like a live feed.
+    val trace = Path()
+    val traceLeft = size.width * 0.16f
+    val traceRight = size.width * 0.84f
+    val baseY = size.height * 0.90f
+    val steps = 56
+    for (i in 0..steps) {
+        val fx = i.toFloat() / steps
+        val x = traceLeft + (traceRight - traceLeft) * fx
+        // One heartbeat per cycle, scrolling right-to-left.
+        val phase = (fx + t) % 1f
+        val spike = when {
+            phase in 0.44f..0.50f -> (phase - 0.44f) / 0.06f
+            phase in 0.50f..0.56f -> 1f - (phase - 0.50f) / 0.06f
+            phase in 0.58f..0.64f -> -0.45f * (1f - kotlin.math.abs(phase - 0.61f) / 0.03f)
+            else -> 0f
+        }
+        val y = baseY - spike * size.height * 0.085f
+        if (i == 0) trace.moveTo(x, y) else trace.lineTo(x, y)
     }
-    drawPath(trace, cyan, style = Stroke(width = size.width * 0.03f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(trace, cyan.copy(alpha = 0.35f),
+        style = Stroke(width = size.width * 0.055f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(trace, cyan,
+        style = Stroke(width = size.width * 0.026f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /** A real key fob: glossy body, chrome edge, lock buttons. */
-private fun DrawScope.drawFobIcon() {
-    rotate(degrees = -18f, pivot = center) {
+private fun DrawScope.drawFobIcon(t: Float) {
+    rotate(degrees = -18f + 2.5f * sin(t * 6.283f), pivot = center) {
         val w = size.width
         val h = size.height
         val bodyW = w * 0.58f
@@ -1825,9 +1875,10 @@ private fun DrawScope.drawFobIcon() {
             cornerRadius = CornerRadius(bodyW * 0.2f, bodyW * 0.2f)
         )
         // Tiny status LED near the top, like a real fob.
-        drawCircle(CosmicTokens.AccentViolet, bodyW * 0.035f,
+        val fobLed = if ((t * 2f) % 1f < 0.18f) 1f else 0.25f
+        drawCircle(CosmicTokens.AccentViolet.copy(alpha = fobLed), bodyW * 0.035f,
             Offset(w / 2f, top + bodyH * 0.12f))
-        drawCircle(CosmicTokens.AccentViolet.copy(alpha = 0.30f), bodyW * 0.075f,
+        drawCircle(CosmicTokens.AccentViolet.copy(alpha = 0.34f * fobLed), bodyW * 0.075f,
             Offset(w / 2f, top + bodyH * 0.12f))
         // Three buttons with lock glyphs.
         val cx = w / 2f
@@ -1882,7 +1933,7 @@ private fun DrawScope.drawFobIcon() {
 }
 
 /** Green shield with check — VIN / pre-purchase. */
-private fun DrawScope.drawShieldIcon() {
+private fun DrawScope.drawShieldIcon(t: Float) {
     val w = size.width
     val h = size.height
     val green = CosmicTokens.Green
@@ -1917,11 +1968,22 @@ private fun DrawScope.drawShieldIcon() {
         lineTo(w * 0.46f, h * 0.66f)
         lineTo(w * 0.70f, h * 0.32f)
     }
+    // Scan sweep travelling down the shield, like a VIN being read.
+    val sweepY = h * (0.10f + 0.80f * ((t * 1.5f) % 1f))
+    drawLine(
+        brush = Brush.horizontalGradient(
+            listOf(Color.Transparent, green.copy(alpha = 0.55f), Color.Transparent),
+            startX = w * 0.14f, endX = w * 0.86f
+        ),
+        start = Offset(w * 0.16f, sweepY), end = Offset(w * 0.84f, sweepY),
+        strokeWidth = h * 0.035f, cap = StrokeCap.Round
+    )
     drawPath(check, green, style = Stroke(width = w * 0.055f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /** Machined gear — Settings. */
-private fun DrawScope.drawGearIcon() {
+private fun DrawScope.drawGearIcon(spinDegrees: Float) {
+  rotate(degrees = spinDegrees, pivot = center) {
     val centre = center
     val outer = size.width * 0.42f
     val tint = CosmicTokens.AccentTint
@@ -1965,6 +2027,7 @@ private fun DrawScope.drawGearIcon() {
     )
     drawCircle(tint.copy(alpha = 0.7f), size.width * 0.15f, centre,
         style = Stroke(width = size.width * 0.03f))
+  }
 }
 
 // ── Status rows ──────────────────────────────────────────────────────────────
