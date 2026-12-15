@@ -71,19 +71,19 @@ fun InputBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(32.dp))
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.05f))
+                    listOf(Color(0xFF141830), Color(0xFF0B0E22))
                 )
             )
-            .border(1.5.dp, borderBrush, RoundedCornerShape(28.dp))
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .border(1.5.dp, borderBrush, RoundedCornerShape(32.dp))
+            .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -93,13 +93,17 @@ fun InputBar(
             Box {
                 IconButton(
                     onClick = { showPlusMenu = true },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(1.dp, AISBlue.copy(alpha = 0.45f), CircleShape),
                     enabled = !isLoading
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Attachments, live camera and upload",
-                        tint = AISBlue,
+                        tint = Color.White,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -157,7 +161,7 @@ fun InputBar(
                     Text(
                         text = partialText.ifBlank { "Listening..." },
                         color = if (partialText.isBlank()) StatusCritical
-                                else CosmicColors.textPrimary,
+                                else Color.White,
                         style = MaterialTheme.typography.bodyMedium,
                         fontStyle = FontStyle.Italic,
                         modifier = Modifier.padding(horizontal = 14.dp)
@@ -171,17 +175,17 @@ fun InputBar(
                     placeholder = {
                         Text(
                             if (isLoading) "ORION is thinking..." else "Ask ORION anything...",
-                            color = Color(0xFF5B6B82)
+                            color = Color(0xFF9AA7C7)
                         )
                     },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFF04050F)),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.White.copy(alpha = 0.95f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.95f),
-                        disabledContainerColor = Color.White.copy(alpha = 0.95f),
-                        focusedTextColor = Color(0xFF04050F),
-                        unfocusedTextColor = Color(0xFF04050F),
-                        disabledTextColor = Color(0xFF04050F),
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        disabledTextColor = Color.White,
                         cursorColor = AISBlue,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
@@ -200,32 +204,40 @@ fun InputBar(
 
             // Microphone — talk with ORION, inline in this chat.
             // Pulses red while listening; tap again to finish/send.
-            IconButton(
-                onClick = onMicClick,
-                modifier = Modifier.size(36.dp),
-                enabled = !isLoading
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Talk with ORION",
-                    tint = when {
-                        isListening -> StatusCritical
-                        isSpeaking  -> AISViolet
-                        else        -> AISBlue
-                    },
+            val showSend = !isLoading && (text.isNotEmpty() || liveViewOn) && !isListening
+            if (!showSend && !isLoading) {
+                IconButton(
+                    onClick = onMicClick,
                     modifier = Modifier
-                        .size(22.dp)
-                        .graphicsLayer {
-                            alpha = if (isListening) micPulse.value else 1f
-                        }
-                )
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isListening) Brush.linearGradient(
+                                listOf(StatusCritical, AISViolet)
+                            ) else Brush.linearGradient(
+                                listOf(AISViolet, Color(0xFF9D4EDD))
+                            )
+                        ),
+                    enabled = !isLoading
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "Talk with ORION",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                alpha = if (isListening) micPulse.value else 1f
+                            }
+                    )
+                }
             }
 
-            // Send button
-            val canSend = !isLoading && (text.isNotEmpty() || liveViewOn) && !isListening
-            Box(
+            // Send arrow — appears in the mic's spot once text is entered.
+            val canSend = showSend
+            if (canSend || isLoading) Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .background(
                         if (canSend) Brush.linearGradient(listOf(AISBlue, AISViolet))
