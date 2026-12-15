@@ -50,10 +50,11 @@ class AssistantViewModel @Inject constructor(
     private val orionVoiceEngine: ORIONVoiceEngine,
     private val autoSanitizeEngine: AutoSanitizeEngine,
     private val voltageWatchdog: VoltageWatchdog,
-    private val localStore: LocalStore
+    private val localStore: LocalStore,
+    private val chatStore: OrionChatStore
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AssistantUiState())
+    private val _uiState: MutableStateFlow<AssistantUiState> = chatStore.uiState
 
     // Set when ORION has asked "clear the codes?" and is waiting
     // for a yes/no. Clearing is never done on the first ask.
@@ -89,6 +90,11 @@ class AssistantViewModel @Inject constructor(
                 voiceManager.startListening()
             }
         }
+
+        // Shared conversation: only the first ViewModel wires the
+        // long-lived collectors/restore; later entry points reuse it.
+        if (chatStore.initialized) return
+        chatStore.initialized = true
 
         // Observe voice state
         viewModelScope.launch {

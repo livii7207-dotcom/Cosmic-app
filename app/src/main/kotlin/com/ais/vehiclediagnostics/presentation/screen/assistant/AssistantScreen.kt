@@ -120,7 +120,6 @@ fun AssistantScreen(
     }
 
     var showMenu by remember { mutableStateOf(false) }
-    var showTyping by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
     // Mic = voice chat, instantly. Never the typing keyboard.
@@ -162,24 +161,22 @@ fun AssistantScreen(
             // Chat — always visible, no swipe-to-reveal, no orb in the way.
             // Before the first real exchange, the centered empty state
             // fills this area instead of a lone greeting bubble.
+            // ONE ORION chat everywhere: same history, same bubbles,
+            // same bottom talk bar — no separate empty-state screen.
+            ChatHistory(
+                messages = state.messages,
+                isTyping = state.isTyping,
+                modifier = Modifier.weight(1f)
+            )
             if (isEmptyState) {
-                AssistantEmptyState(
-                    // Reuse the greeting the ViewModel already seeded as
-                    // the first message; the literal below is only the
-                    // fallback for a fully cleared conversation, and
-                    // mirrors the same greeting in AssistantViewModel.
-                    greeting = state.messages.firstOrNull()?.content
-                        ?: "Hi, I'm ORION. Connect your adapter and ask me about your car — or tap a suggestion below.",
-                    suggestions = state.floatingSuggestions,
-                    onSuggestionClick = onSuggestionClick,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                ChatHistory(
-                    messages = state.messages,
-                    isTyping = state.isTyping,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    state.floatingSuggestions.take(3).forEach { suggestion ->
+                        SuggestionChip(label = suggestion) { onSuggestionClick(suggestion) }
+                    }
+                }
             }
 
             // Talk to a mechanic / find shops — one quiet row above the
@@ -213,9 +210,6 @@ fun AssistantScreen(
                 }
             }
 
-            if (state.messages.isEmpty() && !showTyping) {
-                OrionWelcomeBottomBar(onMicClick = onMicClick, onAskClick = { showTyping = true }, onSpeakerClick = { openVoiceChat() })
-            } else
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -282,67 +276,6 @@ fun AssistantScreen(
     }
 }
 
-// Centered empty state for a fresh conversation: greeting, the
-// suggestion chips in one row, and one short hint line, vertically
-// centered in the chat area so the screen feels composed, not empty.
-// No orb, no starfield, no glow — just the existing theme colors.
-@Composable
-private fun AssistantEmptyStateLegacy(
-    greeting: String,
-    suggestions: List<String>,
-    onSuggestionClick: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "COSMIC",
-            color = CosmicColors.textPrimary,
-            fontSize = 26.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-            letterSpacing = 6.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "AUTOMOTIVE INTELLIGENCE",
-            color = AISBlue,
-            fontSize = 11.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            letterSpacing = 3.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Text(
-            text = greeting,
-            color = CosmicColors.textPrimary,
-            fontSize = 18.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(28.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            suggestions.take(3).forEach { suggestion ->
-                SuggestionChip(label = suggestion) { onSuggestionClick(suggestion) }
-            }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Ask about a code, your battery, or programming a key.",
-            color = CosmicColors.textSecondary,
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
 @Composable
 private fun SuggestionChip(label: String, onClick: () -> Unit) {
     Box(
@@ -377,199 +310,9 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
 // keyboard icon is the only way to typing.
 
 @Composable
-private fun VoiceChatScreenLegacy(
-    state: AssistantUiState,
-    onClose: () -> Unit,
-    onMicTap: () -> Unit,
-    onToggleMute: () -> Unit,
-    onKeyboard: () -> Unit
-) {
-    val voice = state.voiceState
-    val listening = voice.inputState == VoiceInputState.LISTENING
-    val processing = voice.inputState == VoiceInputState.PROCESSING || state.isTyping
-    // Picture follows the topic: ORION's reply first, then what Liv
-    // asked, then a friendly default.
-    val visual = CarVisualDetector.detect(state.voiceReply)
-        ?: CarVisualDetector.detect(state.voiceCaption)
-        ?: CarVisual.ENGINE
-    val status = when {
-        voice.errorMessage.isNotBlank() -> voice.errorMessage
-        listening -> "Listening… just talk"
-        processing -> "ORION is thinking…"
-        voice.isSpeaking -> "ORION is talking — tap the mic to interrupt"
-        else -> "Tap the mic to talk"
-    }
-    val caption = when {
-        listening && voice.recognizedText.isNotBlank() -> voice.recognizedText
-        state.voiceCaption.isNotBlank() -> state.voiceCaption
-        else -> ""
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CosmicColors.background)
-    ) {
-        CosmicBackdrop(motionOn = true)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Top row: X close · ORION · keyboard
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                VoiceRoundButton(
-                    icon = androidx.compose.material.icons.Icons.Default.Close,
-                    label = "Close voice chat",
-                    onClick = onClose
-                )
-                Text(
-                    "ORION",
-                    color = CosmicColors.textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    letterSpacing = 4.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-                VoiceRoundButton(
-                    icon = androidx.compose.material.icons.Icons.Default.Keyboard,
-                    label = "Type instead",
-                    onClick = onKeyboard
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                status,
-                color = if (listening) AISBlue else CosmicColors.textSecondary,
-                fontSize = 16.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // The picture — big, labeled, changes with the topic.
-            // Tapping it interrupts / talks again, same as the mic.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                        onClick = onMicTap
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                CarVisualCard(visual = visual, big = true)
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Captions: what Liv said, then ORION's reply.
-            if (caption.isNotBlank()) {
-                Text(
-                    "“$caption”",
-                    color = CosmicColors.textPrimary,
-                    fontSize = 19.sp,
-                    lineHeight = 26.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-            if (state.voiceReply.isNotBlank()) {
-                Text(
-                    state.voiceReply,
-                    color = CosmicColors.textSecondary,
-                    fontSize = 16.sp,
-                    lineHeight = 23.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Bottom controls: speaker (mute) · BIG mic · spacer
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                VoiceRoundButton(
-                    icon = if (state.isMuted)
-                        androidx.compose.material.icons.Icons.Default.VolumeOff
-                    else
-                        androidx.compose.material.icons.Icons.Default.VolumeUp,
-                    label = if (state.isMuted) "Unmute ORION" else "Mute ORION",
-                    onClick = onToggleMute
-                )
-                // The one obvious button.
-                Box(
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(
-                            if (listening) StatusCritical
-                            else AISBlue
-                        )
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                            onClick = onMicTap
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.material3.Icon(
-                        imageVector = if (listening)
-                            androidx.compose.material.icons.Icons.Default.Stop
-                        else
-                            androidx.compose.material.icons.Icons.Default.Mic,
-                        contentDescription = if (listening) "Stop listening" else "Talk to ORION",
-                        tint = androidx.compose.ui.graphics.Color.White,
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
-                // Balance the row so the mic stays centered.
-                Spacer(modifier = Modifier.size(52.dp))
-            }
-        }
-    }
-}
-
-@Composable
 private fun CircleIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, size: androidx.compose.ui.unit.Dp = 44.dp, tint: Color = Color.White, background: Color = Color(0xFF171A2E).copy(alpha = 0.82f), modifier: Modifier = Modifier) {
     Box(modifier = modifier.size(size).clip(CircleShape).background(background).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(imageVector = icon, contentDescription = description, tint = tint, modifier = Modifier.size(size * 0.52f))
-    }
-}
-
-@Composable
-private fun PlanetRings(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val c = Offset(size.width / 2f, size.height / 2f)
-        val r = size.minDimension * 0.30f
-        drawCircle(brush = Brush.radialGradient(listOf(Color(0xFF7C6CFF), Color(0xFF2B1B69), Color(0xFF070812))), radius = r, center = c)
-        drawCircle(color = Color(0xFF4DD8FF).copy(alpha = 0.35f), radius = r * 1.18f, center = c, style = Stroke(width = 2f))
-        val ringColors = listOf(Color(0xFF2DD4BF), Color(0xFFA79BFF), Color(0xFF4DD8FF))
-        for (i in 0..2) {
-            val w = r * (2.5f + i * 0.55f); val h = r * (0.72f + i * 0.20f)
-            drawArc(color = ringColors[i].copy(alpha = 0.75f - i * 0.16f), startAngle = 188f, sweepAngle = 164f, useCenter = false, topLeft = Offset(c.x - w / 2f, c.y - h / 2f), size = Size(w, h), style = Stroke(width = 3f - i * 0.6f))
-            drawArc(color = ringColors[i].copy(alpha = 0.38f - i * 0.07f), startAngle = 8f, sweepAngle = 164f, useCenter = false, topLeft = Offset(c.x - w / 2f, c.y - h / 2f), size = Size(w, h), style = Stroke(width = 3f - i * 0.6f))
-        }
-        drawCircle(color = Color.White, radius = 3.5f, center = Offset(c.x + r * 1.55f, c.y - r * 0.42f))
-        drawCircle(color = Color(0xFF2DD4BF), radius = 5f, center = Offset(c.x - r * 1.35f, c.y + r * 0.30f))
     }
 }
 
@@ -583,53 +326,6 @@ private fun Waveform(active: Boolean, rmsLevel: Float = 0f, modifier: Modifier =
             val h = 6f + ((sin(phase + i * 0.55f) * 0.5f + 0.5f) * 30f * level)
             Box(modifier = Modifier.width(3.dp).height(h.dp).clip(RoundedCornerShape(50)).background(if (i % 5 == 4) Color(0xFF2DD4BF) else color))
         }
-    }
-}
-
-@Composable
-private fun OrionWelcomeBottomBar(onMicClick: () -> Unit, onAskClick: () -> Unit, onSpeakerClick: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        CircleIconButton(icon = Icons.Filled.Mic, description = "Talk to ORION", onClick = onMicClick, size = 56.dp)
-        Box(modifier = Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Color(0xFF6D5DF6), Color(0xFF9B5CFF), Color(0xFF2DD4BF)))).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onAskClick), contentAlignment = Alignment.Center) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(text = "Ask ORION", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Waveform(active = true, modifier = Modifier.width(64.dp), barCount = 12, color = Color.White)
-            }
-        }
-        CircleIconButton(icon = Icons.Filled.VolumeUp, description = "Hear ORION", onClick = onSpeakerClick, size = 56.dp)
-    }
-}
-
-@Composable
-private fun WelcomeTile(label: String, subtitle: String, accent: Color, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.06f)).border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(22.dp)).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick).padding(vertical = 18.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(modifier = Modifier.size(52.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) { Icon(imageVector = icon, contentDescription = label, tint = accent, modifier = Modifier.size(28.dp)) }
-        Spacer(Modifier.height(10.dp))
-        Text(text = label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Text(text = subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun AssistantEmptyState(greeting: String, suggestions: List<String>, onSuggestionClick: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        PlanetRings(modifier = Modifier.size(210.dp))
-        Text(text = "COSMIC", fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp, style = androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(listOf(Color(0xFF2DD4BF), Color(0xFF7C6CFF), Color(0xFFD946EF)))))
-        Spacer(Modifier.height(6.dp))
-        Text(text = "AUTOMOTIVE INTELLIGENCE", color = Color(0xFFB388FF), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(22.dp))
-        Text(text = "Hi, I'm ORION.", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(text = greeting, color = Color.White.copy(alpha = 0.72f), fontSize = 15.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(26.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            WelcomeTile(label = "Health Scan", subtitle = "Full vehicle check", accent = Color(0xFF2DD4BF), icon = Icons.Filled.MonitorHeart, onClick = { onSuggestionClick("HEALTH SCAN") }, modifier = Modifier.weight(1f))
-            WelcomeTile(label = "Program Key", subtitle = "Add a spare key", accent = Color(0xFFB388FF), icon = Icons.Filled.VpnKey, onClick = { onSuggestionClick("PROGRAM KEY") }, modifier = Modifier.weight(1f))
-            WelcomeTile(label = "Live Data", subtitle = "Sensors in real time", accent = Color(0xFF4DA3FF), icon = Icons.Filled.ShowChart, onClick = { onSuggestionClick("LIVE DATA") }, modifier = Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(text = "Tap a tile, type below, or just talk \u2014 ORION explains it in plain English.", color = Color.White.copy(alpha = 0.58f), fontSize = 13.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(18.dp))
     }
 }
 
