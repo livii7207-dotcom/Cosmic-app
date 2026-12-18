@@ -40,6 +40,7 @@ import com.ais.vehiclediagnostics.presentation.screen.security.ResetAntiTheftScr
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 import com.ais.vehiclediagnostics.presentation.screen.servicereset.ServiceResetScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
+import com.ais.vehiclediagnostics.presentation.screen.sound.SoundDiagnosisScreen
 import com.ais.vehiclediagnostics.presentation.screen.trips.TripsScreen
 import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
 
@@ -67,6 +68,7 @@ object Routes {
     const val CHIP_CLONE = "chip_clone"
     const val LEGAL = "legal"
     const val LEGAL_FIRST_RUN = "legal_first_run"
+    const val SOUND_DIAGNOSIS = "sounddiagnosis"
 }
 
 // ── Shared spring transitions for every route ───────────────────────────────
@@ -261,5 +263,12 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
             enterTransition = { navEnter }, exitTransition = { navExit },
             popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
         ) { KeyVaultScreen(navController) }
+
+        // Diagnose by Sound: record the noise, ORION listens and shows
+        // the likely part on the 3D axle model.
+        composable(Routes.SOUND_DIAGNOSIS,
+            enterTransition = { navEnter }, exitTransition = { navExit },
+            popEnterTransition = { navPopEnter }, popExitTransition = { navPopExit }
+        ) { SoundDiagnosisScreen(navController) }
     }
 }

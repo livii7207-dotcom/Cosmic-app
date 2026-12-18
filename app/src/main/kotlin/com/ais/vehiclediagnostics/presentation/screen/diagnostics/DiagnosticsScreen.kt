@@ -218,6 +218,16 @@ fun DiagnosticsScreen(
                 )
             }
 
+            // Diagnose by Sound: no adapter needed — record the noise
+            // and ORION listens, then shows the likely part in 3D.
+            Spacer(Modifier.height(CosmicTokens.CardGap))
+            ModuleStatusRow(
+                title = "Diagnose by Sound",
+                detail = "Record the noise — ORION listens and shows the part",
+                color = CosmicTokens.Amber,
+                onClick = { navController.navigate("sounddiagnosis") }
+            )
+
             if (result != null) {
                 Spacer(Modifier.height(CosmicTokens.CardGap))
                 StatusRows(result)

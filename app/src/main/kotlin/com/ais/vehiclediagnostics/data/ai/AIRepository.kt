@@ -487,6 +487,77 @@ class AIRepository @Inject constructor(
         }
     }
 
+    /**
+     * Diagnose by Sound: the recording itself goes to Gemini as an
+     * audio inline part (same key/model as chat), with the measured
+     * click features in the prompt. No search grounding — this is
+     * about what the clip sounds like, not web facts. Errors come
+     * back as honest messages (429 quota included), never a crash.
+     */
+    suspend fun diagnoseBySound(wavBytes: ByteArray, prompt: String): Result<String> {
+        return try {
+            if (BuildConfig.AI_API_KEY.isBlank()) {
+                throw IllegalStateException(
+                    "ORION's AI key isn't set in this build, so I can't listen live yet. " +
+                        "Your recording and its click markers still work on this screen."
+                )
+            }
+            if (!isNetworkAvailable()) {
+                throw IllegalStateException(
+                    "No internet connection, so I can't send the recording to ORION. " +
+                        "Your recording is still here — try again when you're connected."
+                )
+            }
+            val request = GeminiRequest(
+                systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
+                contents = listOf(
+                    GeminiContent(
+                        "user",
+                        listOf(
+                            GeminiPart(prompt),
+                            GeminiPart(
+                                inlineData = GeminiInlineData(
+                                    mimeType = "audio/wav",
+                                    data = android.util.Base64.encodeToString(
+                                        wavBytes, android.util.Base64.NO_WRAP
+                                    )
+                                )
+                            )
+                        )
+                    )
+                ),
+                generationConfig = GeminiGenerationConfig(
+                    maxOutputTokens = 1024,
+                    thinkingConfig = GeminiThinkingConfig(thinkingBudget = 1024)
+                ),
+                tools = null
+            )
+            val response = try {
+                callGemini(request)
+            } catch (e: retrofit2.HttpException) {
+                throw IllegalStateException(
+                    when (e.code()) {
+                        400, 401, 403 -> "The AI rejected the recording (HTTP ${e.code()}). " +
+                            "The API key in this build may be missing or invalid, or this " +
+                            "model may not accept audio."
+                        429 -> rateLimitMessage
+                        else -> "The AI service returned an error (HTTP ${e.code()}). Try again in a bit."
+                    }
+                )
+            }
+            val raw = response.candidates?.firstOrNull()?.content?.parts
+                ?.mapNotNull { it.text }?.joinToString("")?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException(
+                    "ORION got an empty reply from the AI. Try diagnosing again."
+                )
+            Result.success(raw)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
     private suspend fun sendMessageInternal(
         userContent: String,
         history: List<ChatMessage> = emptyList(),

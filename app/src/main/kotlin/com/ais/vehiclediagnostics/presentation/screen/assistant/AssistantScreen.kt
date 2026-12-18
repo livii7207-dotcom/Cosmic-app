@@ -249,6 +249,10 @@ fun AssistantScreen(
                             )
                         )
                     }) { Text("PDF / documents") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false
+                        navController?.navigate("sounddiagnosis")
+                    }) { Text("Diagnose by Sound — record the noise") }
                 }
             },
             dismissButton = {
