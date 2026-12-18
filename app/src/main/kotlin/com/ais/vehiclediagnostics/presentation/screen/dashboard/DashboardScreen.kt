@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,11 +97,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -113,6 +116,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -1251,9 +1256,9 @@ private fun CoverCard(
             )
         ) else Brush.verticalGradient(
             colorStops = arrayOf(
-                0f to Color(0xFF232840).copy(alpha = 0.97f),
-                0.45f to Color(0xFF171B2C).copy(alpha = 0.96f),
-                1f to Color(0xFF0E1019).copy(alpha = 0.95f)
+                0f to Color(0xFF1B1F30).copy(alpha = 0.97f),
+                0.45f to Color(0xFF12151F).copy(alpha = 0.96f),
+                1f to Color(0xFF0A0C13).copy(alpha = 0.95f)
             )
         )
     }
@@ -1424,7 +1429,7 @@ private fun CoverCard(
                 module = module,
                 cycleState = iconCycleState,
                 spinState = iconSpinState,
-                modifier = Modifier.size(heroWidthDp * 0.66f)
+                modifier = Modifier.fillMaxWidth().aspectRatio(1.38f)
             )
             Spacer(Modifier.height(14.dp))
             Text(
@@ -1456,19 +1461,55 @@ private fun ModuleIcon(
     spinState: State<Float>,
     modifier: Modifier = Modifier
 ) {
-    // Subtle life in every icon, read in the draw phase only so the
-    // carousel never recomposes for it: gauge needle + heart-monitor
-    // trace, slow gear spin, LED blinks, shield scan sweep. The
-    // clock is shared by all cards (see CoverFlow).
-    Canvas(modifier = modifier) {
-        val t = cycleState.value
-        when (module) {
-            HomeModule.SCAN -> drawEngineIcon(t)
-            HomeModule.LIVE_DATA -> drawGaugeIcon(t)
-            HomeModule.CONNECT -> drawAdapterIcon(t)
-            HomeModule.PROGRAM_KEY -> drawFobIcon(t)
-            HomeModule.VIN_SEARCH -> drawShieldIcon(t)
-            HomeModule.SETTINGS -> drawGearIcon(spinState.value)
+    // Liv's website tile artwork, transferred to the app cards:
+    // the same realistic pictures she picked, label under the
+    // picture. Artwork ships as base64 text assets (tile_*.b64),
+    // the same route as the Orion Nebula photo, because the
+    // GitHub tooling that saves this app only carries UTF-8.
+    // Decoded once per card and remembered; static image, no
+    // per-frame work. If an asset ever fails to decode, the old
+    // drawn icon shows instead of a blank card.
+    val context = LocalContext.current
+    val artwork = remember(module) {
+        val asset = when (module) {
+            HomeModule.SCAN -> "tile_scan.b64"
+            HomeModule.LIVE_DATA -> "tile_live_data.b64"
+            HomeModule.CONNECT -> "tile_adapter.b64"
+            HomeModule.PROGRAM_KEY -> "tile_keys.b64"
+            HomeModule.VIN_SEARCH -> "tile_vin.b64"
+            HomeModule.SETTINGS -> "tile_settings.b64"
+        }
+        runCatching {
+            val encoded = context.assets.open(asset)
+                .bufferedReader().use { it.readText() }
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
+    if (artwork != null) {
+        Image(
+            bitmap = artwork.asImageBitmap(),
+            contentDescription = module.title,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .clip(RoundedCornerShape(18.dp))
+                .border(
+                    1.dp,
+                    Color.White.copy(alpha = 0.10f),
+                    RoundedCornerShape(18.dp)
+                )
+        )
+    } else {
+        Canvas(modifier = modifier) {
+            val t = cycleState.value
+            when (module) {
+                HomeModule.SCAN -> drawEngineIcon(t)
+                HomeModule.LIVE_DATA -> drawGaugeIcon(t)
+                HomeModule.CONNECT -> drawAdapterIcon(t)
+                HomeModule.PROGRAM_KEY -> drawFobIcon(t)
+                HomeModule.VIN_SEARCH -> drawShieldIcon(t)
+                HomeModule.SETTINGS -> drawGearIcon(spinState.value)
+            }
         }
     }
 }
