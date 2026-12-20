@@ -143,6 +143,24 @@ fun AssistantScreen(
         }
         pendingLiveStart = false
     }
+    // Live camera + conversation at the same time: while the live
+    // view is open, voice turns carry the current camera frame,
+    // and opening it starts ORION listening (mic permission asked
+    // just-in-time). Closing returns to the same chat — transcript,
+    // captions and voice conversation all stay.
+    LaunchedEffect(liveViewOn) {
+        if (liveViewOn) {
+            viewModel.setLiveFrameProvider { frameCapture.capture?.invoke() }
+            if (!state.voiceState.isSpeaking &&
+                state.voiceState.inputState != VoiceInputState.LISTENING
+            ) openVoiceChat()
+        } else {
+            viewModel.setLiveFrameProvider(null)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.setLiveFrameProvider(null) }
+    }
     fun toggleLiveView() {
         if (liveViewOn) { liveViewOn = false; return }
         if (cameraPermission.status.isGranted) liveViewOn = true

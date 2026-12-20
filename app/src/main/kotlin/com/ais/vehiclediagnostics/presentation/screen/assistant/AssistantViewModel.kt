@@ -123,16 +123,44 @@ class AssistantViewModel @Inject constructor(
         .map { it is ConnectionState.Connected }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /**
+     * Live camera frame source, set by the chat screen while the
+     * live view is open. When present, a spoken question sends the
+     * current camera frame with her words so ORION sees what she
+     * sees; when absent, voice turns are plain voice chat.
+     */
+    @Volatile
+    private var liveFrameProvider: (suspend () -> ByteArray?)? = null
+
+    fun setLiveFrameProvider(provider: (suspend () -> ByteArray?)?) {
+        liveFrameProvider = provider
+    }
+
     init {
         // Wire voice recognition → sendMessage
         voiceManager.onSpeechResult = { recognized ->
             _uiState.update {
                 it.copy(inputText = recognized, voiceCaption = recognized)
             }
-            // Her words land in chat as a normal user message
-            // (sendMessage posts it), and ORION is told this was
-            // spoken so he acknowledges what she said first.
-            sendMessage(voiceTurn = true)
+            // Her words land in chat as a normal user message,
+            // and ORION is told this was spoken so he acknowledges
+            // what she said first. Live camera open: grab the
+            // current frame at the moment she finishes speaking
+            // and send it with her question. Frame failed: fall
+            // back to plain voice so the conversation never stalls.
+            val provider = liveFrameProvider
+            if (provider == null) {
+                sendMessage(voiceTurn = true)
+            } else {
+                launchGuarded {
+                    val frame = runCatching { provider() }.getOrNull()
+                    if (frame != null) {
+                        sendMessageWithImage(recognized, frame, voiceTurn = true)
+                    } else {
+                        sendMessage(voiceTurn = true)
+                    }
+                }
+            }
         }
         // Two-way voice chat: when ORION finishes speaking and the
         // voice screen is still open, listen again automatically —
@@ -418,7 +446,7 @@ class AssistantViewModel @Inject constructor(
      * to the vision model with her words. The captured still + pins
      * land in chat so she can see exactly what ORION looked at.
      */
-    fun sendMessageWithImage(question: String, jpegBytes: ByteArray?) {
+    fun sendMessageWithImage(question: String, jpegBytes: ByteArray?, voiceTurn: Boolean = false) {
         val text = question.trim().ifBlank { "What am I looking at?" }
         if (jpegBytes == null) {
             _uiState.update { state ->
@@ -442,7 +470,14 @@ class AssistantViewModel @Inject constructor(
         }
         _orbState.value = OrbState.THINKING
         launchGuarded {
-            val prompt = text + "\n\n[Live view frame attached. Describe what you " +
+            val voicePrefix = if (voiceTurn) {
+                "[Voice turn: Liv spoke this aloud while showing you " +
+                    "the live camera. First briefly acknowledge what " +
+                    "she said in one short sentence, then reply " +
+                    "naturally about what you see. Keep it " +
+                    "conversational.]\n\n"
+            } else ""
+            val prompt = voicePrefix + text + "\n\n[Live view frame attached. Describe what you " +
                 "actually see, name the parts, point out anything worn, leaking, " +
                 "disconnected or unsafe, and add [[PIN:x,y,label]] markers for " +
                 "the parts you identify.]"
@@ -469,6 +504,11 @@ class AssistantViewModel @Inject constructor(
                 }
                 _orbState.value = OrbState.IDLE
                 if (!_uiState.value.isMuted) runCatching { voiceManager.speak(response.text) }
+                else if (_uiState.value.voiceChatActive) {
+                    // Muted: no speech to wait for, listen again so
+                    // the live conversation keeps going.
+                    runCatching { voiceManager.startListening() }
+                }
                 response.actionId?.let { launchGuarded { executeOrionAction(it) } }
             }.onFailure { error ->
                 postOrion(
