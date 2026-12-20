@@ -35,6 +35,7 @@ import com.ais.vehiclediagnostics.presentation.screen.sound.analyzeSound
 import com.ais.vehiclediagnostics.presentation.screen.sound.detectClicks
 import com.ais.vehiclediagnostics.presentation.screen.sound.encodeWav16k
 import com.ais.vehiclediagnostics.presentation.screen.sound.highlightFor
+import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -53,7 +54,15 @@ data class LiveSoundDiagnosisUi(
     val highlight: HighlightPart,
     val pins: List<OrionPin>,
     val markers: List<Float>,
-    val durationSec: Float
+    val durationSec: Float,
+    // Used-car buyer report: every number is an estimate range,
+    // never an exact price or breakdown date.
+    val severity: String = "",
+    val partsCost: String = "",
+    val totalCost: String = "",
+    val waitEstimate: String = "",
+    val buyerGuidance: String = "",
+    val vehicleLabel: String = ""
 )
 
 data class AssistantUiState(
@@ -97,7 +106,8 @@ class AssistantViewModel @Inject constructor(
     private val autoSanitizeEngine: AutoSanitizeEngine,
     private val voltageWatchdog: VoltageWatchdog,
     private val localStore: LocalStore,
-    private val chatStore: OrionChatStore
+    private val chatStore: OrionChatStore,
+    private val vehicleIdentityRepository: VehicleIdentityRepository
 ) : ViewModel() {
 
     private val _uiState: MutableStateFlow<AssistantUiState> = chatStore.uiState
@@ -1714,6 +1724,27 @@ class AssistantViewModel @Inject constructor(
                     )
                 )
             }
+            // Buyer context: scanned/decoded VIN identity if Cosmic
+            // knows it, else OBD identity when connected. Mileage
+            // only if live data actually reported it — never invented.
+            var vehicle = vehicleIdentityRepository.scannedVehicleInfo()
+            if (vehicle.vin.isBlank() && adapterConnected()) {
+                runCatching { obdRepository.fetchVehicleInfo() }
+                    .getOrNull()?.let { vehicle = it }
+            }
+            val mileage = _uiState.value.liveMetrics.entries
+                .firstOrNull { (k, _) ->
+                    k.contains("mileage", true) ||
+                        k.contains("odometer", true) ||
+                        k.contains("distance", true)
+                }?.value.orEmpty()
+            val vehicleLabel = if (vehicle.displayName != "Unknown Vehicle") {
+                vehicle.displayName
+            } else if (vehicle.vin.isNotBlank()) {
+                "VIN scanned, year/make/model not decoded yet"
+            } else {
+                "Vehicle not identified yet — scan the VIN for tighter estimates"
+            }
             val prompt = buildString {
                 appendLine(
                     "You are ORION. Liv recorded this car noise while " +
@@ -1748,13 +1779,30 @@ class AssistantViewModel @Inject constructor(
                             "view. Never pin a part you cannot see."
                     )
                 }
-                appendLine("Reply with exactly these six lines, then the pin line if any:")
+                appendLine("Reply with exactly these eleven lines, then the pin line if any:")
                 appendLine("PART: <part name, plain words>")
                 appendLine("PLAIN: <one or two short sentences: what it is and what it does>")
                 appendLine("CONFIDENCE: <low, medium or high, plus a percent>")
                 appendLine("ALTERNATIVES: <two other possible causes, separated by a semicolon>")
                 appendLine("WHY: <one short sentence tying the sound and frame to that part>")
                 appendLine("CHECK: <one short, safe check before replacing anything>")
+                appendLine(
+                    "Buyer context: vehicle is $vehicleLabel" +
+                        (if (vehicle.engineDisplacement.isNotBlank()) {
+                            ", engine ${vehicle.engineDisplacement}"
+                        } else "") +
+                        (if (mileage.isNotBlank()) ", mileage $mileage"
+                        else ", mileage unknown") +
+                        ". Costs are US dollar ESTIMATE RANGES for parts " +
+                        "and independent-shop labor, wider when vehicle " +
+                        "or mileage is unknown. Never an exact price, " +
+                        "never an exact breakdown date."
+                )
+                appendLine("SEVERITY: <low, medium, high or do-not-drive, plus why in a few words>")
+                appendLine("PARTS_COST: <estimate range in USD for parts only>")
+                appendLine("TOTAL_COST: <estimate range in USD, parts + labor at an independent shop>")
+                appendLine("WAIT: <how long it can likely wait as a range, e.g. days to a few weeks, plus what makes it urgent; say cannot predict if true>")
+                appendLine("BUYER: <buy, negotiate, or walk away, plus the price/condition reason in one short sentence>")
             }
             val result = kotlinx.coroutines.withTimeoutOrNull(90_000) {
                 aiRepository.diagnoseBySoundAndImage(wav, frame, prompt)
@@ -1785,7 +1833,14 @@ class AssistantViewModel @Inject constructor(
                     highlight = highlightFor(part),
                     pins = response.pins,
                     markers = markers,
-                    durationSec = clip.durationSec
+                    durationSec = clip.durationSec,
+                    severity = field("SEVERITY"),
+                    partsCost = field("PARTS_COST"),
+                    totalCost = field("TOTAL_COST"),
+                    waitEstimate = field("WAIT"),
+                    buyerGuidance = field("BUYER"),
+                    vehicleLabel = vehicleLabel +
+                        if (mileage.isNotBlank()) " · $mileage" else " · mileage unknown"
                 )
                 val chatText = buildString {
                     appendLine("Best guess from the noise" +
@@ -1805,6 +1860,29 @@ class AssistantViewModel @Inject constructor(
                     if (diagnosis.checkNext.isNotBlank()) {
                         appendLine("Check first: ${diagnosis.checkNext}")
                     }
+                    appendLine("")
+                    appendLine("Used-car buyer report (estimates, not quotes):")
+                    appendLine("Vehicle: ${diagnosis.vehicleLabel}")
+                    if (diagnosis.severity.isNotBlank()) {
+                        appendLine("Severity: ${diagnosis.severity}")
+                    }
+                    if (diagnosis.partsCost.isNotBlank()) {
+                        appendLine("Parts estimate: ${diagnosis.partsCost}")
+                    }
+                    if (diagnosis.totalCost.isNotBlank()) {
+                        appendLine("Total repair estimate (parts + labor): ${diagnosis.totalCost}")
+                    }
+                    if (diagnosis.waitEstimate.isNotBlank()) {
+                        appendLine("How long it can wait: ${diagnosis.waitEstimate}")
+                    }
+                    if (diagnosis.buyerGuidance.isNotBlank()) {
+                        appendLine("Buyer call: ${diagnosis.buyerGuidance}")
+                    }
+                    appendLine(
+                        "Ranges only — a shop quote and inspection " +
+                            "decide the real number. No exact breakdown " +
+                            "date can be predicted from a noise."
+                    )
                     if (frame != null && response.pins.isEmpty()) {
                         appendLine(
                             "I could not pin it in that frame — it may " +
@@ -1834,11 +1912,22 @@ class AssistantViewModel @Inject constructor(
                             "Best guess, not a mechanic verdict. " +
                                 "Likely part: $part. $plain " +
                                 if (response.pins.isNotEmpty()) {
-                                    "I pinned it on your live camera."
+                                    "I pinned it on your live camera. "
                                 } else {
                                     "I could not pin it in that frame; " +
-                                        "the 3D card shows where it sits."
-                                }
+                                        "the 3D card shows where it sits. "
+                                } +
+                                "Buyer report, estimates only: " +
+                                if (diagnosis.totalCost.isNotBlank()) {
+                                    "total repair ${diagnosis.totalCost}. "
+                                } else "" +
+                                if (diagnosis.waitEstimate.isNotBlank()) {
+                                    "How long it can wait: " +
+                                        "${diagnosis.waitEstimate}. "
+                                } else "" +
+                                if (diagnosis.buyerGuidance.isNotBlank()) {
+                                    "Buyer call: ${diagnosis.buyerGuidance}"
+                                } else ""
                         )
                     }
                 } else {

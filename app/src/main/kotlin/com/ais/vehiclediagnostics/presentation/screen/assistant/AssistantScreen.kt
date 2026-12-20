@@ -763,6 +763,51 @@ private fun LiveSoundResultCard(
                 color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
                 modifier = Modifier.padding(top = 4.dp))
         }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Used-car buyer report — estimates, not quotes",
+            color = Color(0xFF2DD4BF), fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+        if (result.vehicleLabel.isNotBlank()) {
+            Text("Vehicle: ${result.vehicleLabel}",
+                color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.severity.isNotBlank()) {
+            Text("Severity: ${result.severity}",
+                color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.partsCost.isNotBlank()) {
+            Text("Parts estimate: ${result.partsCost}",
+                color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.totalCost.isNotBlank()) {
+            Text("Total repair estimate (parts + labor): ${result.totalCost}",
+                color = Color.White, fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.waitEstimate.isNotBlank()) {
+            Text("How long it can wait: ${result.waitEstimate}",
+                color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.buyerGuidance.isNotBlank()) {
+            Text("Buyer call: ${result.buyerGuidance}",
+                color = Color(0xFFF59E0B), fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 6.dp))
+        }
+        Text(
+            "Ranges only — a shop quote and inspection decide the " +
+                "real number. No exact breakdown date can be " +
+                "predicted from a noise.",
+            color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             if (result.highlight == HighlightPart.NONE) {
