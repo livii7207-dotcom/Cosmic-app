@@ -108,8 +108,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 //    names the part; the 3D axle model highlights that part.
 //  - It is a best guess from sound only. The screen says so, plainly.
 
-private const val RECORD_SAMPLE_RATE = 16000
-private const val MAX_RECORD_SECONDS = 15
+internal const val RECORD_SAMPLE_RATE = 16000
+internal const val MAX_RECORD_SECONDS = 15
 private const val MAX_UPLOAD_SECONDS = 20
 
 data class SoundClip(val samples: ShortArray, val sampleRate: Int) {
@@ -208,7 +208,7 @@ class SoundDiagnosisViewModel @Inject constructor(
     }
 }
 
-private fun highlightFor(part: String): HighlightPart {
+internal fun highlightFor(part: String): HighlightPart {
     val p = part.lowercase()
     return when {
         "outer cv" in p -> HighlightPart.OUTER_CV
@@ -1080,7 +1080,7 @@ private data class ProjectedQuad(
 )
 
 @Composable
-private fun AxleModelView(
+internal fun AxleModelView(
     highlight: HighlightPart,
     highlightLabel: String?,
     markers: List<Float>,
@@ -1270,7 +1270,7 @@ private fun AxleModelView(
 // regular they are, and where the loudest energy sits. These go to ORION
 // alongside the audio itself; nothing here invents a diagnosis.
 
-private fun detectClicks(clip: SoundClip): List<Float> {
+internal fun detectClicks(clip: SoundClip): List<Float> {
     val hop = max(1, clip.sampleRate / 200) // 5 ms frames
     val frameCount = clip.samples.size / hop
     if (frameCount < 20) return emptyList()
@@ -1307,7 +1307,7 @@ private fun detectClicks(clip: SoundClip): List<Float> {
     return markers
 }
 
-private fun analyzeSound(clip: SoundClip, markers: List<Float>): SoundFeatures {
+internal fun analyzeSound(clip: SoundClip, markers: List<Float>): SoundFeatures {
     var peak = 0
     for (s in clip.samples) peak = max(peak, abs(s.toInt()))
     val clicksPerSecond = if (clip.durationSec > 0f) {
@@ -1381,7 +1381,7 @@ private fun analyzeSound(clip: SoundClip, markers: List<Float>): SoundFeatures {
 // Gemini takes audio as an inline part; WAV PCM16 mono 16 kHz keeps a
 // 15-second clip small (~480 KB) and is a format it reads reliably.
 
-private fun encodeWav16k(clip: SoundClip): ByteArray {
+internal fun encodeWav16k(clip: SoundClip): ByteArray {
     val targetRate = RECORD_SAMPLE_RATE
     val mono: ShortArray = if (clip.sampleRate == targetRate) {
         clip.samples

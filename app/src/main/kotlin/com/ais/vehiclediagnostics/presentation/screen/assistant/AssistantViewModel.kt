@@ -26,10 +26,35 @@ import com.ais.vehiclediagnostics.data.voice.VoiceManager
 import com.ais.vehiclediagnostics.data.voice.VoiceState
 import com.ais.vehiclediagnostics.domain.model.PID
 import com.ais.vehiclediagnostics.presentation.components.OrbState
+import com.ais.vehiclediagnostics.data.ai.OrionPin
+import com.ais.vehiclediagnostics.presentation.screen.sound.HighlightPart
+import com.ais.vehiclediagnostics.presentation.screen.sound.MAX_RECORD_SECONDS
+import com.ais.vehiclediagnostics.presentation.screen.sound.RECORD_SAMPLE_RATE
+import com.ais.vehiclediagnostics.presentation.screen.sound.SoundClip
+import com.ais.vehiclediagnostics.presentation.screen.sound.analyzeSound
+import com.ais.vehiclediagnostics.presentation.screen.sound.detectClicks
+import com.ais.vehiclediagnostics.presentation.screen.sound.encodeWav16k
+import com.ais.vehiclediagnostics.presentation.screen.sound.highlightFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Live camera + sound diagnosis result shown over the camera
+ *  (pointer pins) and as a 3D model card under it. Best guess
+ *  only — never a mechanic verdict. */
+data class LiveSoundDiagnosisUi(
+    val part: String,
+    val plain: String,
+    val confidence: String,
+    val alternatives: String,
+    val why: String,
+    val checkNext: String,
+    val highlight: HighlightPart,
+    val pins: List<OrionPin>,
+    val markers: List<Float>,
+    val durationSec: Float
+)
 
 data class AssistantUiState(
     val messages: List<ChatMessage> = emptyList(),
@@ -51,7 +76,15 @@ data class AssistantUiState(
     /** Route ORION asked the screen to open (action buttons). */
     val pendingRoute: String? = null,
     /** Id of the ORION message being read aloud via its Listen button. */
-    val speakingMessageId: String? = null
+    val speakingMessageId: String? = null,
+    /** Explicit Diagnose Sound mode in live camera: recording the
+     *  car, not Liv's voice. Voice chat pauses during it. */
+    val liveSoundRecording: Boolean = false,
+    val liveSoundSeconds: Float = 0f,
+    val liveSoundLevel: Float = 0f,
+    val liveSoundAnalyzing: Boolean = false,
+    val liveSoundResult: LiveSoundDiagnosisUi? = null,
+    val liveSoundError: String? = null
 )
 
 @HiltViewModel
@@ -1505,6 +1538,334 @@ class AssistantViewModel @Inject constructor(
 
     fun toggleListening() {
         voiceManager.toggleListening()
+    }
+
+    // ── Live camera + Diagnose by Sound ──────────────────────────
+    // Explicit mode, separate from voice conversation: tap
+    // Diagnose sound in live view, voice chat pauses, the mic
+    // records the CAR (caption says so), tap Stop, and the clip
+    // plus the current camera frame go to ORION together. The
+    // reply pins the likely part on the live preview, highlights
+    // it on the 3D axle card, lands in chat as transcript, and is
+    // spoken; then voice conversation resumes.
+    private val liveSoundKeepRecording =
+        java.util.concurrent.atomic.AtomicBoolean(false)
+    private var liveSoundJob: kotlinx.coroutines.Job? = null
+
+    fun toggleLiveSoundDiagnosis() {
+        if (_uiState.value.liveSoundAnalyzing) return
+        if (_uiState.value.liveSoundRecording) {
+            liveSoundKeepRecording.set(false)
+        } else {
+            startLiveSoundRecording()
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun startLiveSoundRecording() {
+        // Pause conversation so her words / ORION's voice are
+        // never confused with the car noise.
+        voiceManager.cancelListening()
+        voiceManager.stopSpeaking()
+        _uiState.update {
+            it.copy(
+                voiceChatActive = true, isMuted = false,
+                liveSoundRecording = true, liveSoundSeconds = 0f,
+                liveSoundLevel = 0f, liveSoundError = null,
+                voiceCaption = "Recording car noise — not your voice"
+            )
+        }
+        liveSoundKeepRecording.set(true)
+        liveSoundJob = viewModelScope.launch(
+            kotlinx.coroutines.Dispatchers.IO
+        ) {
+            val minBuffer = android.media.AudioRecord.getMinBufferSize(
+                RECORD_SAMPLE_RATE,
+                android.media.AudioFormat.CHANNEL_IN_MONO,
+                android.media.AudioFormat.ENCODING_PCM_16BIT
+            )
+            val recorder = try {
+                android.media.AudioRecord(
+                    android.media.MediaRecorder.AudioSource.MIC,
+                    RECORD_SAMPLE_RATE,
+                    android.media.AudioFormat.CHANNEL_IN_MONO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuffer, RECORD_SAMPLE_RATE * 2)
+                )
+            } catch (e: Throwable) {
+                null
+            }
+            if (recorder == null ||
+                recorder.state != android.media.AudioRecord.STATE_INITIALIZED
+            ) {
+                runCatching { recorder?.release() }
+                kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.Main
+                ) {
+                    _uiState.update {
+                        it.copy(
+                            liveSoundRecording = false,
+                            liveSoundError = "The microphone could not start. " +
+                                "Check Cosmic has microphone permission, " +
+                                "then try again."
+                        )
+                    }
+                    resumeVoiceAfterSound()
+                }
+                return@launch
+            }
+            val collected = ArrayList<Short>(
+                RECORD_SAMPLE_RATE * MAX_RECORD_SECONDS
+            )
+            val chunk = ShortArray(RECORD_SAMPLE_RATE / 10)
+            try {
+                recorder.startRecording()
+                while (liveSoundKeepRecording.get() &&
+                    collected.size < RECORD_SAMPLE_RATE * MAX_RECORD_SECONDS
+                ) {
+                    val read = recorder.read(chunk, 0, chunk.size)
+                    if (read <= 0) break
+                    var peak = 0
+                    for (i in 0 until read) {
+                        collected.add(chunk[i])
+                        peak = maxOf(peak, kotlin.math.abs(chunk[i].toInt()))
+                    }
+                    val secs = collected.size.toFloat() / RECORD_SAMPLE_RATE
+                    val level = (peak / 32768f).coerceIn(0f, 1f)
+                    kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.Main
+                    ) {
+                        _uiState.update {
+                            it.copy(
+                                liveSoundSeconds = secs,
+                                liveSoundLevel = level
+                            )
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                // Fall through with whatever was collected.
+            } finally {
+                runCatching { recorder.stop() }
+                recorder.release()
+            }
+            val samples = ShortArray(collected.size) { collected[it] }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(liveSoundRecording = false, liveSoundLevel = 0f)
+                }
+                if (samples.size >= RECORD_SAMPLE_RATE / 2) {
+                    analyzeLiveSound(SoundClip(samples, RECORD_SAMPLE_RATE))
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            liveSoundError = "That recording was too short. " +
+                                "Tap Diagnose sound, let the noise run " +
+                                "about 10 seconds, then tap Stop."
+                        )
+                    }
+                    resumeVoiceAfterSound()
+                }
+            }
+        }
+    }
+
+    private fun resumeVoiceAfterSound() {
+        if (_uiState.value.voiceChatActive && !_uiState.value.isMuted) {
+            voiceManager.startListening()
+        }
+    }
+
+    private fun analyzeLiveSound(clip: SoundClip) {
+        _uiState.update {
+            it.copy(
+                liveSoundAnalyzing = true, isTyping = true,
+                voiceCaption = "ORION is listening to the noise and " +
+                    "looking at the frame…"
+            )
+        }
+        _orbState.value = OrbState.THINKING
+        launchGuarded {
+            val frame = liveFrameProvider?.let {
+                runCatching { it() }.getOrNull()
+            }
+            val markers = kotlinx.coroutines.withContext(
+                kotlinx.coroutines.Dispatchers.Default
+            ) { detectClicks(clip) }
+            val features = kotlinx.coroutines.withContext(
+                kotlinx.coroutines.Dispatchers.Default
+            ) { analyzeSound(clip, markers) }
+            val wav = kotlinx.coroutines.withContext(
+                kotlinx.coroutines.Dispatchers.Default
+            ) { encodeWav16k(clip) }
+            val userText = "Diagnose this car noise " +
+                "(${"%.1f".format(clip.durationSec)}s recording from " +
+                "live camera)"
+            val base64 = frame?.let {
+                android.util.Base64.encodeToString(
+                    it, android.util.Base64.NO_WRAP
+                )
+            }
+            _uiState.update { state ->
+                state.copy(
+                    messages = state.messages + ChatMessage(
+                        role = MessageRole.USER, content = userText,
+                        capturedImageBase64 = base64
+                    )
+                )
+            }
+            val prompt = buildString {
+                appendLine(
+                    "You are ORION. Liv recorded this car noise while " +
+                        "pointing the live camera at the car. Listen to " +
+                        "the attached recording" +
+                        if (frame != null) " and look at the attached " +
+                            "camera frame together." else "."
+                )
+                appendLine(
+                    "Clip length: ${"%.1f".format(clip.durationSec)} seconds. " +
+                        "Measured on the phone: ${features.clickCount} sharp " +
+                        "clicks/transients, about " +
+                        "${"%.1f".format(features.clicksPerSecond)} per " +
+                        "second, ${features.regularity}, loudest energy " +
+                        "near ${features.dominantHz} Hz."
+                )
+                appendLine(
+                    "This is a best guess only, not a mechanic verdict. " +
+                        "If the clip is too quiet, too short, or you " +
+                        "honestly cannot tell, say so instead of guessing."
+                )
+                appendLine(
+                    "Name the single most likely faulty part in plain " +
+                        "words (for example: worn outer CV joint)."
+                )
+                if (frame != null) {
+                    appendLine(
+                        "If that part is actually visible in the frame, " +
+                            "add one [[PIN:x,y,label]] marker (x,y 0-1000) " +
+                            "on it so Liv sees where you mean. If it is " +
+                            "not visible, add no pin and say it is not in " +
+                            "view. Never pin a part you cannot see."
+                    )
+                }
+                appendLine("Reply with exactly these six lines, then the pin line if any:")
+                appendLine("PART: <part name, plain words>")
+                appendLine("PLAIN: <one or two short sentences: what it is and what it does>")
+                appendLine("CONFIDENCE: <low, medium or high, plus a percent>")
+                appendLine("ALTERNATIVES: <two other possible causes, separated by a semicolon>")
+                appendLine("WHY: <one short sentence tying the sound and frame to that part>")
+                appendLine("CHECK: <one short, safe check before replacing anything>")
+            }
+            val result = kotlinx.coroutines.withTimeoutOrNull(90_000) {
+                aiRepository.diagnoseBySoundAndImage(wav, frame, prompt)
+            } ?: Result.failure(
+                IllegalStateException(
+                    "ORION took too long to answer (over 90 seconds). " +
+                        "Try Diagnose sound again, or check your connection."
+                )
+            )
+            result.onSuccess { response ->
+                fun field(name: String): String =
+                    response.text.lineSequence()
+                        .firstOrNull {
+                            it.trim().startsWith("$name:", ignoreCase = true)
+                        }
+                        ?.substringAfter(':')?.trim().orEmpty()
+                val part = field("PART").ifBlank { "ORION's answer" }
+                val plain = field("PLAIN").ifBlank {
+                    if (field("PART").isBlank()) response.text.trim() else ""
+                }
+                val diagnosis = LiveSoundDiagnosisUi(
+                    part = part,
+                    plain = plain,
+                    confidence = field("CONFIDENCE"),
+                    alternatives = field("ALTERNATIVES"),
+                    why = field("WHY"),
+                    checkNext = field("CHECK"),
+                    highlight = highlightFor(part),
+                    pins = response.pins,
+                    markers = markers,
+                    durationSec = clip.durationSec
+                )
+                val chatText = buildString {
+                    appendLine("Best guess from the noise" +
+                        if (frame != null) " and frame" else "" +
+                        " — not a mechanic verdict.")
+                    appendLine("Likely part: $part")
+                    if (plain.isNotBlank()) appendLine(plain)
+                    if (diagnosis.why.isNotBlank()) {
+                        appendLine("Why: ${diagnosis.why}")
+                    }
+                    if (diagnosis.confidence.isNotBlank()) {
+                        appendLine("Confidence: ${diagnosis.confidence}")
+                    }
+                    if (diagnosis.alternatives.isNotBlank()) {
+                        appendLine("Could also be: ${diagnosis.alternatives}")
+                    }
+                    if (diagnosis.checkNext.isNotBlank()) {
+                        appendLine("Check first: ${diagnosis.checkNext}")
+                    }
+                    if (frame != null && response.pins.isEmpty()) {
+                        appendLine(
+                            "I could not pin it in that frame — it may " +
+                                "not be in view. The 3D card shows where " +
+                                "it sits on the axle."
+                        )
+                    }
+                }.trim()
+                _uiState.update { state ->
+                    state.copy(
+                        isTyping = false,
+                        liveSoundAnalyzing = false,
+                        liveSoundResult = diagnosis,
+                        voiceReply = chatText,
+                        messages = state.messages + ChatMessage(
+                            role = MessageRole.ASSISTANT,
+                            content = chatText,
+                            capturedImageBase64 = base64,
+                            pins = response.pins
+                        )
+                    )
+                }
+                _orbState.value = OrbState.IDLE
+                if (!_uiState.value.isMuted) {
+                    runCatching {
+                        voiceManager.speak(
+                            "Best guess, not a mechanic verdict. " +
+                                "Likely part: $part. $plain " +
+                                if (response.pins.isNotEmpty()) {
+                                    "I pinned it on your live camera."
+                                } else {
+                                    "I could not pin it in that frame; " +
+                                        "the 3D card shows where it sits."
+                                }
+                        )
+                    }
+                } else {
+                    resumeVoiceAfterSound()
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isTyping = false, liveSoundAnalyzing = false,
+                        liveSoundError = error.message
+                            ?: "I couldn't diagnose that noise right now."
+                    )
+                }
+                postOrion(
+                    error.message
+                        ?: "I couldn't diagnose that noise right now. Try again."
+                )
+                _orbState.value = OrbState.ALERT
+                resumeVoiceAfterSound()
+            }
+        }
+    }
+
+    fun clearLiveSoundResult() {
+        _uiState.update {
+            it.copy(liveSoundResult = null, liveSoundError = null)
+        }
     }
 
     /** Start listening inline in the chat right away. */

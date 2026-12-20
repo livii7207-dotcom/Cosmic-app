@@ -558,6 +558,89 @@ class AIRepository @Inject constructor(
         }
     }
 
+    /**
+     * Live camera + Diagnose by Sound: the car-noise recording and
+     * the current camera frame go together, so ORION can tie what
+     * it hears to what Liv is pointing at and pin the likely part
+     * in the frame. No search grounding. Pins are parsed from
+     * [[PIN:x,y,label]] markers exactly like live view.
+     */
+    suspend fun diagnoseBySoundAndImage(
+        wavBytes: ByteArray,
+        jpegBytes: ByteArray?,
+        prompt: String
+    ): Result<AIChatResponse> {
+        return try {
+            if (BuildConfig.AI_API_KEY.isBlank()) {
+                throw IllegalStateException(
+                    "ORION's AI key isn't set in this build, so I can't " +
+                        "diagnose the noise live yet."
+                )
+            }
+            if (!isNetworkAvailable()) {
+                throw IllegalStateException(
+                    "No internet connection, so I can't send the recording " +
+                        "and camera frame to ORION. Try again when connected."
+                )
+            }
+            val parts = mutableListOf(
+                GeminiPart(prompt),
+                GeminiPart(
+                    inlineData = GeminiInlineData(
+                        mimeType = "audio/wav",
+                        data = android.util.Base64.encodeToString(
+                            wavBytes, android.util.Base64.NO_WRAP
+                        )
+                    )
+                )
+            )
+            if (jpegBytes != null) {
+                parts += GeminiPart(
+                    inlineData = GeminiInlineData(
+                        mimeType = "image/jpeg",
+                        data = android.util.Base64.encodeToString(
+                            jpegBytes, android.util.Base64.NO_WRAP
+                        )
+                    )
+                )
+            }
+            val request = GeminiRequest(
+                systemInstruction = GeminiSystemInstruction(listOf(GeminiPart(systemPrompt))),
+                contents = listOf(GeminiContent("user", parts)),
+                generationConfig = GeminiGenerationConfig(
+                    maxOutputTokens = 1024,
+                    thinkingConfig = GeminiThinkingConfig(thinkingBudget = 1024)
+                ),
+                tools = null
+            )
+            val response = try {
+                callGemini(request)
+            } catch (e: retrofit2.HttpException) {
+                throw IllegalStateException(
+                    when (e.code()) {
+                        400, 401, 403 -> "The AI rejected the recording/frame " +
+                            "(HTTP ${e.code()}). The API key in this build may " +
+                            "be missing or invalid, or this model may not " +
+                            "accept audio plus image."
+                        429 -> rateLimitMessage
+                        else -> "The AI service returned an error " +
+                            "(HTTP ${e.code()}). Try again in a bit."
+                    }
+                )
+            }
+            val raw = response.candidates?.firstOrNull()?.content?.parts
+                ?.mapNotNull { it.text }?.joinToString("")?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException(
+                    "ORION got an empty reply from the AI. Try diagnosing again."
+                )
+            Result.success(parseAIResponse(raw))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
     private suspend fun sendMessageInternal(
         userContent: String,
         history: List<ChatMessage> = emptyList(),

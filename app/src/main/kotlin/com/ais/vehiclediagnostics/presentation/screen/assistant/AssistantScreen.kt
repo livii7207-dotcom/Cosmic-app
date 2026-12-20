@@ -61,6 +61,8 @@ import com.ais.vehiclediagnostics.data.report.ShareHelper
 import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.screen.sound.AxleModelView
+import com.ais.vehiclediagnostics.presentation.screen.sound.HighlightPart
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
@@ -369,8 +371,33 @@ fun AssistantScreen(
                     frameCapture = frameCapture,
                     onClose = { liveViewOn = false },
                     onWhatAmILookingAt = { askWithLiveView("What am I looking at?") },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    pins = state.liveSoundResult?.pins.orEmpty(),
+                    soundRecording = state.liveSoundRecording,
+                    soundSeconds = state.liveSoundSeconds,
+                    soundLevel = state.liveSoundLevel,
+                    soundAnalyzing = state.liveSoundAnalyzing,
+                    onDiagnoseSound = {
+                        if (micPermission.status.isGranted) {
+                            viewModel.toggleLiveSoundDiagnosis()
+                        } else {
+                            pendingVoiceStart = true
+                            micPermission.launchPermissionRequest()
+                        }
+                    }
                 )
+                state.liveSoundError?.let { err ->
+                    Text(
+                        err, color = Color(0xFFF59E0B), fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+                state.liveSoundResult?.let { result ->
+                    LiveSoundResultCard(
+                        result = result,
+                        onDismiss = { viewModel.clearLiveSoundResult() }
+                    )
+                }
             }
 
             // Talk to a mechanic / find shops — one quiet row above the
@@ -660,3 +687,106 @@ private fun OrionSearchingRow() {
         )
     }
 }
+
+/**
+ * Live camera + sound result: best-guess part, honest uncertainty,
+ * and the existing 3D axle model with the likely part highlighted
+ * amber. Pointer pins live on the camera preview above; exact
+ * pins are on the captured still in chat.
+ */
+@Composable
+private fun LiveSoundResultCard(
+    result: LiveSoundDiagnosisUi,
+    onDismiss: () -> Unit
+) {
+    var yaw by remember { mutableFloatStateOf(-0.45f) }
+    var pitch by remember { mutableFloatStateOf(0.32f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    val playhead = remember { mutableFloatStateOf(0f) }
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .heightIn(max = 430.dp)
+            .verticalScroll(rememberScrollState())
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF171A2E).copy(alpha = 0.94f))
+            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Likely part: ${result.part}",
+                color = Color.White, fontSize = 16.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+            )
+            Box(
+                Modifier.size(30.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .clickable { onDismiss() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Close, contentDescription = "Dismiss diagnosis",
+                    tint = Color.White, modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Text(
+            "Best guess from sound" +
+                if (result.pins.isNotEmpty()) " + frame — pinned on your live camera. "
+                else " + frame — not pinned, it may not be in view. " +
+                "Not a mechanic verdict; confirm before replacing parts.",
+            color = Color(0xFFF59E0B), fontSize = 12.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        if (result.plain.isNotBlank()) {
+            Text(result.plain, color = Color.White, fontSize = 14.sp,
+                modifier = Modifier.padding(top = 6.dp))
+        }
+        if (result.why.isNotBlank()) {
+            Text("Why: ${result.why}", color = Color.White.copy(alpha = 0.82f),
+                fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.confidence.isNotBlank()) {
+            Text("Confidence: ${result.confidence}",
+                color = Color(0xFF2DD4BF), fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.alternatives.isNotBlank()) {
+            Text("Could also be: ${result.alternatives}",
+                color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        if (result.checkNext.isNotBlank()) {
+            Text("Check first: ${result.checkNext}",
+                color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (result.highlight == HighlightPart.NONE) {
+                "ORION named a part that is not on this axle model, " +
+                    "so nothing is highlighted. Drag to turn the model."
+            } else {
+                "The amber part on the 3D axle is the likely part. " +
+                    "Drag to turn it, pinch to zoom."
+            },
+            color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp
+        )
+        AxleModelView(
+            highlight = result.highlight,
+            highlightLabel = result.part,
+            markers = result.markers,
+            playheadSec = playhead,
+            playing = false,
+            yaw = yaw, pitch = pitch, zoom = zoom,
+            onOrbit = { dy, dp, dz ->
+                yaw += dy
+                pitch = (pitch + dp).coerceIn(-1.1f, 1.1f)
+                zoom = (zoom * dz).coerceIn(0.6f, 2.4f)
+            }
+        )
+    }
+}
+

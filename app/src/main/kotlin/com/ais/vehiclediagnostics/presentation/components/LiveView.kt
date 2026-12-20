@@ -21,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ais.vehiclediagnostics.data.ai.OrionPin
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -58,7 +61,13 @@ fun OrionLiveView(
     frameCapture: LiveFrameCapture,
     onClose: () -> Unit,
     onWhatAmILookingAt: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pins: List<OrionPin> = emptyList(),
+    soundRecording: Boolean = false,
+    soundSeconds: Float = 0f,
+    soundLevel: Float = 0f,
+    soundAnalyzing: Boolean = false,
+    onDiagnoseSound: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -182,17 +191,112 @@ fun OrionLiveView(
                 modifier = Modifier.align(Alignment.Center).padding(16.dp)
             )
         }
-        Box(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Color(0xFF2DD4BF).copy(alpha = 0.92f))
-                .clickable { onWhatAmILookingAt() }
-                .padding(horizontal = 18.dp, vertical = 10.dp)
-        ) {
+        // Pointer overlay: ORION's pins from the captured frame,
+        // drawn on the live preview so Liv sees where he means.
+        // Approximate on the moving preview (crop differs from the
+        // still); the captured still in chat carries exact pins.
+        if (pins.isNotEmpty()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                pins.forEach { pin ->
+                    val px = maxWidth * (pin.x / 1000f)
+                    val py = maxHeight * (pin.y / 1000f)
+                    Box(
+                        Modifier.offset(x = px - 13.dp, y = py - 13.dp)
+                            .size(26.dp).clip(CircleShape)
+                            .background(Color(0xFFF59E0B).copy(alpha = 0.28f))
+                            .border(2.dp, Color(0xFFF59E0B), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier.size(7.dp).clip(CircleShape)
+                                .background(Color(0xFFF59E0B))
+                        )
+                    }
+                    Text(
+                        pin.label,
+                        color = Color.White, fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.offset(x = px + 16.dp, y = py - 9.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+        if (soundRecording) {
             Text(
-                "What am I looking at?", color = Color(0xFF04211C),
-                fontSize = 14.sp, fontWeight = FontWeight.Bold
+                "Recording car noise — not your voice  " +
+                    "%.1fs".format(soundSeconds),
+                color = Color.White, fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .padding(top = 42.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFFE5484D).copy(alpha = 0.88f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             )
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 58.dp)
+                    .fillMaxWidth(0.72f).height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.25f))
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(soundLevel.coerceIn(0.02f, 1f))
+                        .height(6.dp).clip(RoundedCornerShape(50))
+                        .background(Color(0xFFF59E0B))
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp, start = 10.dp, end = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(Color(0xFF2DD4BF).copy(alpha = 0.92f))
+                    .clickable(enabled = !soundRecording && !soundAnalyzing) {
+                        onWhatAmILookingAt()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    "What am I looking at?", color = Color(0xFF04211C),
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            Row(
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(
+                        if (soundRecording) Color(0xFFE5484D)
+                        else Color(0xFF7C3AED).copy(alpha = 0.94f)
+                    )
+                    .clickable(enabled = !soundAnalyzing) { onDiagnoseSound() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    if (soundRecording) Icons.Filled.Stop
+                    else Icons.Filled.GraphicEq,
+                    contentDescription = if (soundRecording)
+                        "Stop recording and diagnose" else "Diagnose car sound",
+                    tint = Color.White, modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    when {
+                        soundAnalyzing -> "ORION is listening…"
+                        soundRecording -> "Stop  %.1fs".format(soundSeconds)
+                        else -> "Diagnose sound"
+                    },
+                    color = Color.White, fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
