@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.presentation.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -18,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -67,6 +70,9 @@ fun OrionLiveView(
     }
     val imageCapture = remember { ImageCapture.Builder().build() }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var torchOn by remember { mutableStateOf(false) }
+    var hasFlashUnit by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val future = ProcessCameraProvider.getInstance(context)
@@ -78,10 +84,14 @@ fun OrionLiveView(
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 provider?.unbindAll()
-                provider?.bindToLifecycle(
+                camera = provider?.bindToLifecycle(
                     lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
                     preview, imageCapture
                 )
+                hasFlashUnit = camera?.cameraInfo?.hasFlashUnit() == true
+                if (torchOn && hasFlashUnit) {
+                    camera?.cameraControl?.enableTorch(true)
+                }
             }.onFailure { cameraError = it.message }
         }, ContextCompat.getMainExecutor(context))
 
@@ -105,6 +115,7 @@ fun OrionLiveView(
         }
         onDispose {
             frameCapture.capture = null
+            runCatching { camera?.cameraControl?.enableTorch(false) }
             runCatching { provider?.unbindAll() }
         }
     }
@@ -129,14 +140,40 @@ fun OrionLiveView(
                 fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp
             )
         }
-        Box(
-            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                .size(34.dp).clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable { onClose() },
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Filled.Close, contentDescription = "Close live view", tint = Color.White, modifier = Modifier.size(18.dp))
+            if (hasFlashUnit) {
+                Box(
+                    modifier = Modifier.size(34.dp).clip(CircleShape)
+                        .background(
+                            if (torchOn) Color(0xFF2DD4BF).copy(alpha = 0.92f)
+                            else Color.Black.copy(alpha = 0.55f)
+                        )
+                        .clickable {
+                            torchOn = !torchOn
+                            camera?.cameraControl?.enableTorch(torchOn)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (torchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+                        contentDescription = if (torchOn) "Turn flashlight off" else "Turn flashlight on",
+                        tint = if (torchOn) Color(0xFF04211C) else Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            Box(
+                modifier = Modifier.size(34.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable { onClose() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Close, contentDescription = "Close live view", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
         }
         if (cameraError != null) {
             Text(
