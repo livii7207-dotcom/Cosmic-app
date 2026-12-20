@@ -4,6 +4,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -41,9 +46,21 @@ class MainActivity : ComponentActivity() {
             AISTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.fillMaxSize()) {
+                        // App composes underneath the splash so the
+                        // exit is a pure crossfade (fade + slight
+                        // scale) into a ready home screen, not a
+                        // cold first composition after the splash.
                         AppNavigation()
                         var showSplash by remember { mutableStateOf(true) }
-                        if (showSplash) {
+                        AnimatedVisibility(
+                            visible = showSplash,
+                            exit = fadeOut(
+                                tween(450, easing = FastOutSlowInEasing)
+                            ) + scaleOut(
+                                targetScale = 0.985f,
+                                animationSpec = tween(450, easing = FastOutSlowInEasing)
+                            )
+                        ) {
                             SplashLogo(onDone = { showSplash = false })
                         }
                     }

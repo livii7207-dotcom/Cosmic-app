@@ -78,6 +78,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,6 +117,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -138,7 +140,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.launch
@@ -342,7 +346,15 @@ fun DashboardScreen(
                 initialValue = finiteOr(activePosition, safeTarget),
                 targetValue = safeTarget,
                 initialVelocity = safeVelocity,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f)
+                // Apple-like settle: near-critically damped,
+                // no visible bounce, small visibility
+                // threshold so it stops cleanly instead
+                // of micro-jittering around the card.
+                animationSpec = spring(
+                    dampingRatio = 0.92f,
+                    stiffness = 280f,
+                    visibilityThreshold = 0.001f
+                )
             ) { value, _ ->
                 if (value.isFinite()) activePosition = value
             }
@@ -1303,7 +1315,7 @@ private fun CoverCard(
                 )
             }
             .shadow(
-                elevation = 32.dp,
+                elevation = 20.dp,
                 shape = cardShape,
                 ambientColor = glowColor.copy(alpha = 0.45f),
                 spotColor = glowColor.copy(alpha = 0.65f)
@@ -1452,6 +1464,36 @@ private fun CoverCard(
     }
 }
 
+/** Process-wide cache so each tile artwork decodes exactly once. */
+private object TileArtworkCache {
+    private val cache = mutableMapOf<HomeModule, Bitmap?>()
+
+    fun peek(module: HomeModule): Bitmap? = synchronized(cache) { cache[module] }
+
+    fun load(
+        context: android.content.Context,
+        module: HomeModule
+    ): Bitmap? {
+        synchronized(cache) { cache[module]?.let { return it } }
+        val asset = when (module) {
+            HomeModule.SCAN -> "tile_scan.b64"
+            HomeModule.LIVE_DATA -> "tile_live_data.b64"
+            HomeModule.CONNECT -> "tile_adapter.b64"
+            HomeModule.PROGRAM_KEY -> "tile_keys.b64"
+            HomeModule.VIN_SEARCH -> "tile_vin.b64"
+            HomeModule.SETTINGS -> "tile_settings.b64"
+        }
+        val decoded = runCatching {
+            val encoded = context.assets.open(asset)
+                .bufferedReader().use { it.readText() }
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+        synchronized(cache) { cache[module] = decoded }
+        return decoded
+    }
+}
+
 // ── Realistic module icons — drawn to look like the real thing ──────────────
 
 @Composable
@@ -1470,21 +1512,19 @@ private fun ModuleIcon(
     // per-frame work. If an asset ever fails to decode, the old
     // drawn icon shows instead of a blank card.
     val context = LocalContext.current
-    val artwork = remember(module) {
-        val asset = when (module) {
-            HomeModule.SCAN -> "tile_scan.b64"
-            HomeModule.LIVE_DATA -> "tile_live_data.b64"
-            HomeModule.CONNECT -> "tile_adapter.b64"
-            HomeModule.PROGRAM_KEY -> "tile_keys.b64"
-            HomeModule.VIN_SEARCH -> "tile_vin.b64"
-            HomeModule.SETTINGS -> "tile_settings.b64"
+    // Decode off the main thread and cache process-wide. Six
+    // base64 tile decodes used to run during first composition
+    // (under the splash), competing with the splash animation
+    // and the first carousel frames. Drawn icon shows until the
+    // artwork lands, normally during the splash.
+    val artwork by produceState<Bitmap?>(
+        initialValue = TileArtworkCache.peek(module), module
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                TileArtworkCache.load(context, module)
+            }
         }
-        runCatching {
-            val encoded = context.assets.open(asset)
-                .bufferedReader().use { it.readText() }
-            val bytes = Base64.decode(encoded, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        }.getOrNull()
     }
     if (artwork != null) {
         Image(

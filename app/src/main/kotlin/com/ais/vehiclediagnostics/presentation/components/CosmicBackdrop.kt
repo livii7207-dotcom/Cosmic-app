@@ -16,7 +16,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +82,8 @@ private val BACKDROP_STARS: List<BackdropStar> = run {
 private object OrionNebulaCache {
     @Volatile private var bitmap: Bitmap? = null
 
+    fun peek(): Bitmap? = bitmap
+
     fun load(context: Context): Bitmap? {
         bitmap?.let { return it }
         return synchronized(this) {
@@ -117,7 +123,19 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
         // Real Orion Nebula photo, slow drift as a whole layer.
         // Scaled up slightly so the drift never shows an edge.
         val context = LocalContext.current
-        val nebula = remember { OrionNebulaCache.load(context) }
+        // Decode off the main thread: the 1620x2880 photo used to
+        // decode during first composition, under the splash, and
+        // that main-thread work is what made splash + transition
+        // feel laggy. Cached process-wide after first load.
+        val nebula by produceState<Bitmap?>(
+            initialValue = OrionNebulaCache.peek(), context
+        ) {
+            if (value == null) {
+                value = withContext(Dispatchers.IO) {
+                    OrionNebulaCache.load(context)
+                }
+            }
+        }
         if (nebula != null) {
             Image(
                 bitmap = nebula.asImageBitmap(),

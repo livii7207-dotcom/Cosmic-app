@@ -18,7 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -43,28 +43,35 @@ fun SplashLogo(onDone: () -> Unit) {
     val ringProgress = remember { Animatable(0f) }
     val wordAlpha = remember { Animatable(0f) }
     val tagAlpha = remember { Animatable(0f) }
-    val fadeOut = remember { Animatable(1f) }
-
+    // All three animations run in parallel with small staggers, and
+    // every animated value is read in the layer/draw phase only
+    // (graphicsLayer / Canvas), never in composition — reading
+    // alpha in composition recomposed the whole splash every frame.
+    // Exit fade/scale is owned by MainActivity's AnimatedVisibility
+    // so splash crossfades into the already-composed app.
     LaunchedEffect(Unit) {
         launch {
-            ringProgress.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+            ringProgress.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
         }
-        delay(100)
-        wordAlpha.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
-        delay(50)
-        tagAlpha.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
-        delay(900)
-        fadeOut.animateTo(0f, tween(350))
+        launch {
+            delay(80)
+            wordAlpha.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
+        }
+        launch {
+            delay(180)
+            tagAlpha.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
+        }
+        delay(2_150)
         onDone()
     }
 
     val violet = Color(0xFF7C6CFF)
     val cyan = Color(0xFF4DD8FF)
+    val ringBrush = remember { Brush.sweepGradient(listOf(violet, cyan, violet)) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .alpha(fadeOut.value)
             .background(Color(0xFF050508))
             .clickable { onDone() },
         contentAlignment = Alignment.Center
@@ -86,7 +93,7 @@ fun SplashLogo(onDone: () -> Unit) {
                 )
                 // Sweeping orbit arc
                 drawArc(
-                    brush = Brush.sweepGradient(listOf(violet, cyan, violet)),
+                    brush = ringBrush,
                     startAngle = -90f,
                     sweepAngle = 300f * ringProgress.value,
                     useCenter = false,
@@ -114,7 +121,7 @@ fun SplashLogo(onDone: () -> Unit) {
                 color = Color.White,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 8.sp,
-                modifier = Modifier.alpha(wordAlpha.value)
+                modifier = Modifier.graphicsLayer { alpha = wordAlpha.value }
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -123,7 +130,7 @@ fun SplashLogo(onDone: () -> Unit) {
                 color = violet,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 4.sp,
-                modifier = Modifier.alpha(tagAlpha.value)
+                modifier = Modifier.graphicsLayer { alpha = tagAlpha.value }
             )
         }
     }
