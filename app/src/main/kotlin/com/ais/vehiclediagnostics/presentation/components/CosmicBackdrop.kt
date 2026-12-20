@@ -136,9 +136,9 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (nebula != null) {
+        nebula?.let { nebulaBitmap ->
             Image(
-                bitmap = nebula.asImageBitmap(),
+                bitmap = nebulaBitmap.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 // Less occupancy (Liv): the nebula sits back —

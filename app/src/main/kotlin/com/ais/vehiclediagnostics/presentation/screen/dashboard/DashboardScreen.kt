@@ -1526,9 +1526,10 @@ private fun ModuleIcon(
             }
         }
     }
-    if (artwork != null) {
+    val artworkBitmap = artwork
+    if (artworkBitmap != null) {
         Image(
-            bitmap = artwork.asImageBitmap(),
+            bitmap = artworkBitmap.asImageBitmap(),
             contentDescription = module.title,
             contentScale = ContentScale.Crop,
             modifier = modifier
