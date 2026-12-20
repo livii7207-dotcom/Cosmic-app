@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.MonitorHeart
@@ -38,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -322,6 +324,17 @@ fun AssistantScreen(
                 isSpeaking = state.voiceState.isSpeaking,
                 onListen = { viewModel.toggleListen(it) }
             )
+            // Search animation: ORION's web search (Google Search
+            // grounding) runs inside the AI call, so while a
+            // search-style question is being answered, show the
+            // little searching row. It stops the moment the
+            // reply lands (isTyping flips false).
+            if (state.isTyping && looksLikeSearchQuestion(
+                    state.messages.lastOrNull()?.content.orEmpty()
+                )
+            ) {
+                OrionSearchingRow()
+            }
             if (isEmptyState) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -376,7 +389,9 @@ fun AssistantScreen(
             // Inline voice state — same chat, no other screen.
             val voice = state.voiceState
             if (voice.inputState == VoiceInputState.LISTENING ||
-                voice.isSpeaking || voice.errorMessage.isNotBlank()
+                voice.inputState == VoiceInputState.PROCESSING ||
+                voice.isSpeaking || voice.errorMessage.isNotBlank() ||
+                (state.isTyping && voice.recognizedText.isNotBlank())
             ) {
                 Row(
                     modifier = Modifier
@@ -403,9 +418,12 @@ fun AssistantScreen(
                             voice.errorMessage.isNotBlank() ->
                                 voice.errorMessage
                             voice.isSpeaking -> "ORION is speaking — tap the mic to interrupt"
+                            voice.inputState == VoiceInputState.PROCESSING ||
+                                state.isTyping ->
+                                "You said: " + voice.recognizedText
                             voice.recognizedText.isNotBlank() ->
                                 voice.recognizedText
-                            else -> "Listening… take your time, tap the mic when you're done"
+                            else -> "Listening… take your time, I'll send it when you finish"
                         },
                         color = Color.White,
                         fontSize = 14.sp,
@@ -540,6 +558,87 @@ private fun VoiceRoundButton(
             contentDescription = label,
             tint = CosmicColors.textPrimary,
             modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+/** Search-style question heuristic for the searching animation. */
+private fun looksLikeSearchQuestion(text: String): Boolean {
+    val t = text.lowercase()
+    return listOf(
+        "search", "look up", "lookup", "google", "latest", "current",
+        "today", "news", "price", "cost", "near me", "nearby",
+        "weather", "recall", "tsb", "how much", "where can i",
+        "who sells", "in stock", "hours", "open now", "2025", "2026"
+    ).any { it in t }
+}
+
+/**
+ * Little ORION searching animation: a magnifier orbiting a violet
+ * ring with pulsing dots, Cosmic style. Layer/draw-phase only —
+ * no recomposition per frame. Shown only while searching.
+ */
+@Composable
+private fun OrionSearchingRow() {
+    val transition = rememberInfiniteTransition(label = "orion_search")
+    val orbit = transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing)
+        ),
+        label = "search_orbit"
+    )
+    val pulse = transition.animateFloat(
+        initialValue = 0.35f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700, easing = LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "search_pulse"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF171A2E).copy(alpha = 0.92f))
+            .border(1.dp, Color(0xFF7C6CFF).copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawArc(
+                    color = Color(0xFF7C6CFF).copy(alpha = 0.25f),
+                    startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                    style = Stroke(width = 2.5f)
+                )
+                drawArc(
+                    color = Color(0xFF4DD8FF),
+                    startAngle = orbit.value, sweepAngle = 110f,
+                    useCenter = false,
+                    style = Stroke(width = 2.5f)
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = "ORION is searching",
+                tint = Color(0xFFB388FF),
+                modifier = Modifier
+                    .size(17.dp)
+                    .graphicsLayer {
+                        val a = Math.toRadians(orbit.value.toDouble())
+                        translationX = (kotlin.math.cos(a) * 3f).toFloat()
+                        translationY = (kotlin.math.sin(a) * 3f).toFloat()
+                    }
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "ORION is searching…",
+            color = Color.White,
+            fontSize = 14.sp,
+            modifier = Modifier.graphicsLayer { alpha = 0.55f + 0.45f * pulse.value }
         )
     }
 }

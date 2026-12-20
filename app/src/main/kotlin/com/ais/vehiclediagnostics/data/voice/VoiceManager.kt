@@ -1,6 +1,8 @@
 package com.ais.vehiclediagnostics.data.voice
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -51,6 +53,8 @@ class VoiceManager @Inject constructor(
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsInitializing = false
+    private var pendingSpeech: String? = null
     @Volatile private var intentionalStop = false
     // Patient listening: a session stays open through pauses.
     // Recognizer silence/no-match errors restart it seamlessly;
@@ -67,14 +71,18 @@ class VoiceManager @Inject constructor(
             val heardSpeech = accumulatedText.isNotBlank() ||
                 _voiceState.value.recognizedText.isNotBlank()
             val silentFor = now - maxOf(lastSpeechAt, sessionStartedAt)
-            // 10s of quiet after speech, 25s to start talking.
-            if ((heardSpeech && silentFor > 10_000) ||
+            // Endpoint detection: she never has to press a button
+            // to send. 4s of quiet after speech = she finished
+            // (patient through mid-thought pauses, recognizer
+            // restarts keep partials flowing and reset this clock);
+            // 25s to start talking at all.
+            if ((heardSpeech && silentFor > 4_000) ||
                 (!heardSpeech && now - sessionStartedAt > 25_000)
             ) {
                 finishListening()
                 return
             }
-            mainHandler.postDelayed(this, 1_000)
+            mainHandler.postDelayed(this, 250)
         }
     }
 
@@ -105,16 +113,37 @@ class VoiceManager @Inject constructor(
     }
 
     private fun initTTS() {
-        textToSpeech = TextToSpeech(context) { status ->
-            runCatching { onTtsInit(status) }
+        if (ttsInitializing || ttsReady) return
+        ttsInitializing = true
+        // TextToSpeech must be created on the main thread; init
+        // used to run wherever Hilt built this singleton, and a
+        // failed init was never retried — speak() then silently
+        // did nothing forever. That is "can't hear ORION".
+        mainHandler.post {
+            runCatching {
+                textToSpeech = TextToSpeech(context) { status ->
+                    mainHandler.post { runCatching { onTtsInit(status) } }
+                }
+            }.onFailure {
+                ttsInitializing = false
+                _voiceState.value = _voiceState.value.copy(
+                    errorMessage = "ORION voice isn't available on this phone — replies still show as text."
+                )
+            }
         }
     }
 
     private fun onTtsInit(status: Int) {
         run {
+            ttsInitializing = false
             if (status == TextToSpeech.SUCCESS) {
                 textToSpeech?.let { tts ->
-                    tts.language = Locale.US
+                    val langResult = tts.setLanguage(Locale.US)
+                    if (langResult == TextToSpeech.LANG_MISSING_DATA ||
+                        langResult == TextToSpeech.LANG_NOT_SUPPORTED
+                    ) {
+                        tts.setLanguage(Locale.getDefault())
+                    }
 
                     val allVoices = tts.voices?.toList() ?: emptyList()
                     val englishVoices = allVoices.filter { it.locale.language == "en" }
@@ -127,8 +156,15 @@ class VoiceManager @Inject constructor(
                     val qualityPatterns = listOf("wavenet", "neural", "enhanced", "premium")
 
                     var selectedVoice: android.speech.tts.Voice? = null
+                    // Offline voices first: a network voice speaks
+                    // silence when the connection drops.
+                    val offlineVoices = englishVoices.filter {
+                        !it.isNetworkConnectionRequired
+                    }
                     for (pattern in femalePatterns) {
-                        selectedVoice = englishVoices.firstOrNull {
+                        selectedVoice = offlineVoices.firstOrNull {
+                            it.name.contains(pattern, ignoreCase = true)
+                        } ?: englishVoices.firstOrNull {
                             it.name.contains(pattern, ignoreCase = true)
                         }
                         if (selectedVoice != null) break
@@ -151,14 +187,23 @@ class VoiceManager @Inject constructor(
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
 
+                    pendingSpeech?.let { queued ->
+                        pendingSpeech = null
+                        mainHandler.post { speak(queued) }
+                    }
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = true)
                         }
                         override fun onDone(utteranceId: String) {
-                            _voiceState.value = _voiceState.value.copy(isSpeaking = false)
-                            audioManager?.abandonAudioFocusRequest(audioFocusRequest)
-                            onSpeakingComplete?.invoke()
+                            // Callback arrives off the main thread;
+                            // onSpeakingComplete starts the recognizer,
+                            // which must run on main or it fails silently.
+                            mainHandler.post {
+                                _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+                                audioManager?.abandonAudioFocusRequest(audioFocusRequest)
+                                onSpeakingComplete?.invoke()
+                            }
                         }
                         override fun onError(utteranceId: String) {
                             _voiceState.value = _voiceState.value.copy(isSpeaking = false)
@@ -309,16 +354,36 @@ class VoiceManager @Inject constructor(
      * of the old silent no-op.
      */
     fun startListening() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { startListening() }
+            return
+        }
         if (_voiceState.value.inputState == VoiceInputState.LISTENING) return
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            _voiceState.value = _voiceState.value.copy(
+                inputState = VoiceInputState.IDLE,
+                errorMessage = "Microphone permission needed — allow it and tap the mic again."
+            )
+            return
+        }
         intentionalStop = false
         keepListening = true
         accumulatedText = ""
         sessionStartedAt = System.currentTimeMillis()
         lastSpeechAt = sessionStartedAt
+        val wasSpeaking = _voiceState.value.isSpeaking
         stopSpeaking()
         mainHandler.removeCallbacks(silenceCheck)
-        mainHandler.postDelayed(silenceCheck, 1_000)
-        startRecognizer()
+        mainHandler.postDelayed(silenceCheck, 250)
+        // Brief gap after TTS so the recognizer does not hear
+        // ORION's own tail and transcribe him instead of her.
+        if (wasSpeaking) {
+            mainHandler.postDelayed({ startRecognizer() }, 300)
+        } else {
+            startRecognizer()
+        }
     }
 
     private fun startRecognizer() {
@@ -343,7 +408,8 @@ class VoiceManager @Inject constructor(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.US.toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask ORION...")
@@ -390,7 +456,9 @@ class VoiceManager @Inject constructor(
         runCatching { speechRecognizer?.cancel() }
         accumulatedText = ""
         _voiceState.value = _voiceState.value.copy(
-            inputState = VoiceInputState.IDLE, rmsLevel = 0f,
+            inputState = if (text.isNotBlank()) VoiceInputState.PROCESSING
+                else VoiceInputState.IDLE,
+            rmsLevel = 0f,
             recognizedText = text, errorMessage = ""
         )
         if (text.isNotBlank()) onSpeechResult?.invoke(text)
@@ -412,25 +480,58 @@ class VoiceManager @Inject constructor(
     }
 
     fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
-        if (!ttsReady) {
-            // TTS absent/not ready: still fire completion so voice
-            // chat can return to listening instead of hanging.
-            onSpeakingComplete?.invoke()
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { speak(text, queueMode) }
             return
         }
-        runCatching { audioManager?.requestAudioFocus(audioFocusRequest) }
         val spoken = text.toSpeakable()
         if (spoken.isBlank()) {
             onSpeakingComplete?.invoke()
             return
         }
-        val result = runCatching {
-            textToSpeech?.speak(spoken, queueMode, null, UUID.randomUUID().toString())
-        }.getOrNull()
-        if (result != TextToSpeech.SUCCESS) {
-            _voiceState.value = _voiceState.value.copy(isSpeaking = false)
-            onSpeakingComplete?.invoke()
+        if (!ttsReady) {
+            // Queue it and (re)try init instead of silently
+            // dropping ORION's voice. Spoken as soon as TTS is up.
+            pendingSpeech = spoken
+            initTTS()
+            return
         }
+        runCatching { audioManager?.requestAudioFocus(audioFocusRequest) }
+        // Chunk long replies at sentence boundaries so nothing
+        // past the old 400-char cut is lost.
+        val chunks = spoken.chunkedSentences()
+        var result: Int? = TextToSpeech.SUCCESS
+        chunks.forEachIndexed { index, chunk ->
+            val mode = if (index == 0) queueMode else TextToSpeech.QUEUE_ADD
+            val r = runCatching {
+                textToSpeech?.speak(chunk, mode, null, UUID.randomUUID().toString())
+            }.getOrNull()
+            if (r != TextToSpeech.SUCCESS) result = r
+        }
+        if (result != TextToSpeech.SUCCESS) {
+            ttsReady = false
+            pendingSpeech = spoken
+            initTTS()
+            _voiceState.value = _voiceState.value.copy(
+                isSpeaking = false,
+                errorMessage = "ORION voice hiccup — retrying. Reply is in the chat as text."
+            )
+        }
+    }
+
+    private fun String.chunkedSentences(maxLen: Int = 350): List<String> {
+        if (length <= maxLen) return listOf(this)
+        val chunks = mutableListOf<String>()
+        var rest = this
+        while (rest.length > maxLen) {
+            val window = rest.take(maxLen)
+            val cut = window.lastIndexOfAny(charArrayOf('.', '!', '?', ','))
+                .takeIf { it > 80 } ?: maxLen - 1
+            chunks += rest.take(cut + 1).trim()
+            rest = rest.drop(cut + 1).trim()
+        }
+        if (rest.isNotBlank()) chunks += rest
+        return chunks
     }
 
     private fun String.toSpeakable(): String {
@@ -450,10 +551,7 @@ class VoiceManager @Inject constructor(
             .replace("\n", " ")
             .replace(Regex("  +"), " ")
             .trim()
-        if (cleaned.length <= 400) return cleaned
-        val candidate = cleaned.take(400)
-        val lastBoundary = candidate.lastIndexOfAny(charArrayOf('.', '!', '?'))
-        return if (lastBoundary > 80) candidate.take(lastBoundary + 1) else candidate
+        return cleaned
     }
 
     fun stopSpeaking() {

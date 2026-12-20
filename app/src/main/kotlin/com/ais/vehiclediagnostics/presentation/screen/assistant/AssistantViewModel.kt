@@ -129,12 +129,16 @@ class AssistantViewModel @Inject constructor(
             _uiState.update {
                 it.copy(inputText = recognized, voiceCaption = recognized)
             }
-            sendMessage()
+            // Her words land in chat as a normal user message
+            // (sendMessage posts it), and ORION is told this was
+            // spoken so he acknowledges what she said first.
+            sendMessage(voiceTurn = true)
         }
         // Two-way voice chat: when ORION finishes speaking and the
         // voice screen is still open, listen again automatically —
         // Liv just keeps talking, no hunting for the mic button.
         voiceManager.onSpeakingComplete = {
+            _uiState.update { it.copy(speakingMessageId = null) }
             if (_uiState.value.voiceChatActive && !_uiState.value.isMuted) {
                 voiceManager.startListening()
             }
@@ -309,7 +313,7 @@ class AssistantViewModel @Inject constructor(
         _uiState.update { it.copy(inputText = text) }
     }
 
-    fun sendMessage(overrideText: String? = null) {
+    fun sendMessage(overrideText: String? = null, voiceTurn: Boolean = false) {
         val text = (overrideText ?: _uiState.value.inputText).trim()
         if (text.isBlank()) return
 
@@ -335,7 +339,12 @@ class AssistantViewModel @Inject constructor(
             // any throw here crashed the app on send.
             if (handleLocalIntent(text, userAlreadyPosted = true)) return@launchGuarded
             val metrics = _uiState.value.liveMetrics
-            val messageForAI = if (metrics.isNotEmpty()) {
+            val voicePrefix = if (voiceTurn) {
+                "[Voice turn: Liv spoke this aloud. First briefly " +
+                    "acknowledge what she said in one short sentence, " +
+                    "then reply naturally. Keep it conversational.]\n\n"
+            } else ""
+            val messageForAI = voicePrefix + if (metrics.isNotEmpty()) {
                 val prefix = "[Live OBD: ${metrics.entries.joinToString(", ") { "${it.key}: ${it.value}" }}]"
                 "$prefix\n\n$text"
             } else text
