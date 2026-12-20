@@ -61,7 +61,6 @@ data class LiveSoundDiagnosisUi(
     val partsCost: String = "",
     val totalCost: String = "",
     val waitEstimate: String = "",
-    val buyerGuidance: String = "",
     val vehicleLabel: String = ""
 )
 
@@ -1779,7 +1778,7 @@ class AssistantViewModel @Inject constructor(
                             "view. Never pin a part you cannot see."
                     )
                 }
-                appendLine("Reply with exactly these eleven lines, then the pin line if any:")
+                appendLine("Reply with exactly these ten lines, then the pin line if any:")
                 appendLine("PART: <part name, plain words>")
                 appendLine("PLAIN: <one or two short sentences: what it is and what it does>")
                 appendLine("CONFIDENCE: <low, medium or high, plus a percent>")
@@ -1802,7 +1801,12 @@ class AssistantViewModel @Inject constructor(
                 appendLine("PARTS_COST: <estimate range in USD for parts only>")
                 appendLine("TOTAL_COST: <estimate range in USD, parts + labor at an independent shop>")
                 appendLine("WAIT: <how long it can likely wait as a range, e.g. days to a few weeks, plus what makes it urgent; say cannot predict if true>")
-                appendLine("BUYER: <buy, negotiate, or walk away, plus the price/condition reason in one short sentence>")
+                appendLine(
+                    "Information only: do not tell the user whether to " +
+                        "buy, negotiate, or walk away, do not influence " +
+                        "their decision, and do not speak for them to a " +
+                        "seller or anyone else. The user decides."
+                )
             }
             val result = kotlinx.coroutines.withTimeoutOrNull(90_000) {
                 aiRepository.diagnoseBySoundAndImage(wav, frame, prompt)
@@ -1838,7 +1842,6 @@ class AssistantViewModel @Inject constructor(
                     partsCost = field("PARTS_COST"),
                     totalCost = field("TOTAL_COST"),
                     waitEstimate = field("WAIT"),
-                    buyerGuidance = field("BUYER"),
                     vehicleLabel = vehicleLabel +
                         if (mileage.isNotBlank()) " · $mileage" else " · mileage unknown"
                 )
@@ -1861,7 +1864,7 @@ class AssistantViewModel @Inject constructor(
                         appendLine("Check first: ${diagnosis.checkNext}")
                     }
                     appendLine("")
-                    appendLine("Used-car buyer report (estimates, not quotes):")
+                    appendLine("Used-car cost report — information only, estimates not quotes. The decision is yours:")
                     appendLine("Vehicle: ${diagnosis.vehicleLabel}")
                     if (diagnosis.severity.isNotBlank()) {
                         appendLine("Severity: ${diagnosis.severity}")
@@ -1874,9 +1877,6 @@ class AssistantViewModel @Inject constructor(
                     }
                     if (diagnosis.waitEstimate.isNotBlank()) {
                         appendLine("How long it can wait: ${diagnosis.waitEstimate}")
-                    }
-                    if (diagnosis.buyerGuidance.isNotBlank()) {
-                        appendLine("Buyer call: ${diagnosis.buyerGuidance}")
                     }
                     appendLine(
                         "Ranges only — a shop quote and inspection " +
@@ -1917,7 +1917,7 @@ class AssistantViewModel @Inject constructor(
                                     "I could not pin it in that frame; " +
                                         "the 3D card shows where it sits. "
                                 } +
-                                "Buyer report, estimates only: " +
+                                "Cost report, estimates only: " +
                                 if (diagnosis.totalCost.isNotBlank()) {
                                     "total repair ${diagnosis.totalCost}. "
                                 } else "" +
@@ -1925,9 +1925,7 @@ class AssistantViewModel @Inject constructor(
                                     "How long it can wait: " +
                                         "${diagnosis.waitEstimate}. "
                                 } else "" +
-                                if (diagnosis.buyerGuidance.isNotBlank()) {
-                                    "Buyer call: ${diagnosis.buyerGuidance}"
-                                } else ""
+                                "Information only. The decision is yours."
                         )
                     }
                 } else {

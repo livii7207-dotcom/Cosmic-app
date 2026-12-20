@@ -765,7 +765,7 @@ private fun LiveSoundResultCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "Used-car buyer report — estimates, not quotes",
+            "Used-car cost report — information only, estimates not quotes",
             color = Color(0xFF2DD4BF), fontSize = 14.sp,
             fontWeight = FontWeight.Bold
         )
@@ -795,16 +795,11 @@ private fun LiveSoundResultCard(
                 color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.padding(top = 4.dp))
         }
-        if (result.buyerGuidance.isNotBlank()) {
-            Text("Buyer call: ${result.buyerGuidance}",
-                color = Color(0xFFF59E0B), fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 6.dp))
-        }
         Text(
             "Ranges only — a shop quote and inspection decide the " +
                 "real number. No exact breakdown date can be " +
-                "predicted from a noise.",
+                "predicted from a noise. Cosmic provides information " +
+                "only; the decision is yours.",
             color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp,
             modifier = Modifier.padding(top = 4.dp)
         )
