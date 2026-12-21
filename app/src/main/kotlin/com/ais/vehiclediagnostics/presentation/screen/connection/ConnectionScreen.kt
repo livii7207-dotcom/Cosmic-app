@@ -72,7 +72,9 @@ import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.OrbState
 import com.ais.vehiclediagnostics.presentation.components.FloatingBackButton
+import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
+import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
@@ -117,19 +119,19 @@ fun ConnectionScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF160B36), Color(0xFF05060F), Color(0xFF071826))))
+            .then(if (LocalEmbeddedModule.current) Modifier else Modifier.background(Brush.verticalGradient(listOf(Color(0xFF160B36), Color(0xFF05060F), Color(0xFF071826)))))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding().navigationBarsPadding()
+                .then(if (LocalEmbeddedModule.current) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = if (LocalEmbeddedModule.current) 6.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            Spacer(modifier = Modifier.height(52.dp))
+            Spacer(modifier = Modifier.height(if (LocalEmbeddedModule.current) 2.dp else 52.dp))
             AppLogoSection()
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -278,8 +280,7 @@ private fun AppLogoSection() {
         Text(
             text = "Connect Adapter",
             color = Color.White,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.ExtraBold,
+            style = com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle.copy(fontSize = 30.sp, lineHeight = 34.sp),
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
@@ -657,11 +658,11 @@ private fun DisconnectedContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AdapterPhoneIllustration(modifier = Modifier.fillMaxWidth().height(220.dp))
+        FloatingHero("hero_connect", Color(0xFF38BDF8), Modifier.staggerIn(0), 232.dp)
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) { Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFF5A623))); Spacer(Modifier.width(9.dp)); Text(text = "No adapter connected", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(8.dp))
-        Text(text = "Plug your adapter into the OBD-II port, turn the ignition on, then scan.", color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text(text = "Plug your adapter in, turn ignition on, then scan.", color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         TextButton(onClick = { showPortGuide = !showPortGuide }) { Text(text = "Where is my OBD-II port?", color = Color(0xFF38BDF8), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         if (showPortGuide) { Text(text = "Usually under the dashboard on the driver's side, near the steering column or pedals. Look for a 16-pin trapezoid socket.", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp, textAlign = TextAlign.Center); Spacer(Modifier.height(10.dp)) }

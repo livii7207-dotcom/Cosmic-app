@@ -46,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,7 +65,10 @@ import com.ais.vehiclediagnostics.domain.model.ScanResult
 import com.ais.vehiclediagnostics.domain.model.Urgency
 import com.ais.vehiclediagnostics.presentation.components.CosmicRing
 import com.ais.vehiclediagnostics.presentation.components.GradientPrimaryButton
+import androidx.compose.ui.graphics.Color
+import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 
@@ -112,6 +114,7 @@ fun DiagnosticsScreen(
             orionHint = firstCode?.let { "Ask ORION about $it…" }
                 ?: "Ask ORION anything…"
         ) {
+            FloatingHero("hero_scan", Color(0xFFF59E0B), Modifier.staggerIn(0), 252.dp)
             Spacer(Modifier.height(14.dp))
 
             // ── Big ring ────────────────────────────────────────────

@@ -122,13 +122,13 @@ fun ModuleScaffold(
                 horizontalArrangement = if (embedded) Arrangement.Center else Arrangement.Start,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(if (embedded) 62.dp else 44.dp)
                     .padding(start = if (embedded) 0.dp else 56.dp)
             ) {
                 Column(horizontalAlignment = if (embedded) Alignment.CenterHorizontally else Alignment.Start) {
                     Text(
                         title,
-                        style = CosmicCardTitleStyle,
+                        style = if (embedded) CosmicCardTitleStyle.copy(fontSize = 30.sp, lineHeight = 34.sp) else CosmicCardTitleStyle,
                         color = CosmicTokens.TextPrimary,
                         maxLines = 1
                     )
@@ -222,7 +222,7 @@ fun ModuleStatusRow(
     onClick: (() -> Unit)? = null
 ) {
     Row(
-        modifier = Modifier
+        modifier = Modifier.staggerIn((title.hashCode() and 3))
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(CosmicTokens.SmokedGlass)

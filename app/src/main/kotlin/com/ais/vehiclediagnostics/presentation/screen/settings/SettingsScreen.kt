@@ -39,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,7 +48,10 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import androidx.compose.ui.graphics.Color
+import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
@@ -93,6 +95,7 @@ fun SettingsScreen(
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION anything…"
     ) {
+        FloatingHero("hero_settings", Color(0xFFCBD5E1), Modifier.staggerIn(0), 132.dp)
         Spacer(Modifier.height(14.dp))
 
         // ── OBD-II Adapter ────────────────────────────────────────────

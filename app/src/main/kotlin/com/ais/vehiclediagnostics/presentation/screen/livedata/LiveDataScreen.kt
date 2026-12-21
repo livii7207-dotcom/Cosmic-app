@@ -51,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -69,7 +68,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
+import androidx.compose.ui.graphics.Color
+import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
 import kotlin.math.sin
@@ -126,7 +128,9 @@ fun LiveDataScreen(
 
         when (state.displayMode) {
             LiveDataDisplayMode.GAUGES -> {
-                RpmGauge(
+                if (state.activeParameters[PID.ENGINE_RPM] == null) {
+                    FloatingHero("hero_live", Color(0xFF10B981), Modifier.staggerIn(0), 286.dp)
+                } else RpmGauge(
                     param = state.activeParameters[PID.ENGINE_RPM],
                     modifier = Modifier
                         .widthIn(max = 320.dp)

@@ -77,7 +77,9 @@ import com.ais.vehiclediagnostics.domain.model.StartAuthorizationState
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierCard
 import com.ais.vehiclediagnostics.presentation.components.BlankKeyGuidanceCard
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
+import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.components.rememberPressScaleModifier
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
@@ -171,7 +173,7 @@ fun SecurityScreen(
         orionHint = "Ask ORION about keys…"
     ) {
         Spacer(Modifier.height(10.dp))
-        KeyFobHero(ledColor = handshakeColor)
+        FloatingHero("hero_key", SecurityViolet, Modifier.staggerIn(0), 238.dp)
 
         // Coverage one-liner + info (full honesty text) + refresh.
         Row(
@@ -270,12 +272,12 @@ fun SecurityScreen(
         // yet proven on a real car.
         ModuleStatusRow(
             title = "Add a Key Yourself",
-            detail = "Manufacturer onboard procedures",
+            detail = "No adapter · GM · Ford · Chrysler · Mazda",
             color = SecurityViolet,
             onClick = { navController.navigate("onboardkey") }
         )
         Text(
-            text = "Requires an STN-based Full-tier adapter (e.g., OBDLink MX+) for UDS security access.",
+            text = "Diagnostics adapter · read-only for keys\nNeeds full-tier STN hardware (e.g. OBDLink MX+).",
             color = Color(0xFF94A3B8),
             fontSize = 12.sp,
             lineHeight = 17.sp,

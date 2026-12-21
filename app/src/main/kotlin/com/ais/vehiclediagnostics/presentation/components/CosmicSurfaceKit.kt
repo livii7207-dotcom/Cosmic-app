@@ -5,7 +5,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,6 +34,12 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +52,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -296,6 +310,9 @@ fun SlimOrbitalGaugeArc(
             drawPath(path = tri, color = accentColor)
         }
 
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 2.dp, bottom = 3.dp)) {
+            repeat(3) { i -> Box(Modifier.size(if (i == 0) 7.dp else 6.dp).clip(CircleShape).background(if (i == 0) accentColor else Color.White.copy(alpha = 0.32f))) }
+        }
         AnimatedContent(
             targetState = Pair(hudKey, stats),
             transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
@@ -451,4 +468,34 @@ fun LivePillButton(label: String, accent: Color, modifier: Modifier = Modifier, 
 @Composable
 fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Box(Modifier.width(42.dp).height(4.dp).clip(CircleShape).background(accent.copy(alpha=0.75f)))}
+}
+
+/** Staggered fade/slide entrance for floating-page sections. */
+@Composable
+fun Modifier.staggerIn(index: Int): Modifier {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(index * 70L); shown = true }
+    val p by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = 300f), label = "stagger$index")
+    return this.graphicsLayer { alpha = p; translationY = (1f - p) * 42f; scaleX = 0.97f + 0.03f * p; scaleY = 0.97f + 0.03f * p }
+}
+
+/** IRL hero art cropped from Liv's exact target images (assets/<name>.b64). */
+@Composable
+fun FloatingHero(asset: String, accent: Color, modifier: Modifier = Modifier, height: Dp = 218.dp) {
+    val context = LocalContext.current
+    val bmp by produceState<android.graphics.Bitmap?>(null, asset) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val enc = context.assets.open("$asset.b64").bufferedReader().use { it.readText() }
+                val bytes = android.util.Base64.decode(enc, android.util.Base64.DEFAULT)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+    val image = bmp
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(18.dp))) {
+        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.Transparent))))
+    }
 }

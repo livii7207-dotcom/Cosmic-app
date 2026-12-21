@@ -189,6 +189,7 @@ fun DashboardScreen(
 
     val carouselPos = remember { Animatable(0f) }
     var expandedModule by remember { mutableStateOf<HomeModule?>(null) }
+    var lastExpandedModule by remember { mutableStateOf<HomeModule?>(null) }
     var isOrionExpanded by remember { mutableStateOf(false) }
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
@@ -308,10 +309,10 @@ fun DashboardScreen(
                         val module = modules[idx]
                         val offset = wrappedOffset(idx, carouselPos.value, count)
                         val absOff = abs(offset)
-                        if (absOff > 2.2f) continue
+                        if (absOff > 1.55f) continue
 
                         val scale = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
-                        val cardAlpha = (1f - absOff * 0.34f).coerceIn(0.28f, 1f)
+                        val cardAlpha = (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
                         val rotY = (-offset * 22f).coerceIn(-36f, 36f)
 
                         CoverCard(
@@ -335,7 +336,7 @@ fun DashboardScreen(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     // Bug #3 fix: rotate to center first; centered tap opens ACTUAL screen
                                     if (absOff < 0.25f) {
-                                        expandedModule = module
+                                        lastExpandedModule = module; expandedModule = module
                                     } else {
                                         centreOnModule(module)
                                     }
@@ -396,11 +397,11 @@ fun DashboardScreen(
                         val module = modules[idx]
                         val offset = wrappedOffset(idx, carouselPos.value, count)
                         val absOff = abs(offset)
-                        if (absOff > 2.2f) continue
+                        if (absOff > 1.55f) continue
 
                         val baseScale = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
                         val rotY = (-offset * 22f).coerceIn(-36f, 36f)
-                        val cardAlpha = (1f - absOff * 0.34f).coerceIn(0.28f, 1f)
+                        val cardAlpha = (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
 
                         CoverCard(
                             module = module,
@@ -452,23 +453,23 @@ fun DashboardScreen(
                         },
                         onOpenDiagnostics = {
                             isOrionExpanded = false
-                            expandedModule = HomeModule.SCAN
+                            lastExpandedModule = HomeModule.SCAN; expandedModule = HomeModule.SCAN
                         },
                         onOpenVinScan = {
                             isOrionExpanded = false
-                            expandedModule = HomeModule.VIN_SEARCH
+                            lastExpandedModule = HomeModule.VIN_SEARCH; expandedModule = HomeModule.VIN_SEARCH
                         },
                         onOpenLiveData = {
                             isOrionExpanded = false
-                            expandedModule = HomeModule.LIVE_DATA
+                            lastExpandedModule = HomeModule.LIVE_DATA; expandedModule = HomeModule.LIVE_DATA
                         },
                         onOpenKeyProgrammer = {
                             isOrionExpanded = false
-                            expandedModule = HomeModule.PROGRAM_KEY
+                            lastExpandedModule = HomeModule.PROGRAM_KEY; expandedModule = HomeModule.PROGRAM_KEY
                         },
                         onOpenSettings = {
                             isOrionExpanded = false
-                            expandedModule = HomeModule.SETTINGS
+                            lastExpandedModule = HomeModule.SETTINGS; expandedModule = HomeModule.SETTINGS
                         }
                     )
                 }
@@ -492,8 +493,8 @@ fun DashboardScreen(
         // Bug #3 fix: Render ACTUAL live screen composable directly inside SpatialFloatingCard
         AnimatedVisibility(
             visible = expandedModule != null,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f),
-            exit = fadeOut() + scaleOut(targetScale = 0.92f),
+            enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 300f)) + scaleIn(spring(dampingRatio = 0.78f, stiffness = 260f), initialScale = 0.80f) + slideInVertically(spring(dampingRatio = 0.80f, stiffness = 260f)) { it / 7 },
+            exit = fadeOut(spring(dampingRatio = 0.90f, stiffness = 380f)) + scaleOut(spring(dampingRatio = 0.86f, stiffness = 340f), targetScale = 0.80f) + slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it / 7 },
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxSize()
@@ -501,7 +502,7 @@ fun DashboardScreen(
                 .navigationBarsPadding()
                 .padding(top = 56.dp, bottom = 74.dp)
         ) {
-            val module = expandedModule ?: return@AnimatedVisibility
+            val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
                 accentColor = module.accent,
                 onDismiss = { expandedModule = null },
