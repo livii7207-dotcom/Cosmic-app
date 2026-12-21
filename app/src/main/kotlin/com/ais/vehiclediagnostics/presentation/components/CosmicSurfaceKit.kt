@@ -1,11 +1,19 @@
 package com.ais.vehiclediagnostics.presentation.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,56 +35,108 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import kotlin.math.abs
 
 /**
- * CosmicSurfaceKit — shared share-matched surfaces (Gemini Canvas
- * "Cosmic Share-Matched Complete Kotlin Files").
- * Machined rectangles at 14dp, not pills; only the top gauge arc
- * and CTAs are fully rounded. AMOLED pure black underneath.
+ * Exact lightweight non-bold "Automotive Intelligence" wordmark:
+ * cyan 'A', light silver 'utomotive ', violet 'I', light silver 'ntelligence'.
  */
-val CosmicMachinedCorner: Dp = 14.dp
+fun automotiveIntelligenceLabel(): AnnotatedString = buildAnnotatedString {
+    withStyle(SpanStyle(color = CosmicTokens.AccentCyan, fontWeight = FontWeight.Normal)) { append("A") }
+    withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("utomotive ") }
+    withStyle(SpanStyle(color = CosmicTokens.AccentViolet, fontWeight = FontWeight.Normal)) { append("I") }
+    withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("ntelligence") }
+}
 
-/** Brushed-metal glass face: vertical base, diagonal sheen, accent edge. */
-fun Modifier.brushedMetalGlass(accentColor: Color, cornerRadius: Dp = CosmicMachinedCorner): Modifier = drawWithCache {
-    val face = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to Color(0xFF232839).copy(alpha = 0.97f),
-            0.45f to Color(0xFF12151F).copy(alpha = 0.96f),
-            1f to Color(0xFF05070C).copy(alpha = 0.98f)
-        )
+/**
+ * Heavy machined brushed metal-glass surface with horizontal metallic grain,
+ * diagonal liquid sheen, and glowing accent-tinted specular bevel rim.
+ */
+fun Modifier.brushedMetalGlass(
+    accentColor: Color,
+    cornerRadius: Dp = 14.dp
+): Modifier = this.drawWithCache {
+    val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+    val baseFill = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF141821).copy(alpha = 0.92f),
+            Color(0xFF0A0D13).copy(alpha = 0.95f),
+            Color(0xFF05070B).copy(alpha = 0.97f)
+        ),
+        start = Offset.Zero,
+        end = Offset(size.width, size.height)
     )
-    val sheen = Brush.linearGradient(
-        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, accentColor.copy(alpha = 0.10f))
+    val diagonalSheen = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.11f),
+            Color.Transparent,
+            accentColor.copy(alpha = 0.08f),
+            Color.Transparent
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(size.width, size.height * 0.85f)
     )
-    val edge = Brush.linearGradient(
-        colorStops = arrayOf(
-            0f to accentColor.copy(alpha = 0.90f),
-            0.5f to accentColor.copy(alpha = 0.35f),
-            1f to accentColor.copy(alpha = 0.90f)
-        )
+    val rimBrush = Brush.linearGradient(
+        colors = listOf(
+            accentColor.copy(alpha = 0.78f),
+            Color.White.copy(alpha = 0.40f),
+            accentColor.copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.12f)
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(size.width, size.height)
     )
+    val grainStep = 3.dp.toPx()
+    val strokePx = 1.dp.toPx()
+
     onDrawBehind {
-        val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
-        drawRoundRect(brush = face, cornerRadius = r)
-        drawRoundRect(brush = sheen, cornerRadius = r)
-        drawRoundRect(brush = edge, cornerRadius = r, style = Stroke(width = 1.5.dp.toPx()))
+        drawRoundRect(brush = baseFill, cornerRadius = r)
+        var y = grainStep
+        var idx = 0
+        while (y < size.height) {
+            val alpha = if (idx % 3 == 0) 0.032f else 0.014f
+            drawLine(
+                color = Color.White.copy(alpha = alpha),
+                start = Offset(1f, y),
+                end = Offset(size.width - 1f, y),
+                strokeWidth = 0.8f
+            )
+            y += grainStep
+            idx++
+        }
+        drawRoundRect(brush = diagonalSheen, cornerRadius = r)
+        drawRoundRect(
+            brush = rimBrush,
+            cornerRadius = r,
+            style = Stroke(width = strokePx)
+        )
     }
 }
 
-/** Soft accent reflection pooled under a floating slab. */
+/**
+ * Glossy obsidian floor reflection rendered immediately beneath a card slab.
+ * Chain BEFORE `.clip(...)` so the reflection extends outside the card bounds.
+ */
 fun Modifier.floorReflection(
     accentColor: Color,
     cornerRadius: Dp = 14.dp
@@ -80,104 +144,311 @@ fun Modifier.floorReflection(
     val h = 42.dp.toPx()
     val reflectionBrush = Brush.verticalGradient(
         colors = listOf(
-            accentColor.copy(alpha = 0.22f),
-            Color.White.copy(alpha = 0.08f),
+            accentColor.copy(alpha = 0.24f),
+            Color.White.copy(alpha = 0.09f),
             Color.Transparent
         ),
         startY = size.height,
         endY = size.height + h
     )
     val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+    val gap = 2.dp.toPx()
     onDrawBehind {
         drawRoundRect(
             brush = reflectionBrush,
-            topLeft = androidx.compose.ui.geometry.Offset(0f, size.height + 2.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size(size.width, h),
+            topLeft = Offset(0f, size.height + gap),
+            size = Size(size.width, h),
             cornerRadius = r
         )
     }
 }
 
-/** "Automotive Intelligence" with cyan A / violet I, per the share. */
-fun automotiveIntelText(): AnnotatedString = buildAnnotatedString {
-    withStyle(SpanStyle(color = CosmicTokens.AccentCyan, fontWeight = FontWeight.Normal)) { append("A") }
-    withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("utomotive ") }
-    withStyle(SpanStyle(color = CosmicTokens.AccentViolet, fontWeight = FontWeight.Normal)) { append("I") }
-    withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("ntelligence") }
-}
-
-/** 14dp machined action row used inside floating sheets. */
+/**
+ * Rectangular machined floating slab (14.dp corners) with top grabber pull-down
+ * to dismiss. Intentionally omits any back arrow button.
+ */
 @Composable
-fun CosmicActionRow(
-    icon: ImageVector,
-    title: String,
-    accent: Color,
+fun SpatialFloatingCard(
+    accentColor: Color,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    onClick: () -> Unit = {}
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(CosmicMachinedCorner))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(CosmicMachinedCorner))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .brushedMetalGlass(accentColor = accentColor, cornerRadius = 14.dp)
+            .pointerInput(Unit) {
+                var pulled = 0f
+                detectVerticalDragGestures(onDragStart = { pulled = 0f }) { _, dragAmount ->
+                    pulled += dragAmount
+                    if (pulled > 64f) onDismiss()
+                }
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = CosmicTokens.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            if (subtitle != null) {
-                Text(subtitle, color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .width(44.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.30f))
+                .clickable(onClick = onDismiss)
+        )
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+/**
+ * Full edge-to-edge glowing curved hairline gauge arc + calibrated micro-ticks,
+ * paired with an AnimatedContent cross-fade 3-stat strip keyed on [hudKey]
+ * (snapped module index) so status labels NEVER collide or double-render mid-swipe.
+ */
+@Composable
+fun SlimOrbitalGaugeArc(
+    hudKey: Any,
+    accentColor: Color,
+    stats: Triple<String, String, String>,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val startY = h * 0.90f
+            val controlY = -h * 0.32f
+
+            val arcPath = Path().apply {
+                moveTo(0f, startY)
+                quadraticTo(w * 0.5f, controlY, w, startY)
+            }
+
+            // Wide soft ambient halo
+            drawPath(
+                path = arcPath,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        accentColor.copy(alpha = 0.22f),
+                        accentColor.copy(alpha = 0.45f),
+                        accentColor.copy(alpha = 0.22f),
+                        Color.Transparent
+                    )
+                ),
+                style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Crisp metallic glowing curved hairline
+            drawPath(
+                path = arcPath,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.04f),
+                        accentColor.copy(alpha = 0.85f),
+                        Color.White.copy(alpha = 0.96f),
+                        accentColor.copy(alpha = 0.85f),
+                        Color.White.copy(alpha = 0.04f)
+                    )
+                ),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Calibrated micro-ticks distributed smoothly across the curve
+            val tickCount = 31
+            for (i in 0 until tickCount) {
+                val t = i.toFloat() / (tickCount - 1)
+                val inv = 1f - t
+                val x = 2f * inv * t * (w * 0.5f) + t * t * w
+                val y = inv * inv * startY + 2f * inv * t * controlY + t * t * startY
+                val major = i % 5 == 0
+                val tickLen = if (major) 7.dp.toPx() else 3.5.dp.toPx()
+                val edgeFade = (1f - abs(t - 0.5f) * 1.65f).coerceIn(0.12f, 1f)
+                drawLine(
+                    color = (if (major) accentColor else Color.White)
+                        .copy(alpha = edgeFade * if (major) 0.90f else 0.42f),
+                    start = Offset(x, y + 2.dp.toPx()),
+                    end = Offset(x, y + 2.dp.toPx() + tickLen),
+                    strokeWidth = if (major) 1.5.dp.toPx() else 0.9.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Center peak indicator triangle
+            val peakX = w * 0.5f
+            val peakY = 0.25f * startY + 0.5f * controlY + 0.25f * startY
+            val tri = Path().apply {
+                moveTo(peakX, peakY - 2.dp.toPx())
+                lineTo(peakX - 4.5.dp.toPx(), peakY - 8.dp.toPx())
+                lineTo(peakX + 4.5.dp.toPx(), peakY - 8.dp.toPx())
+                close()
+            }
+            drawPath(path = tri, color = accentColor)
+        }
+
+        AnimatedContent(
+            targetState = Pair(hudKey, stats),
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
+            contentKey = { it.first },
+            label = "hud_stats_fade",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 2.dp)
+        ) { (_, currentStats) ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${currentStats.first}   |   ${currentStats.second}   |   ${currentStats.third}",
+                    color = Color(0xFFE2E8F0),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
 }
 
-/** Fully-rounded CTA pill (CTAs are the rounded exception). */
+/**
+ * Single reusable liquid-glass "Automotive Intelligence" capsule bar.
+ * Used at the bottom of Home/floating cards AND inside the ORION chat sheet
+ * (never shown twice simultaneously).
+ */
 @Composable
-fun LivePillButton(
-    label: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-    filled: Boolean = true,
-    onClick: () -> Unit = {}
+fun AutomotiveIntelCapsule(
+    onClick: () -> Unit,
+    onMicClick: () -> Unit,
+    onSwipeUp: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
-    Box(
+    val label = automotiveIntelligenceLabel()
+
+    val swipeModifier = if (onSwipeUp != null) {
+        Modifier.pointerInput(Unit) {
+            var dragged = 0f
+            detectVerticalDragGestures(onDragStart = { dragged = 0f }) { _, dragAmount ->
+                dragged += dragAmount
+                if (dragged < -28f) onSwipeUp()
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    Row(
         modifier = modifier
-            .height(44.dp)
+            .fillMaxWidth()
+            .height(54.dp)
             .clip(CircleShape)
-            .then(
-                if (filled) Modifier.background(accent)
-                else Modifier.border(1.dp, accent.copy(alpha = 0.65f), CircleShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF151924).copy(alpha = 0.90f),
+                        Color(0xFF0A0D14).copy(alpha = 0.94f)
+                    )
+                )
             )
+            .border(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        CosmicTokens.AccentCyan.copy(alpha = 0.78f),
+                        Color.White.copy(alpha = 0.25f),
+                        CosmicTokens.AccentViolet.copy(alpha = 0.78f)
+                    )
+                ),
+                shape = CircleShape
+            )
+            .then(swipeModifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center
+            .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            label,
-            color = if (filled) Color.Black else accent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
+        Icon(
+            imageVector = Icons.Default.AutoAwesome,
+            contentDescription = null,
+            tint = CosmicTokens.AccentCyan,
+            modifier = Modifier.size(18.dp)
         )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = 0.2.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onMicClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "Voice prompt",
+                tint = Color(0xFFCBD5E1),
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(CosmicTokens.AccentCyan, CosmicTokens.AccentViolet)
+                    )
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.ArrowUpward,
+                contentDescription = "Ask ORION",
+                tint = Color(0xFF04070D),
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
-/** Grabber for pull-down dismissal; no back arrow on floating sheets. */
+// Compatibility aliases for existing callers (exact file above unchanged).
+fun automotiveIntelText(): AnnotatedString = automotiveIntelligenceLabel()
+val CosmicMachinedCorner: Dp = 14.dp
+@Composable
+fun CosmicActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, accent: Color, modifier: Modifier = Modifier, subtitle: String? = null, onClick: () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha=0.05f)).border(1.dp, accent.copy(alpha=0.28f), RoundedCornerShape(14.dp)).clickable(onClick=onClick).padding(14.dp,12.dp), verticalAlignment=Alignment.CenterVertically) {
+        Icon(icon,null,tint=accent,modifier=Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) { Text(title,color=CosmicTokens.TextPrimary,fontSize=14.sp,fontWeight=FontWeight.SemiBold); if(subtitle!=null) Text(subtitle,color=CosmicTokens.TextSecondary,fontSize=12.sp) }
+    }
+}
+@Composable
+fun LivePillButton(label: String, accent: Color, modifier: Modifier = Modifier, filled: Boolean = true, onClick: () -> Unit = {}) {
+    Box(modifier.height(44.dp).clip(CircleShape).then(if(filled) Modifier.background(accent) else Modifier.border(1.dp,accent.copy(alpha=0.65f),CircleShape)).clickable(onClick=onClick).padding(horizontal=18.dp),contentAlignment=Alignment.Center){Text(label,color=if(filled)Color.Black else accent,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)}
+}
 @Composable
 fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .width(42.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.75f))
-        )
-    }
+    Box(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Box(Modifier.width(42.dp).height(4.dp).clip(CircleShape).background(accent.copy(alpha=0.75f)))}
 }
