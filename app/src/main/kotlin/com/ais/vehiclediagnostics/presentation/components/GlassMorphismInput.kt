@@ -40,12 +40,15 @@ fun InputBar(
     isListening: Boolean = false,
     partialText: String = "",
     liveViewOn: Boolean = false,
-    // "+" menu (left): Attachments / Live camera / Upload.
-    onAttachmentsClick: (() -> Unit)? = null,
+    // Sparkles menu (left): send media/files, live camera, create.
+    onPhotosClick: (() -> Unit)? = null,
+    onVideosClick: (() -> Unit)? = null,
+    onFilesClick: (() -> Unit)? = null,
     onLiveCameraClick: (() -> Unit)? = null,
-    onUploadClick: (() -> Unit)? = null
+    onCreateDiagramClick: (() -> Unit)? = null,
+    onCreateVideoClick: (() -> Unit)? = null
 ) {
-    var showPlusMenu by remember { mutableStateOf(false) }
+    var showSparkleMenu by remember { mutableStateOf(false) }
     val t = rememberInfiniteTransition(label = "input_glow")
 
     // Border glow is static alpha: animating it by delegate
@@ -87,12 +90,11 @@ fun InputBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // "+" on the left — little menu: Attachments, Live
-            // camera, Upload (pics, documents, videos). No separate
-            // camera/paperclip/speaker buttons in the bar (Liv).
+            // Sparkles on the left — send photos/videos/files,
+            // live camera, create diagram/video (Liv).
             Box {
                 IconButton(
-                    onClick = { showPlusMenu = true },
+                    onClick = { showSparkleMenu = true },
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
@@ -101,30 +103,33 @@ fun InputBar(
                     enabled = !isLoading
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Attachments, live camera and upload",
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = "Send photos, videos or files, live camera, create diagram or video",
                         tint = Color.White,
                         modifier = Modifier.size(24.dp)
                     )
                 }
                 DropdownMenu(
-                    expanded = showPlusMenu,
-                    onDismissRequest = { showPlusMenu = false }
+                    expanded = showSparkleMenu,
+                    onDismissRequest = { showSparkleMenu = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Attachments") },
-                        leadingIcon = {
-                            Icon(Icons.Default.AttachFile, contentDescription = null)
-                        },
-                        onClick = {
-                            showPlusMenu = false
-                            onAttachmentsClick?.invoke()
-                        }
+                        text = { Text("Send photos") },
+                        leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                        onClick = { showSparkleMenu = false; onPhotosClick?.invoke() }
                     )
                     DropdownMenuItem(
-                        text = {
-                            Text(if (liveViewOn) "Live camera: on" else "Live camera")
-                        },
+                        text = { Text("Send videos") },
+                        leadingIcon = { Icon(Icons.Default.VideoLibrary, contentDescription = null) },
+                        onClick = { showSparkleMenu = false; onVideosClick?.invoke() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Send files") },
+                        leadingIcon = { Icon(Icons.Default.AttachFile, contentDescription = null) },
+                        onClick = { showSparkleMenu = false; onFilesClick?.invoke() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (liveViewOn) "Live camera: on" else "Live camera") },
                         leadingIcon = {
                             Icon(
                                 if (liveViewOn) Icons.Default.Videocam
@@ -132,20 +137,17 @@ fun InputBar(
                                 contentDescription = null
                             )
                         },
-                        onClick = {
-                            showPlusMenu = false
-                            onLiveCameraClick?.invoke()
-                        }
+                        onClick = { showSparkleMenu = false; onLiveCameraClick?.invoke() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Upload pics, documents, videos") },
-                        leadingIcon = {
-                            Icon(Icons.Default.UploadFile, contentDescription = null)
-                        },
-                        onClick = {
-                            showPlusMenu = false
-                            onUploadClick?.invoke()
-                        }
+                        text = { Text("Create diagram") },
+                        leadingIcon = { Icon(Icons.Default.AccountTree, contentDescription = null) },
+                        onClick = { showSparkleMenu = false; onCreateDiagramClick?.invoke() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Create video") },
+                        leadingIcon = { Icon(Icons.Default.MovieCreation, contentDescription = null) },
+                        onClick = { showSparkleMenu = false; onCreateVideoClick?.invoke() }
                     )
                 }
             }

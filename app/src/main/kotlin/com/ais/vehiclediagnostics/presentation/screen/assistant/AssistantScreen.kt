@@ -181,7 +181,6 @@ fun AssistantScreen(
     // Attachments: pics, videos, PDFs/docs — copied into app
     // storage so chat history survives restart, then ORION
     // analyses them immediately (proactive, no follow-up needed).
-    var showAttachMenu by remember { mutableStateOf(false) }
     fun copyAttachments(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
@@ -241,49 +240,9 @@ fun AssistantScreen(
     val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
     ) { uris -> copyAttachments(uris) }
-    // "+" menu Upload: pics, documents and videos in one picker.
-    val uploadPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
-    ) { uris -> copyAttachments(uris) }
     val docPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> copyAttachments(uris) }
-    if (showAttachMenu) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showAttachMenu = false },
-            title = { Text("Attach for ORION") },
-            text = { Text("ORION will look at it right away and tell you what it sees.") },
-            confirmButton = {
-                Column {
-                    androidx.compose.material3.TextButton(onClick = {
-                        showAttachMenu = false; photoPicker.launch("image/*")
-                    }) { Text("Photos") }
-                    androidx.compose.material3.TextButton(onClick = {
-                        showAttachMenu = false; videoPicker.launch("video/*")
-                    }) { Text("Videos") }
-                    androidx.compose.material3.TextButton(onClick = {
-                        showAttachMenu = false
-                        docPicker.launch(
-                            arrayOf(
-                                "application/pdf", "text/plain", "text/csv",
-                                "text/markdown", "application/msword",
-                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                            )
-                        )
-                    }) { Text("PDF / documents") }
-                    androidx.compose.material3.TextButton(onClick = {
-                        showAttachMenu = false
-                        navController?.navigate("sounddiagnosis")
-                    }) { Text("Diagnose by Sound — record the noise") }
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { showAttachMenu = false }
-                ) { Text("Cancel") }
-            }
-        )
-    }
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
@@ -492,9 +451,42 @@ fun AssistantScreen(
                         else viewModel.sendMessage()
                     },
                     liveViewOn = liveViewOn,
-                    onAttachmentsClick = { showAttachMenu = true },
+                    onPhotosClick = { photoPicker.launch("image/*") },
+                    onVideosClick = { videoPicker.launch("video/*") },
+                    onFilesClick = {
+                        docPicker.launch(
+                            arrayOf(
+                                "application/pdf", "text/plain", "text/csv",
+                                "text/markdown", "application/msword",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "*/*"
+                            )
+                        )
+                    },
                     onLiveCameraClick = { toggleLiveView() },
-                    onUploadClick = { uploadPicker.launch("*/*") },
+                    onCreateDiagramClick = {
+                        val topic = state.inputText.trim()
+                        if (topic.isBlank()) {
+                            viewModel.updateInput("Create a diagram of ")
+                        } else {
+                            viewModel.sendMessage(
+                                "Create a labeled diagram of: $topic. " +
+                                    "Show the diagram card in this chat and explain each labeled part."
+                            )
+                        }
+                    },
+                    onCreateVideoClick = {
+                        val topic = state.inputText.trim()
+                        if (topic.isBlank()) {
+                            viewModel.updateInput("Create a video of ")
+                        } else {
+                            viewModel.sendMessage(
+                                "Create a video plan for: $topic. Cosmic cannot render video yet, " +
+                                    "so give me the exact scenes, shots, on-screen text, and spoken script " +
+                                    "in order, ready to record. Do not claim a video file was created."
+                            )
+                        }
+                    },
                     isLoading = state.isTyping,
                     onMicClick = onMicClick,
                     isSpeaking = state.voiceState.isSpeaking,
