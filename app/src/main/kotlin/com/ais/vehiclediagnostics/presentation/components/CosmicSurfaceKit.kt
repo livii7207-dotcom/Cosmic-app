@@ -121,7 +121,7 @@ fun CosmicActionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(CosmicMachinedCorner))
             .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(CosmicMachinedCorner))
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(CosmicMachinedCorner))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -152,7 +152,7 @@ fun LivePillButton(
             .clip(CircleShape)
             .then(
                 if (filled) Modifier.background(accent)
-                else Modifier.border(1.dp, accentColor.copy(alpha = 0.65f), CircleShape)
+                else Modifier.border(1.dp, accent.copy(alpha = 0.65f), CircleShape)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp),
@@ -177,7 +177,7 @@ fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {
                 .width(42.dp)
                 .height(4.dp)
                 .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.75f))
+                .background(accent.copy(alpha = 0.75f))
         )
     }
 }
