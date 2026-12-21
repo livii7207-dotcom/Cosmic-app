@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -225,7 +226,7 @@ fun DashboardScreen(
         scope.launch {
             carouselPos.animateTo(
                 targetValue = carouselPos.value + delta,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f)
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 240f)
             )
         }
     }
@@ -277,17 +278,17 @@ fun DashboardScreen(
                                 onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
                                     tracker.addPosition(change.uptimeMillis, change.position)
-                                    val deltaPos = -dragAmount / (size.width * 0.55f)
+                                    val deltaPos = -dragAmount / (size.width * 1.15f)
                                     scope.launch { carouselPos.snapTo(carouselPos.value + deltaPos) }
                                 },
                                 onDragEnd = {
                                     val vx = tracker.calculateVelocity().x
-                                    val momentum = (-vx / 2600f).coerceIn(-1.5f, 1.5f)
+                                    val momentum = (-vx / 5200f).coerceIn(-0.65f, 0.65f)
                                     val target = (carouselPos.value + momentum).roundToInt().toFloat()
                                     scope.launch {
                                         carouselPos.animateTo(
                                             targetValue = target,
-                                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 300f)
+                                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f)
                                         )
                                     }
                                 }
@@ -350,7 +351,7 @@ fun DashboardScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(176.dp)
+                        .height(196.dp)
                         .pointerInput(count) {
                             val tracker = VelocityTracker()
                             detectHorizontalDragGestures(
@@ -358,17 +359,17 @@ fun DashboardScreen(
                                 onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
                                     tracker.addPosition(change.uptimeMillis, change.position)
-                                    val deltaPos = -dragAmount / (size.width * 0.55f)
+                                    val deltaPos = -dragAmount / (size.width * 1.15f)
                                     scope.launch { carouselPos.snapTo(carouselPos.value + deltaPos) }
                                 },
                                 onDragEnd = {
                                     val vx = tracker.calculateVelocity().x
-                                    val momentum = (-vx / 2600f).coerceIn(-1.5f, 1.5f)
+                                    val momentum = (-vx / 5200f).coerceIn(-0.65f, 0.65f)
                                     val target = (carouselPos.value + momentum).roundToInt().toFloat()
                                     scope.launch {
                                         carouselPos.animateTo(
                                             targetValue = target,
-                                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 300f)
+                                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f)
                                         )
                                     }
                                 }
@@ -383,9 +384,9 @@ fun DashboardScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    val cardW = 148.dp
-                    val cardH = 158.dp
-                    val stepPx = with(LocalDensity.current) { 134.dp.toPx() }
+                    val cardW = 132.dp
+                    val cardH = 176.dp
+                    val stepPx = with(LocalDensity.current) { 104.dp.toPx() }
 
                     val sortedIndices = modules.indices.sortedByDescending {
                         abs(wrappedOffset(it, carouselPos.value, count))
@@ -397,7 +398,8 @@ fun DashboardScreen(
                         val absOff = abs(offset)
                         if (absOff > 2.2f) continue
 
-                        val baseScale = 0.72f * (1f - absOff * 0.14f).coerceIn(0.68f, 1f)
+                        val baseScale = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
+                        val rotY = (-offset * 22f).coerceIn(-36f, 36f)
                         val cardAlpha = (1f - absOff * 0.34f).coerceIn(0.28f, 1f)
 
                         CoverCard(
@@ -411,6 +413,8 @@ fun DashboardScreen(
                                     scaleX = baseScale
                                     scaleY = baseScale
                                     alpha = cardAlpha
+                                    rotationY = rotY
+                                    cameraDistance = 14f * density
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -569,18 +573,51 @@ private fun CoverCard(
             .clip(RoundedCornerShape(18.dp))
             .brushedMetalGlass(accentColor = module.accent, cornerRadius = 18.dp)
     ) {
+        // Artwork IS the card: edge-to-edge background, no inner image box/padding.
+        val bmp = artworkBitmap
+        when {
+            resId != 0 -> Image(
+                painter = painterResource(id = resId),
+                contentDescription = module.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            bmp != null -> Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = module.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                MinimalMetallicFallbackArt(
+                    module = module,
+                    modifier = Modifier.size(if (compact) 74.dp else 172.dp)
+                )
+            }
+        }
+        // Top scrim so overlaid title stays readable over the artwork.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.42f)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
+                    )
+                )
+        )
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = if (compact) 10.dp else 18.dp, vertical = if (compact) 12.dp else 20.dp),
+                .fillMaxWidth()
+                .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 10.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = module.title,
                 style = CosmicCardTitleStyle.copy(
                     color = Color.White,
-                    fontSize = if (compact) 14.sp else 22.sp,
-                    lineHeight = if (compact) 16.sp else 26.sp
+                    fontSize = if (compact) 13.sp else 22.sp,
+                    lineHeight = if (compact) 15.sp else 26.sp
                 ),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -591,7 +628,7 @@ private fun CoverCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = module.subtitle,
-                    color = module.accent.copy(alpha = 0.88f),
+                    color = module.accent.copy(alpha = 0.92f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
@@ -599,36 +636,6 @@ private fun CoverCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-
-            Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                if (resId != 0) {
-                    Image(
-                        painter = painterResource(id = resId),
-                        contentDescription = module.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(if (compact) 2.dp else 6.dp)
-                    )
-                } else if (artworkBitmap != null) {
-                    val bmp = artworkBitmap
-                    if (bmp != null) {
-                        Image(bitmap = bmp.asImageBitmap(), contentDescription = module.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    }
-                } else {
-                    MinimalMetallicFallbackArt(
-                        module = module,
-                        modifier = Modifier.size(if (compact) 74.dp else 172.dp)
-                    )
-                }
             }
         }
     }
