@@ -1,6 +1,12 @@
 package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
 import androidx.activity.compose.BackHandler
+import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
@@ -76,7 +82,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
@@ -145,7 +150,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.launch
 
 // ── Home — Liv's design (Dec 12, 2026), built as drawn ─────────────────────
 // No header wasting space. Small Connected pill top-centre, orbital
@@ -183,8 +187,8 @@ private enum class HomeModule(
     SETTINGS("Settings", "Adapter · Garage · Alerts", "settings"),
     LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "livedata"),
     CONNECT("Connect Adapter", "Pair · Bluetooth · OBD-II", "connection"),
-    SCAN("Scan My Car", "Read DTCs · Live Diagnostics", "diagnostics"),
-    PROGRAM_KEY("Program a Key", "Add · Pair · Manage Keys", "security"),
+    SCAN("Vehicle Scan", "Read DTCs · Live Diagnostics", "diagnostics"),
+    PROGRAM_KEY("Key Programmer", "Add · Pair · Manage Keys", "security"),
     VIN_SEARCH("VIN Search", "VIN lookup · Camera scan", "vinscan")
 }
 
@@ -262,7 +266,10 @@ fun DashboardScreen(
 
     var entered by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
-    var orionSheetOpen by remember { mutableStateOf(false) }
+    var isOrionExpanded by remember { mutableStateOf(false) }
+    val orionDockSpring = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+    val dockProgress by animateFloatAsState(targetValue = if (isOrionExpanded) 1f else 0f, animationSpec = orionDockSpring, label = "orion_dock")
+    val dockedScale = 1f - 0.34f * dockProgress
     // Continuous cover-flow position; starts centred on Scan My Car.
     // Plain float state updated directly by the drag gesture (no queued
     // snapTo coroutines lagging behind the finger); settle animation is
@@ -319,9 +326,9 @@ fun DashboardScreen(
         }
     }
 
-    BackHandler(enabled = drawerOpen || orionSheetOpen) {
+    BackHandler(enabled = drawerOpen || isOrionExpanded) {
         drawerOpen = false
-        orionSheetOpen = false
+        isOrionExpanded = false
     }
 
     LaunchedEffect(Unit) {
@@ -454,7 +461,8 @@ fun DashboardScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .weight(if (isOrionExpanded) 0.30f else 1f)
+                    .graphicsLayer { scaleX = dockedScale; scaleY = dockedScale }
                     .staggeredEntrance(entered, 2, motionOn)
             ) {
                 CoverFlow(
@@ -489,7 +497,7 @@ fun DashboardScreen(
             }
 
             // ── Status rows — real state only ───────────────────────────
-            StatusRowsSection(
+            if (!isOrionExpanded) StatusRowsSection(
                 modules = modules,
                 positionState = positionState,
                 uiState = uiState,
@@ -505,6 +513,7 @@ fun DashboardScreen(
             Spacer(Modifier.height(12.dp))
 
             // ── Ask ORION capsule — tap or swipe up ─────────────────────
+            AnimatedVisibility(visible = !isOrionExpanded, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -513,7 +522,7 @@ fun DashboardScreen(
                 AskOrionCapsule(
                     modules = modules,
                     positionState = positionState,
-                    onClick = { orionSheetOpen = true },
+                    onClick = { isOrionExpanded = !isOrionExpanded },
                     onMicClick = {
                         // One tap on the mic = voice chat, listening.
                         runCatching {
@@ -523,6 +532,29 @@ fun DashboardScreen(
                         }
                     }
                 )
+            }
+            }
+            // ORION docked sheet — carousel stays functional above it.
+            AnimatedVisibility(
+                visible = isOrionExpanded,
+                enter = slideInVertically(animationSpec = orionDockSpring, initialOffsetY = { it }) + fadeIn(tween(200)),
+                exit = slideOutVertically(animationSpec = orionDockSpring, targetOffsetY = { it }) + fadeOut(tween(180)),
+                modifier = Modifier.fillMaxWidth().weight(0.70f)
+            ) {
+                Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = CosmicTokens.Corner, topEnd = CosmicTokens.Corner)).brushedMetalGlass(CosmicTokens.AccentViolet, CosmicTokens.Corner)) {
+                    OrionUtilitySheet(
+                        uiState = uiState,
+                        onClose = { isOrionExpanded = false },
+                        onAskOrion = { query ->
+                            runCatching { navController.navigate("assistant?query=" + android.net.Uri.encode(query)) { launchSingleTop = true } }.onSuccess { isOrionExpanded = false }
+                        },
+                        onClearCodes = { viewModel.clearCodesAfterConfirmation() },
+                        onDismissClearMessage = { viewModel.dismissClearMessage() },
+                        onPair = { isOrionExpanded = false; navController.navigate("connection") },
+                        onTalk = { isOrionExpanded = false; runCatching { navController.navigate("assistant?voice=true") { launchSingleTop = true } } },
+                        onServiceReset = { id -> runCatching { navController.navigate("servicereset/$id") { launchSingleTop = true } }.onSuccess { isOrionExpanded = false } }
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -579,69 +611,6 @@ fun DashboardScreen(
             )
         }
 
-        // ── ORION utility sheet (swipe up) ──────────────────────────────
-        // Fully usable with no adapter: search, prompts and the service
-        // list work offline; only clearing codes needs a connection,
-        // and the sheet says so instead of faking it.
-        AnimatedVisibility(
-            visible = orionSheetOpen,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(200)),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { orionSheetOpen = false }
-            )
-        }
-        AnimatedVisibility(
-            visible = orionSheetOpen,
-            enter = slideInVertically(
-                animationSpec = if (motionOn) spring(dampingRatio = 0.85f, stiffness = 380f)
-                else tween(0),
-                initialOffsetY = { it }
-            ) + fadeIn(tween(200)),
-            exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-        ) {
-            OrionUtilitySheet(
-                uiState = uiState,
-                onClose = { orionSheetOpen = false },
-                onAskOrion = { query ->
-                    // Navigate first, close after: closing first and
-                    // swallowing a navigation failure lost the typed
-                    // message and just shut the sheet.
-                    runCatching {
-                        navController.navigate(
-                            "assistant?query=" + android.net.Uri.encode(query)
-                        ) { launchSingleTop = true }
-                    }.onSuccess { orionSheetOpen = false }
-                },
-                onClearCodes = { viewModel.clearCodesAfterConfirmation() },
-                onDismissClearMessage = { viewModel.dismissClearMessage() },
-                onPair = { orionSheetOpen = false; navController.navigate("connection") },
-                onTalk = {
-                    orionSheetOpen = false
-                    runCatching {
-                        navController.navigate("assistant?voice=true") {
-                            launchSingleTop = true
-                        }
-                    }
-                },
-                onServiceReset = { id ->
-                    runCatching {
-                        navController.navigate("servicereset/$id") { launchSingleTop = true }
-                    }.onSuccess { orionSheetOpen = false }
-                }
-            )
-        }
     }
 }
 
@@ -1147,9 +1116,9 @@ private fun CoverFlow(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val heroWidth = maxWidth * 0.64f
+        val heroWidth = minOf(maxWidth * 0.72f, maxHeight * 0.66f)
         val heroWidthPx = with(density) { heroWidth.toPx() }.coerceAtLeast(1f)
-        val heroHeight = heroWidth * 4f / 3f
+        val heroHeight = minOf(heroWidth * 4f / 3f, maxHeight * 0.90f)
         val heroPressed = remember { mutableStateOf(false) }
 
         // ONE gesture surface for the whole carousel. Cards have no
@@ -1232,6 +1201,18 @@ private fun CoverFlow(
 private fun interpolate(absOffset: Float, v0: Float, v1: Float, v2: Float): Float = when {
     absOffset <= 1f -> v0 + (v1 - v0) * absOffset
     else -> v1 + (v2 - v1) * (absOffset - 1f).coerceAtMost(1f)
+}
+
+private fun Modifier.brushedMetalGlass(accent: Color, corner: Dp): Modifier = drawWithCache {
+    val face = Brush.verticalGradient(colorStops = arrayOf(0f to Color(0xFF232839).copy(alpha = 0.97f), 0.45f to Color(0xFF12151F).copy(alpha = 0.96f), 1f to Color(0xFF05070C).copy(alpha = 0.98f)))
+    val sheen = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, accent.copy(alpha = 0.10f)))
+    val edge = Brush.linearGradient(colorStops = arrayOf(0f to accent.copy(alpha = 0.90f), 0.5f to accent.copy(alpha = 0.35f), 1f to accent.copy(alpha = 0.90f)))
+    onDrawBehind {
+        val r = CornerRadius(corner.toPx(), corner.toPx())
+        drawRoundRect(brush = face, cornerRadius = r)
+        drawRoundRect(brush = sheen, cornerRadius = r)
+        drawRoundRect(brush = edge, cornerRadius = r, style = Stroke(width = 1.5.dp.toPx()))
+    }
 }
 
 @Composable
@@ -1321,8 +1302,11 @@ private fun CoverCard(
                 spotColor = glowColor.copy(alpha = 0.65f)
             )
             .clip(cardShape)
-            .background(cardBackground)
-            .border(width = 1.5.dp, brush = borderBrush, shape = cardShape)
+            .then(
+                if (lightCard) Modifier.background(cardBackground)
+                    .border(width = 1.5.dp, brush = borderBrush, shape = cardShape)
+                else Modifier.brushedMetalGlass(glowColor, CosmicTokens.Corner)
+            )
     ) {
         // Hero-dependent washes/glow/dimming in ONE draw pass reading
         // state in the draw phase.
@@ -1446,9 +1430,8 @@ private fun CoverCard(
             Spacer(Modifier.height(14.dp))
             Text(
                 text = module.title,
+                style = CosmicCardTitleStyle,
                 color = CosmicTokens.TextPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 maxLines = 1
             )
@@ -1494,6 +1477,18 @@ private object TileArtworkCache {
     }
 }
 
+private fun resolveCardDrawableRes(context: android.content.Context, module: HomeModule): Int {
+    val name = when (module) {
+        HomeModule.SCAN -> "card_vehicle_scan"
+        HomeModule.PROGRAM_KEY -> "card_key_programmer"
+        HomeModule.CONNECT -> "card_connect_adapter"
+        HomeModule.VIN_SEARCH -> "card_vin_search"
+        HomeModule.LIVE_DATA -> "card_live_data"
+        HomeModule.SETTINGS -> "card_settings"
+    }
+    return context.resources.getIdentifier(name, "drawable", context.packageName)
+}
+
 // ── Realistic module icons — drawn to look like the real thing ──────────────
 
 @Composable
@@ -1526,8 +1521,18 @@ private fun ModuleIcon(
             }
         }
     }
+    val customResId = remember(module) { resolveCardDrawableRes(context, module) }
     val artworkBitmap = artwork
-    if (artworkBitmap != null) {
+    if (customResId != 0) {
+        Image(
+            painter = painterResource(customResId),
+            contentDescription = module.title,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .clip(RoundedCornerShape(18.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+        )
+    } else if (artworkBitmap != null) {
         Image(
             bitmap = artworkBitmap.asImageBitmap(),
             contentDescription = module.title,
@@ -2293,36 +2298,44 @@ private fun AskOrionCapsule(
     onClick: () -> Unit,
     onMicClick: () -> Unit
 ) {
-    // Derived here so a centred-card flip recomposes only the
-    // capsule text, not the whole home screen.
-    val centered by remember(modules) {
-        derivedStateOf {
-            modules[centeredIndex(positionState.value, modules.size)]
-        }
+    val rimBrush = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                CosmicTokens.AccentCyan.copy(alpha = 0.80f),
+                Color.White.copy(alpha = 0.30f),
+                CosmicTokens.AccentViolet.copy(alpha = 0.82f)
+            )
+        )
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        // Grab handle — the swipe-up affordance.
         Box(
             modifier = Modifier
-                .width(44.dp)
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(CosmicTokens.TextTertiary.copy(alpha = 0.5f))
+                .width(40.dp)
+                .height(3.5.dp)
+                .clip(CircleShape)
+                .background(CosmicTokens.TextTertiary.copy(alpha = 0.45f))
         )
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(54.dp)
                 .shadow(
-                    elevation = 16.dp,
-                    shape = RoundedCornerShape(50),
-                    ambientColor = CosmicTokens.AccentCyan.copy(alpha = 0.35f),
-                    spotColor = CosmicTokens.AccentViolet.copy(alpha = 0.55f)
+                    elevation = 18.dp,
+                    shape = CircleShape,
+                    ambientColor = CosmicTokens.AccentCyan.copy(alpha = 0.28f),
+                    spotColor = CosmicTokens.AccentViolet.copy(alpha = 0.45f)
                 )
-                .clip(RoundedCornerShape(50))
-                .background(CosmicTokens.SmokedGlass)
-                .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF1A1E2B).copy(alpha = 0.86f),
+                            Color(0xFF0C0F17).copy(alpha = 0.90f)
+                        )
+                    )
+                )
+                .border(1.dp, rimBrush, CircleShape)
                 .pointerInput(Unit) {
                     var total = 0f
                     detectVerticalDragGestures(
@@ -2333,29 +2346,27 @@ private fun AskOrionCapsule(
                     }
                 }
                 .clickable(onClick = onClick)
-                .padding(horizontal = 18.dp),
+                .padding(start = 18.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 Icons.Default.AutoAwesome,
                 contentDescription = null,
                 tint = CosmicTokens.AccentTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = when (centered) {
-                    HomeModule.SCAN -> "Search codes, tools, or ask ORION…"
-                    else -> "Ask ORION anything…"
-                },
+                text = "Ask ORION or search...",
                 color = CosmicTokens.TextSecondary,
                 fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            // The mic is its own button: tap = talk to ORION now.
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onMicClick),
                 contentAlignment = Alignment.Center
@@ -2364,18 +2375,24 @@ private fun AskOrionCapsule(
                     Icons.Default.Mic,
                     contentDescription = "Talk to ORION",
                     tint = CosmicTokens.AccentCyan,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(21.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
-                    .background(CosmicTokens.AccentGradient),
+                    .background(CosmicTokens.AccentGradient)
+                    .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
-                Text("↑", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Icon(
+                    Icons.Rounded.ArrowUpward,
+                    contentDescription = "Send to ORION",
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }
