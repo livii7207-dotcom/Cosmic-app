@@ -164,7 +164,7 @@ fun SecurityScreen(
     }
 
     ModuleScaffold(
-        title = "Program a Key",
+        title = "Key Programmer",
         subtitle = subtitle,
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },

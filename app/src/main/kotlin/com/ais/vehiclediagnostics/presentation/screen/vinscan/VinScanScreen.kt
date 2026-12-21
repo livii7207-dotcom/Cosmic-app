@@ -123,6 +123,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.vin.VinValidator
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
+import com.ais.vehiclediagnostics.presentation.components.automotiveIntelText
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
@@ -604,9 +606,9 @@ private fun VinCameraScreen(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, VinTeal.copy(alpha = 0.45f), CircleShape)
-                    .clickable(onClick = onBack),
+                    .background(Color.White.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.06f))
+                    .border(1.dp, VinTeal.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.45f), CircleShape)
+                    .clickable(enabled = !LocalEmbeddedModule.current, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1012,7 +1014,7 @@ private fun VinCameraScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(if (LocalEmbeddedModule.current) 0.dp else 52.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.05f))
                 .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
@@ -1026,7 +1028,7 @@ private fun VinCameraScreen(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                "Ask ORION anything…",
+                automotiveIntelText(),
                 color = Color.White.copy(alpha = 0.78f),
                 fontSize = 14.sp, maxLines = 1,
                 modifier = Modifier.weight(1f)
@@ -1075,9 +1077,9 @@ private fun VinDecodedScreen(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, VinTeal.copy(alpha = 0.45f), CircleShape)
-                    .clickable(onClick = onBack),
+                    .background(Color.White.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.06f))
+                    .border(1.dp, VinTeal.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.45f), CircleShape)
+                    .clickable(enabled = !LocalEmbeddedModule.current, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1129,7 +1131,7 @@ private fun VinDecodedScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(if (LocalEmbeddedModule.current) 0.dp else 52.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.05f))
                 .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
@@ -1143,7 +1145,7 @@ private fun VinDecodedScreen(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                "Ask ORION anything…",
+                automotiveIntelText(),
                 color = Color.White.copy(alpha = 0.78f),
                 fontSize = 14.sp, maxLines = 1,
                 modifier = Modifier.weight(1f)

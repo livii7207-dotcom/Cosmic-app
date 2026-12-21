@@ -72,6 +72,7 @@ import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.OrbState
 import com.ais.vehiclediagnostics.presentation.components.FloatingBackButton
+import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
@@ -207,7 +208,7 @@ fun ConnectionScreen(
 
             Spacer(modifier = Modifier.height(if (!hasConnectPermission || !hasScanPermission) 196.dp else 110.dp))
         }
-        FloatingBackButton(
+        if (!LocalEmbeddedModule.current) FloatingBackButton(
             onBack = {
                 if (!navController.popBackStack()) {
                     navController.navigate(Routes.DASHBOARD)
@@ -275,7 +276,7 @@ private fun AppLogoSection() {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "Connect your OBD-II adapter",
+            text = "Connect Adapter",
             color = Color.White,
             fontSize = 26.sp,
             fontWeight = FontWeight.ExtraBold,

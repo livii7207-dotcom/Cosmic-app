@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
+
+val LocalEmbeddedModule = compositionLocalOf { false }
 
 /**
  * Floating back button — always visible above scrolling content,
@@ -94,38 +98,38 @@ fun ModuleScaffold(
     subtitle: String? = null,
     onBack: () -> Unit,
     onAskOrion: () -> Unit,
-    orionHint: String = "Ask ORION anything…",
+    orionHint: String = "Automotive Intelligence",
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val embedded = LocalEmbeddedModule.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CosmicTokens.BackgroundGradient)
+            .then(if (embedded) Modifier else Modifier.background(CosmicTokens.BackgroundGradient))
     ) {
-        CosmicBackdrop(motionOn = motionEnabled())
+        if (!embedded) CosmicBackdrop(motionOn = motionEnabled())
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = CosmicTokens.ScreenPadding)
+                .then(if (embedded) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+                .padding(horizontal = if (embedded) 14.dp else CosmicTokens.ScreenPadding)
         ) {
             Spacer(Modifier.height(6.dp))
             // Title row sits clear of the floating back button
             // (overlaid below); content scrolls underneath both.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (embedded) Arrangement.Center else Arrangement.Start,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
-                    .padding(start = 56.dp)
+                    .padding(start = if (embedded) 0.dp else 56.dp)
             ) {
-                Column {
+                Column(horizontalAlignment = if (embedded) Alignment.CenterHorizontally else Alignment.Start) {
                     Text(
                         title,
+                        style = CosmicCardTitleStyle,
                         color = CosmicTokens.TextPrimary,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
                     if (subtitle != null) {
@@ -162,6 +166,7 @@ fun ModuleScaffold(
                     content = content
                 )
             }
+            if (!embedded) {
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier
@@ -182,7 +187,7 @@ fun ModuleScaffold(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    orionHint,
+                    automotiveIntelText(),
                     color = CosmicTokens.TextSecondary,
                     fontSize = 14.sp,
                     maxLines = 1,
@@ -196,8 +201,9 @@ fun ModuleScaffold(
                 )
             }
             Spacer(Modifier.height(12.dp))
+            }
         }
-        FloatingBackButton(
+        if (!embedded) FloatingBackButton(
             onBack = onBack,
             modifier = Modifier
                 .align(Alignment.TopStart)

@@ -135,7 +135,15 @@ import com.ais.vehiclediagnostics.domain.model.PID
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.runtime.CompositionLocalProvider
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
+import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
+import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
+import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScreen
+import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
+import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
+import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.automotiveIntelText
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
@@ -567,6 +575,7 @@ fun DashboardScreen(
         ) {
             lastExpandedModule?.let { module ->
                 FloatingCardHost(
+                    navController = navController,
                     progress = floatingProgress,
                     module = module,
                     uiState = uiState,
@@ -693,7 +702,7 @@ private fun TelemetryHud(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(104.dp)
+            .height(84.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val position = positionState.value
@@ -706,21 +715,21 @@ private fun TelemetryHud(
                 moduleColor(modules[(baseIndex + 1) % modules.size]),
                 fraction
             )
-            val arcWidth = size.width * 0.92f
-            val arcHeight = size.height * 1.9f
-            val topLeft = Offset((size.width - arcWidth) / 2f, size.height - arcHeight + 18f)
+            val arcWidth = size.width * 1.18f
+            val arcHeight = size.height * 2.35f
+            val topLeft = Offset((size.width - arcWidth) / 2f, 4f)
             val arcSize = Size(arcWidth, arcHeight)
             drawArc(
                 color = Color.White.copy(alpha = 0.14f),
-                startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                startAngle = 202f, sweepAngle = 136f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
                 style = Stroke(width = 1.5f, cap = StrokeCap.Round)
             )
             drawArc(
                 color = accent.copy(alpha = 0.22f),
-                startAngle = 195f, sweepAngle = 150f, useCenter = false,
+                startAngle = 202f, sweepAngle = 136f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
-                style = Stroke(width = 8f, cap = StrokeCap.Round)
+                style = Stroke(width = 7f, cap = StrokeCap.Round)
             )
             drawArc(
                 brush = Brush.horizontalGradient(
@@ -730,9 +739,9 @@ private fun TelemetryHud(
                         accent
                     )
                 ),
-                startAngle = 195f, sweepAngle = 150f, useCenter = false,
+                startAngle = 202f, sweepAngle = 136f, useCenter = false,
                 topLeft = topLeft, size = arcSize,
-                style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+                style = Stroke(width = 2f, cap = StrokeCap.Round)
             )
             val echoWidth = size.width * 0.80f
             val echoHeight = size.height * 1.55f
@@ -785,14 +794,14 @@ private fun TelemetryHud(
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 6.dp),
+                .padding(top = 30.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             modules.forEachIndexed { index, module ->
                 Box(
                     modifier = Modifier
-                        .size(9.dp)
+                        .size(6.dp)
                         .graphicsLayer {
                             val closeness = (1f - abs(
                                 wrappedOffset(
@@ -853,25 +862,18 @@ private fun HudReadoutRow(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.Bottom
+        modifier = modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        readouts.forEach { readout ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = readout.value,
-                    style = CosmicTokens.TelemetryValue,
-                    color = readout.color,
-                    maxLines = 1
-                )
-                Text(
-                    text = readout.label,
-                    style = CosmicTokens.TelemetryLabel,
-                    color = CosmicTokens.TextTertiary,
-                    maxLines = 1
-                )
-            }
+        readouts.forEachIndexed { i, readout ->
+            if (i > 0) Text("|", color = CosmicTokens.TextTertiary, fontSize = 10.sp)
+            Text(
+                text = readout.value,
+                color = if (i == 0) readout.color else CosmicTokens.TextSecondary,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontSize = 10.sp, letterSpacing = 0.7.sp, maxLines = 1
+            )
         }
     }
 }
@@ -993,7 +995,7 @@ private fun Modifier.coverFlowCardLayer(
     val absOff = abs(rawOffset)
 
     // Hide far offscreen cards from rendering
-    if (absOff > 2.2f) {
+    if (absOff > 1.55f) {
         alpha = 0f
         return@graphicsLayer
     }
@@ -1002,12 +1004,12 @@ private fun Modifier.coverFlowCardLayer(
     compositingStrategy = CompositingStrategy.Offscreen
 
     val pressScale = if (pressedState.value && absOff < 0.25f) 0.97f else 1f
-    val scale = (1f - 0.19f * absOff).coerceIn(0.68f, 1f) * pressScale
-    translationX = rawOffset * heroWidthPx * 0.72f
+    val scale = (1f - 0.16f * absOff).coerceIn(0.78f, 1f) * pressScale
+    translationX = rawOffset * heroWidthPx * 0.86f
     scaleX = scale
     scaleY = scale
-    rotationY = (-rawOffset * 26f).coerceIn(-38f, 38f)
-    alpha = (1f - 0.34f * absOff).coerceIn(0f, 1f)
+    rotationY = (-rawOffset * 34f).coerceIn(-40f, 40f)
+    alpha = (1f - 0.22f * absOff).coerceIn(0f, 1f)
 }
 
 @Composable
@@ -1070,7 +1072,7 @@ private fun CoverFlow(
         derivedStateOf {
             modules.indices
                 .filter {
-                    abs(wrappedOffset(it, carouselAnim.value, modules.size)) < 2.05f
+                    abs(wrappedOffset(it, carouselAnim.value, modules.size)) < 1.55f
                 }
                 .sortedByDescending {
                     abs(wrappedOffset(it, carouselAnim.value, modules.size))
@@ -1080,9 +1082,9 @@ private fun CoverFlow(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val heroWidth = minOf(maxWidth * 0.80f, maxHeight * 0.72f)
+        val heroWidth = minOf(maxWidth * 0.64f, maxHeight * 0.58f)
         val heroWidthPx = with(density) { heroWidth.toPx() }.coerceAtLeast(1f)
-        val heroHeight = minOf(heroWidth * 4f / 3f, maxHeight * 0.96f)
+        val heroHeight = minOf(heroWidth * 1.52f, maxHeight * 0.94f)
         val heroPressed = remember { mutableStateOf(false) }
 
         // ONE gesture surface for the whole carousel. Cards have no
@@ -1319,45 +1321,38 @@ private fun CoverCard(
                     )
                 )
         )
-        // Inner hairline frame, inset — the premium double-edge.
+        // Full-bleed IRL art fills the whole card (no inner box);
+        // title/subtitle sit over the art like the target images.
+        ModuleIcon(
+            module = module,
+            cycleState = iconCycleState,
+            spinState = iconSpinState,
+            modifier = Modifier.fillMaxSize()
+        )
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(5.dp)
-                .border(
-                    1.dp,
-                    Color.White.copy(alpha = 0.08f),
-                    RoundedCornerShape(CosmicTokens.Corner - 5.dp)
+            modifier = Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to Color.Black.copy(alpha = 0.55f),
+                        0.28f to Color.Transparent,
+                        0.78f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.45f)
+                    )
                 )
+            )
         )
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Top
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            ModuleIcon(
-                module = module,
-                cycleState = iconCycleState,
-                spinState = iconSpinState,
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            )
-            Spacer(Modifier.height(14.dp))
             Text(
-                text = module.title,
-                style = CosmicCardTitleStyle,
-                color = CosmicTokens.TextPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 1
+                text = module.title, style = CosmicCardTitleStyle,
+                color = CosmicTokens.TextPrimary, textAlign = TextAlign.Center, maxLines = 1
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = module.subtitle,
-                color = CosmicTokens.TextSecondary,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2
+                text = module.subtitle, color = glowColor, fontSize = 12.sp,
+                textAlign = TextAlign.Center, maxLines = 1
             )
         }
     }
@@ -1444,22 +1439,14 @@ private fun ModuleIcon(
             painter = painterResource(customResId),
             contentDescription = module.title,
             contentScale = ContentScale.Crop,
-            modifier = modifier
-                .clip(RoundedCornerShape(18.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+modifier = modifier
         )
     } else if (artworkBitmap != null) {
         Image(
             bitmap = artworkBitmap.asImageBitmap(),
             contentDescription = module.title,
             contentScale = ContentScale.Crop,
-            modifier = modifier
-                .clip(RoundedCornerShape(18.dp))
-                .border(
-                    1.dp,
-                    Color.White.copy(alpha = 0.10f),
-                    RoundedCornerShape(18.dp)
-                )
+modifier = modifier
         )
     } else {
         Canvas(modifier = modifier) {
@@ -2273,7 +2260,7 @@ private fun AskOrionCapsule(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = "Ask ORION or search...",
+                text = automotiveIntelText(),
                 color = CosmicTokens.TextSecondary,
                 fontSize = 15.sp,
                 maxLines = 1,
@@ -2324,6 +2311,7 @@ private fun AskOrionCapsule(
 
 @Composable
 private fun FloatingCardHost(
+    navController: NavController,
     progress: Float,
     module: HomeModule,
     uiState: DashboardUiState,
@@ -2348,12 +2336,13 @@ private fun FloatingCardHost(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp)
+                .fillMaxSize()
+                .statusBarsPadding().navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth().weight(1f)
                     .graphicsLayer { translationY = dragY }
                     .shadow(
                         elevation = 28.dp,
@@ -2403,67 +2392,20 @@ private fun FloatingCardHost(
                             )
                         )
                 )
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = module.title,
-                    color = CosmicTokens.TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = module.subtitle,
-                    color = CosmicTokens.TextSecondary,
-                    fontSize = 14.sp
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
                 ) {
-                    moduleStatusTokens(module, uiState).forEach { token ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accent.copy(alpha = 0.12f))
-                                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = token,
-                                color = accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2
-                            )
+                    CompositionLocalProvider(LocalEmbeddedModule provides true) {
+                        when (module) {
+                            HomeModule.SCAN -> DiagnosticsScreen(navController)
+                            HomeModule.CONNECT -> ConnectionScreen(navController)
+                            HomeModule.PROGRAM_KEY -> SecurityScreen(navController)
+                            HomeModule.LIVE_DATA -> LiveDataScreen(navController)
+                            HomeModule.VIN_SEARCH -> VinScanScreen(navController)
+                            HomeModule.SETTINGS -> SettingsScreen(navController)
                         }
                     }
-                }
-                Spacer(Modifier.height(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    statusRows(module, uiState).forEach { row ->
-                        StatusRow(row = row, onClick = { row.route?.let(onRoute) })
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(accent)
-                        .clickable(onClick = onLaunch),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Open ${module.title}",
-                        color = if (accent.luminance() > 0.35f) Color.Black else Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -2501,16 +2443,10 @@ private fun FloatingCardHost(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "Ask ORION",
-                        color = CosmicTokens.TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
                 }
                 Icon(
                     Icons.Default.ChevronRight,
-                    contentDescription = "Ask ORION",
+                    contentDescription = "Automotive Intelligence",
                     tint = accent,
                     modifier = Modifier.size(20.dp)
                 )
@@ -2875,8 +2811,8 @@ private fun OrionUtilitySheet(
             .fillMaxWidth()
             .fillMaxHeight(0.86f)
             .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-            .background(CosmicTokens.BackgroundBottom.copy(alpha = 0.97f))
-            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF1B2133).copy(alpha=0.94f), Color(0xFF070A12).copy(alpha=0.97f))))
+            .border(1.dp, CosmicTokens.AccentViolet.copy(alpha=0.45f), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
             .navigationBarsPadding()
             .imePadding()
             // Consume taps: without this, taps on empty sheet area fell
@@ -2920,7 +2856,7 @@ private fun OrionUtilitySheet(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "ORION",
+                "ORION AI",
                 color = CosmicTokens.TextPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -3124,7 +3060,7 @@ private fun OrionUtilitySheet(
             Box(modifier = Modifier.weight(1f)) {
                 if (query.isEmpty()) {
                     Text(
-                        "Ask ORION anything…",
+                        "Automotive Intelligence",
                         color = CosmicTokens.TextSecondary,
                         fontSize = 15.sp
                     )

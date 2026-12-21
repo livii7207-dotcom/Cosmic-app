@@ -105,7 +105,7 @@ fun DiagnosticsScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         ModuleScaffold(
-            title = "Scan",
+            title = "Vehicle Scan",
             subtitle = vehicleSubtitle,
             onBack = { navController.popBackStack() },
             onAskOrion = { navController.navigate("assistant") },

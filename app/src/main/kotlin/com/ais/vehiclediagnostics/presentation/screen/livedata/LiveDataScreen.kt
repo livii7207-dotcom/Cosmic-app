@@ -117,7 +117,7 @@ fun LiveDataScreen(
 
     ModuleScaffold(
         title = "Live Data",
-        subtitle = if (state.isStreaming) "Streaming" else "Paused",
+        subtitle = if (state.isStreaming) "Streaming · OBD-II PIDs" else "Paused · OBD-II PIDs",
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION anything…"

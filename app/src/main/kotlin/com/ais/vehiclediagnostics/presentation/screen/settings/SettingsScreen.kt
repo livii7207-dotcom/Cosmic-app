@@ -88,8 +88,7 @@ fun SettingsScreen(
 
     ModuleScaffold(
         title = "Settings",
-        subtitle = if (state.isConnected) "Connected — ${state.adapterName}"
-        else "Not connected",
+        subtitle = "Adapter · Garage · Preferences",
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION anything…"
