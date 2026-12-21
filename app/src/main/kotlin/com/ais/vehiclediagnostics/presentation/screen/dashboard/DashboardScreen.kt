@@ -619,7 +619,10 @@ private fun CoverCard(
                             .padding(if (compact) 2.dp else 6.dp)
                     )
                 } else if (artworkBitmap != null) {
-                    Image(bitmap = artworkBitmap.asImageBitmap(), contentDescription = module.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    val bmp = artworkBitmap
+                    if (bmp != null) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = module.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
                 } else {
                     MinimalMetallicFallbackArt(
                         module = module,
