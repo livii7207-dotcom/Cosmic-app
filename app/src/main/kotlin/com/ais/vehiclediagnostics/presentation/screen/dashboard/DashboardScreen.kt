@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 import androidx.activity.compose.BackHandler
 import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -284,6 +285,7 @@ fun DashboardScreen(
         label = "floating_backdrop_blur"
     )
     val orionDockSpring = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+    val orionDockOffsetSpring = spring<IntOffset>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
     val dockProgress by animateFloatAsState(targetValue = if (isOrionExpanded) 1f else 0f, animationSpec = orionDockSpring, label = "orion_dock")
     val dockedScale = 1f - 0.34f * dockProgress
     // Continuous cover-flow position; starts centred on Scan My Car.
@@ -557,8 +559,8 @@ fun DashboardScreen(
             // ORION docked sheet — carousel stays functional above it.
             AnimatedVisibility(
                 visible = isOrionExpanded,
-                enter = slideInVertically(animationSpec = orionDockSpring, initialOffsetY = { it }) + fadeIn(tween(200)),
-                exit = slideOutVertically(animationSpec = orionDockSpring, targetOffsetY = { it }) + fadeOut(tween(180)),
+                enter = slideInVertically(animationSpec = orionDockOffsetSpring, initialOffsetY = { it }) + fadeIn(tween(200)),
+                exit = slideOutVertically(animationSpec = orionDockOffsetSpring, targetOffsetY = { it }) + fadeOut(tween(180)),
                 modifier = Modifier.fillMaxWidth().weight(0.70f)
             ) {
                 Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = CosmicTokens.Corner, topEnd = CosmicTokens.Corner)).brushedMetalGlass(CosmicTokens.AccentViolet, CosmicTokens.Corner)) {
@@ -633,8 +635,8 @@ fun DashboardScreen(
         AnimatedVisibility(
             visible = drawerOpen,
             enter = slideInVertically(
-                animationSpec = if (motionOn) spring(dampingRatio = 0.85f, stiffness = 380f)
-                else tween(0),
+                animationSpec = if (motionOn) spring<IntOffset>(dampingRatio = 0.85f, stiffness = 380f)
+                else tween<IntOffset>(0),
                 initialOffsetY = { -it }
             ) + fadeIn(tween(200)),
             exit = slideOutVertically(tween(220)) { -it } + fadeOut(tween(180)),
