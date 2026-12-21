@@ -47,6 +47,7 @@ import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.floorReflection
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
 import kotlin.math.sin
@@ -73,15 +74,13 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 20.dp)
+                .padding(horizontal = 20.dp, vertical = 28.dp)
         ) {
-            MiniTachEmblem(modifier = Modifier.size(56.dp))
-            Spacer(Modifier.height(12.dp))
+            MiniTachEmblem(modifier = Modifier.size(64.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
-                "Before you start",
-                color = CosmicTokens.TextPrimary,
-                fontSize = 28.sp, fontWeight = FontWeight.Bold,
-                fontStyle = FontStyle.Italic
+                text = "Before you start",
+                style = CosmicCardTitleStyle.copy(fontSize = 26.sp, color = Color.White)
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -135,8 +134,8 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                 }
 
                 Text(
-                    if (showFullText) "Hide full terms" else "Read the full terms",
-                    color = CosmicTokens.AccentTint,
+                    if (showFullText) "Hide full terms" else "Read the full terms ->",
+                    color = CosmicTokens.AccentCyan,
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -174,9 +173,10 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(50))
+                    .height(54.dp)
+                    .clip(CircleShape)
                     .background(CosmicTokens.AccentGradient)
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                     .clickable(onClick = onAgreed),
                 contentAlignment = Alignment.Center
             ) {

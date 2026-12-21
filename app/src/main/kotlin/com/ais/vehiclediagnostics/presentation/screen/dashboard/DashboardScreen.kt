@@ -278,8 +278,8 @@ fun DashboardScreen(
     }
     val floatingProgress by animateFloatAsState(
         targetValue = if (expandedModule != null) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-        label = "floating_card"
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+        label = "backdrop_depth"
     )
     val backdropBlur by animateDpAsState(
         targetValue = if (expandedModule != null) 14.dp else 0.dp,
@@ -884,36 +884,32 @@ private fun moduleStatusTokens(module: HomeModule, s: DashboardUiState): List<St
     val vin = s.vehicleInfo.vin
     return when (module) {
         HomeModule.SCAN -> listOf(
-            when {
-                s.isLoading -> "SCANNING"
-                s.isConnected -> "READY"
-                else -> "OFFLINE"
-            },
-            if (scan != null && scan.dtcsRead) "${scan.totalDTCs} DTCs" else "DTCs —",
+            if (s.isLoading) "SCANNING" else "READY",
+            "DTCs: ${if (scan != null && scan.dtcsRead && scan.totalDTCs > 0) scan.totalDTCs else "—"}",
             voltsText ?: "OFFLINE"
         )
         HomeModule.CONNECT -> listOf(
             if (s.isConnected) "CONNECTED" else "DISCONNECTED",
-            "BT READY",
+            "BT: READY",
             "OBD-II"
         )
         HomeModule.PROGRAM_KEY -> listOf(
-            "IMMO UNKNOWN",
-            if (s.savedKeyCount > 0) "KEYS ${s.savedKeyCount}" else "KEYS —",
-            if (s.vehicleInfo.hasVin && vin.isNotBlank()) "VIN ${vin.takeLast(4)}" else "VIN NONE"
+            "IMMO: UNKNOWN",
+            if (s.savedKeyCount > 0) "KEYS: ${s.savedKeyCount}" else "KEYS: —",
+            if (s.vehicleInfo.hasVin && vin.isNotBlank()) "VIN: ${vin.takeLast(4)}" else "VIN: NONE"
         )
         HomeModule.LIVE_DATA -> listOf(
             if (s.liveValues.isNotEmpty()) "STREAMING" else "IDLE",
-            s.liveValues[PID.ENGINE_RPM]?.value?.let { "RPM %,.0f".format(it) } ?: "RPM —",
+            s.liveValues[PID.ENGINE_RPM]?.value?.let { "RPM: %,.0f".format(it) } ?: "RPM: —",
             voltsText ?: "—V"
         )
         HomeModule.VIN_SEARCH -> listOf(
-            if (s.vehicleInfo.hasVin) "DECODED" else "SCANNER ACTIVE",
+            if (s.vehicleInfo.hasVin) "DECODED" else "SCANNER: ACTIVE",
             // Torch lives in the scanner; on the dashboard it is off.
-            "TORCH OFF",
-            if (s.vehicleInfo.hasVin && vin.isNotBlank()) "VIN ${vin.takeLast(6)}" else "VIN —"
+            "TORCH: OFF",
+            if (s.vehicleInfo.hasVin && vin.isNotBlank()) "VIN: ${vin.takeLast(6)}" else "VIN: —"
         )
-        HomeModule.SETTINGS -> listOf("ORION v1.0", "AMOLED", "DARK READY")
+        HomeModule.SETTINGS -> listOf("ORION v1.0", "AMOLED DARK", "READY")
     }
 }
 
@@ -2353,7 +2349,7 @@ private fun FloatingCardHost(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -2368,7 +2364,7 @@ private fun FloatingCardHost(
                     .clip(RoundedCornerShape(14.dp))
                     .brushedMetalGlass(accent, 14.dp)
                     .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 // Grabber — pull down to dismiss.
                 Box(
@@ -2378,7 +2374,7 @@ private fun FloatingCardHost(
                         .pointerInput(module) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    if (dragY > 90f) onDismiss() else dragY = 0f
+                                    if (dragY > 64f) onDismiss() else dragY = 0f
                                 },
                                 onDragCancel = { dragY = 0f }
                             ) { change, dragAmount ->
@@ -2390,10 +2386,10 @@ private fun FloatingCardHost(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(44.dp)
-                            .height(5.dp)
+                            .width(42.dp)
+                            .height(4.dp)
                             .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.75f))
+                            .background(Color.White.copy(alpha = 0.28f))
                     )
                 }
                 Box(

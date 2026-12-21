@@ -235,14 +235,14 @@ fun ConnectionScreen(
                 if (needsPermission) {
                     OutlinedButton(
                         onClick = { bluetoothPermissionsState.launchMultiplePermissionRequest() },
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        shape = RoundedCornerShape(50),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, cyanAccent),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = CircleShape,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = cyanAccent)
                     ) {
                         Icon(imageVector = Icons.Filled.Bluetooth, contentDescription = null, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text(text = "Grant Permission", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Grant Permission", color = Color(0xFFE0F2FE), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Button(
@@ -251,13 +251,13 @@ fun ConnectionScreen(
                         else viewModel.scanForAdapters()
                     },
                     enabled = !screenState.bleScanning,
-                    modifier = Modifier.fillMaxWidth().height(62.dp),
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = cyanAccent, contentColor = Color(0xFF04121F))
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22D3EE), contentColor = Color(0xFF041018))
                 ) {
                     Icon(imageVector = Icons.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(text = if (screenState.bleScanning) "SCANNING..." else "SCAN FOR ADAPTER", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                    Text(text = if (screenState.bleScanning) "SCANNING..." else "SCAN FOR ADAPTER", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
                 }
             }
         }

@@ -32,6 +32,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -409,7 +410,7 @@ fun VinScanScreen(
             transitionSpec = {
                 fadeIn(tween(280)) togetherWith fadeOut(tween(180))
             },
-            label = "vin_card_swap"
+            label = "vin_scan_swap"
         ) { showDecoded ->
             if (showDecoded) {
                 VinDecodedScreen(
@@ -561,10 +562,10 @@ private fun VinCameraScreen(
     // Laser sweep while searching; settles to centre with a glow on lock.
     val transition = rememberInfiniteTransition(label = "vin_laser")
     val sweep by transition.animateFloat(
-        initialValue = 0.08f,
-        targetValue = 0.92f,
+        initialValue = 0.25f,
+        targetValue = 0.75f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1700),
+            animation = tween(1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "vin_laser_y"
@@ -732,7 +733,7 @@ private fun VinCameraScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .fillMaxWidth(0.68f)
+                    .fillMaxWidth(0.78f)
                     .aspectRatio(2.3f)
                     .graphicsLayer {
                         scaleX = frameScale

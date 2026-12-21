@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 
@@ -132,7 +134,7 @@ fun SettingsScreen(
         }
 
         // ── Battery ───────────────────────────────────────────────────
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         SettingsRow(
             title = "Battery",
             detail = "Keep Cosmic running in the background",
@@ -318,18 +320,13 @@ private fun SettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black)
-            .border(
-                1.dp,
-                SettingsSilver.copy(alpha = if (expanded) 0.55f else 0.28f),
-                RoundedCornerShape(14.dp)
-            )
+            .brushedMetalGlass(accentColor = SettingsSilver, cornerRadius = 14.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -342,7 +339,7 @@ private fun SettingsRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     title,
-                    color = CosmicTokens.TextPrimary,
+                    color = Color(0xFFF1F5F9),
                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -356,8 +353,8 @@ private fun SettingsRow(
             Icon(
                 if (chevronRight) Icons.Default.ChevronRight else Icons.Default.ExpandMore,
                 contentDescription = if (expanded) "Collapse" else "Expand",
-                tint = if (expanded) SettingsSilver else CosmicTokens.TextTertiary,
-                modifier = Modifier.size(19.dp)
+                tint = SettingsSilver,
+                modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 90f else 0f }
             )
         }
         if (expanded) {

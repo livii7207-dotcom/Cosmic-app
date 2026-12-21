@@ -238,15 +238,11 @@ fun SecurityScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .height(52.dp)
                 .then(rememberPressScaleModifier(pressSource))
-                .clip(RoundedCornerShape(14.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(SecurityViolet, Color(0xFF6D28D9))
-                    )
-                )
-                .border(1.dp, SecurityViolet.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF7C3AED), Color(0xFFA78BFA))))
+                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .clickable(interactionSource = pressSource, indication = null) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     navController.navigate("payperkey")
@@ -260,9 +256,9 @@ fun SecurityScreen(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Program a key — $19.99",
+                "Program a key · $19.99",
                 color = Color.White,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -274,9 +270,16 @@ fun SecurityScreen(
         // yet proven on a real car.
         ModuleStatusRow(
             title = "Add a Key Yourself",
-            detail = "No adapter — GM · Ford · Chrysler · Mazda guides",
+            detail = "Manufacturer onboard procedures",
             color = SecurityViolet,
             onClick = { navController.navigate("onboardkey") }
+        )
+        Text(
+            text = "Requires an STN-based Full-tier adapter (e.g., OBDLink MX+) for UDS security access.",
+            color = Color(0xFF94A3B8),
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
         )
         Spacer(Modifier.height(12.dp))
         AdapterTierCard(capability = state.adapterCapability)

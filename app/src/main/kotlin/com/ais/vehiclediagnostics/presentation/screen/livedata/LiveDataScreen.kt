@@ -598,7 +598,7 @@ private fun ControlsRow(
     onToggleStreaming: () -> Unit,
     onSelectPids: () -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(CosmicTokens.CardGap)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         ControlPill(
             icon = if (isStreaming) Icons.Default.Pause else Icons.Default.PlayArrow,
             label = if (isStreaming) "Pause" else "Resume",
@@ -653,11 +653,9 @@ private fun ModeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black)
-            .border(1.dp, LiveEmerald.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.05f))
+            .padding(3.dp)
     ) {
         LiveDataDisplayMode.entries.forEach { mode ->
             val isSelected = displayMode == mode
@@ -669,10 +667,13 @@ private fun ModeRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (isSelected) LiveEmerald.copy(alpha = 0.18f)
-                        else Color.Transparent
+                    .height(34.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) LiveEmerald.copy(alpha = 0.22f) else Color.Transparent)
+                    .border(
+                        width = if (isSelected) 1.dp else 0.dp,
+                        color = if (isSelected) LiveEmerald else Color.Transparent,
+                        shape = CircleShape
                     )
                     .clickable { onModeSelected(mode) }
                     .padding(vertical = 9.dp),
@@ -689,10 +690,9 @@ private fun ModeRow(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     mode.name.lowercase().replaceFirstChar { it.uppercase() },
-                    color = if (isSelected) CosmicTokens.TextPrimary
-                    else CosmicTokens.TextSecondary,
+                    color = if (isSelected) Color(0xFFD1FAE5) else Color(0xFF94A3B8),
                     fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1
                 )
             }

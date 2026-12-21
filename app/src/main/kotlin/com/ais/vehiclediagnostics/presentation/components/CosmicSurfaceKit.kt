@@ -46,7 +46,7 @@ import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 val CosmicMachinedCorner: Dp = 14.dp
 
 /** Brushed-metal glass face: vertical base, diagonal sheen, accent edge. */
-fun Modifier.brushedMetalGlass(accent: Color, corner: Dp = CosmicMachinedCorner): Modifier = drawWithCache {
+fun Modifier.brushedMetalGlass(accentColor: Color, cornerRadius: Dp = CosmicMachinedCorner): Modifier = drawWithCache {
     val face = Brush.verticalGradient(
         colorStops = arrayOf(
             0f to Color(0xFF232839).copy(alpha = 0.97f),
@@ -55,17 +55,17 @@ fun Modifier.brushedMetalGlass(accent: Color, corner: Dp = CosmicMachinedCorner)
         )
     )
     val sheen = Brush.linearGradient(
-        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, accent.copy(alpha = 0.10f))
+        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, accentColor.copy(alpha = 0.10f))
     )
     val edge = Brush.linearGradient(
         colorStops = arrayOf(
-            0f to accent.copy(alpha = 0.90f),
-            0.5f to accent.copy(alpha = 0.35f),
-            1f to accent.copy(alpha = 0.90f)
+            0f to accentColor.copy(alpha = 0.90f),
+            0.5f to accentColor.copy(alpha = 0.35f),
+            1f to accentColor.copy(alpha = 0.90f)
         )
     )
     onDrawBehind {
-        val r = CornerRadius(corner.toPx(), corner.toPx())
+        val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
         drawRoundRect(brush = face, cornerRadius = r)
         drawRoundRect(brush = sheen, cornerRadius = r)
         drawRoundRect(brush = edge, cornerRadius = r, style = Stroke(width = 1.5.dp.toPx()))
@@ -73,26 +73,37 @@ fun Modifier.brushedMetalGlass(accent: Color, corner: Dp = CosmicMachinedCorner)
 }
 
 /** Soft accent reflection pooled under a floating slab. */
-fun Modifier.floorReflection(accent: Color): Modifier = drawWithCache {
-    val pool = Brush.verticalGradient(
-        listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.06f), Color.Transparent)
+fun Modifier.floorReflection(
+    accentColor: Color,
+    cornerRadius: Dp = 14.dp
+): Modifier = this.drawWithCache {
+    val h = 42.dp.toPx()
+    val reflectionBrush = Brush.verticalGradient(
+        colors = listOf(
+            accentColor.copy(alpha = 0.22f),
+            Color.White.copy(alpha = 0.08f),
+            Color.Transparent
+        ),
+        startY = size.height,
+        endY = size.height + h
     )
+    val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
     onDrawBehind {
         drawRoundRect(
-            brush = pool,
-            topLeft = androidx.compose.ui.geometry.Offset(0f, size.height),
-            size = androidx.compose.ui.geometry.Size(size.width, 26.dp.toPx()),
-            cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+            brush = reflectionBrush,
+            topLeft = androidx.compose.ui.geometry.Offset(0f, size.height + 2.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size(size.width, h),
+            cornerRadius = r
         )
     }
 }
 
 /** "Automotive Intelligence" with cyan A / violet I, per the share. */
 fun automotiveIntelText(): AnnotatedString = buildAnnotatedString {
-    withStyle(SpanStyle(color = CosmicTokens.AccentCyan, fontWeight = FontWeight.Bold)) { append("A") }
-    append("utomotive ")
-    withStyle(SpanStyle(color = CosmicTokens.AccentViolet, fontWeight = FontWeight.Bold)) { append("I") }
-    append("ntelligence")
+    withStyle(SpanStyle(color = CosmicTokens.AccentCyan, fontWeight = FontWeight.Normal)) { append("A") }
+    withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("utomotive ") }
+    withStyle(SpanStyle(color = CosmicTokens.AccentViolet, fontWeight = FontWeight.Normal)) { append("I") }
+    withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("ntelligence") }
 }
 
 /** 14dp machined action row used inside floating sheets. */
@@ -110,7 +121,7 @@ fun CosmicActionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(CosmicMachinedCorner))
             .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(CosmicMachinedCorner))
+            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(CosmicMachinedCorner))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -141,7 +152,7 @@ fun LivePillButton(
             .clip(CircleShape)
             .then(
                 if (filled) Modifier.background(accent)
-                else Modifier.border(1.dp, accent.copy(alpha = 0.65f), CircleShape)
+                else Modifier.border(1.dp, accentColor.copy(alpha = 0.65f), CircleShape)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp),
@@ -166,7 +177,7 @@ fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {
                 .width(42.dp)
                 .height(4.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.75f))
+                .background(accentColor.copy(alpha = 0.75f))
         )
     }
 }
