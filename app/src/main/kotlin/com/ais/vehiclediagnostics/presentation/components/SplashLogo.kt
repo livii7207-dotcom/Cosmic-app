@@ -59,14 +59,14 @@ fun SplashLogo(onDone: () -> Unit) {
         ),
         label = "orbit_angle"
     )
-    val rimPulse by infinite.animateFloat(
+    val notchPulse by infinite.animateFloat(
         initialValue = 0.45f,
-        targetValue = 0.85f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "rim_pulse"
+        label = "notch_pulse"
     )
     val shimmerShift by infinite.animateFloat(
         initialValue = -180f,
@@ -94,7 +94,6 @@ fun SplashLogo(onDone: () -> Unit) {
 
     val cyan = Color(0xFF4DD8FF)
     val electricViolet = Color(0xFF8B5CFF)
-    val indigoGlow = Color(0xFF3E4BFF)
     val periwinkle = Color(0xFFA9B8E8)
 
     val outerBevelBrush = remember {
@@ -122,10 +121,6 @@ fun SplashLogo(onDone: () -> Unit) {
         Brush.linearGradient(
             colors = listOf(cyan, Color(0xFF6BA6FF), electricViolet, cyan)
         )
-    }
-
-    val rimGlowBrush = remember {
-        Brush.sweepGradient(listOf(cyan, electricViolet, indigoGlow, cyan))
     }
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -161,23 +156,7 @@ fun SplashLogo(onDone: () -> Unit) {
                 val tiltDeg = -18f
                 val normalized = ((orbitAngle % 360f) + 360f) % 360f
 
-                // Soft multi-layer ambient glow around the gauge
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            cyan.copy(alpha = 0.26f * rimPulse),
-                            electricViolet.copy(alpha = 0.16f * rimPulse),
-                            indigoGlow.copy(alpha = 0.08f * rimPulse),
-                            Color.Transparent
-                        ),
-                        center = center,
-                        radius = dialRadius * 2.1f
-                    ),
-                    radius = dialRadius * 2.1f,
-                    center = center
-                )
-
-                // Back half of the ring + orbiting ball (180..360, behind the gauge)
+                // 1. Back half of the ring + orbiting ball (180..360, behind the gauge)
                 rotate(degrees = tiltDeg, pivot = center) {
                     drawArc(
                         brush = orbitArcBrush,
@@ -186,8 +165,8 @@ fun SplashLogo(onDone: () -> Unit) {
                         useCenter = false,
                         topLeft = orbitTopLeft,
                         size = orbitSize,
-                        alpha = 0.24f * rimPulse,
-                        style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
+                        alpha = 0.22f,
+                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
                     )
                     drawArc(
                         brush = orbitArcBrush,
@@ -196,7 +175,7 @@ fun SplashLogo(onDone: () -> Unit) {
                         useCenter = false,
                         topLeft = orbitTopLeft,
                         size = orbitSize,
-                        alpha = 0.45f,
+                        alpha = 0.48f,
                         style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                     )
                     if (normalized >= 180f) {
@@ -212,30 +191,8 @@ fun SplashLogo(onDone: () -> Unit) {
                     }
                 }
 
-                // Soft glowing halo hugging the gauge rim
-                drawCircle(
-                    brush = rimGlowBrush,
-                    radius = dialRadius + 2.dp.toPx(),
-                    center = center,
-                    alpha = 0.35f * rimPulse,
-                    style = Stroke(width = 10.dp.toPx())
-                )
-                drawCircle(
-                    brush = rimGlowBrush,
-                    radius = dialRadius + 1.dp.toPx(),
-                    center = center,
-                    alpha = 0.55f * rimPulse,
-                    style = Stroke(width = 4.dp.toPx())
-                )
-
-                // Opaque gauge face (hides the back half of the ring & ball)
+                // 2. Clean opaque brushed metallic-glass gauge (no big outer halo)
                 drawCircle(brush = innerDialFaceBrush, radius = dialRadius, center = center)
-                drawCircle(
-                    color = cyan.copy(alpha = 0.26f * rimPulse),
-                    radius = dialRadius - 2.dp.toPx(),
-                    center = center,
-                    style = Stroke(width = 2.2.dp.toPx())
-                )
                 drawCircle(
                     brush = outerBevelBrush,
                     radius = dialRadius,
@@ -243,13 +200,13 @@ fun SplashLogo(onDone: () -> Unit) {
                     style = Stroke(width = 5.dp.toPx())
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.18f),
+                    color = Color.White.copy(alpha = 0.14f),
                     radius = dialRadius * 0.72f,
                     center = center,
                     style = Stroke(width = 1.dp.toPx())
                 )
 
-                // Calibrated tachometer ticks
+                // 3. Soft backlit glowing tachometer notches
                 val tickCount = 36
                 val outerTickR = dialRadius * 0.90f
                 for (i in 0 until tickCount) {
@@ -257,30 +214,53 @@ fun SplashLogo(onDone: () -> Unit) {
                     val innerTickR = if (isMajor) dialRadius * 0.77f else dialRadius * 0.84f
                     val deg = -225.0 + (i.toDouble() / (tickCount - 1)) * 270.0
                     val rad = Math.toRadians(deg)
-                    val sx = center.x + (cos(rad) * innerTickR).toFloat()
-                    val sy = center.y + (sin(rad) * innerTickR).toFloat()
-                    val ex = center.x + (cos(rad) * outerTickR).toFloat()
-                    val ey = center.y + (sin(rad) * outerTickR).toFloat()
-                    val activeFraction = i.toFloat() / (tickCount - 1)
-                    val tickColor = when {
-                        activeFraction > 0.78f -> electricViolet.copy(alpha = 0.85f)
-                        isMajor -> Color.White.copy(alpha = 0.82f)
-                        else -> Color(0xFF9EB0CC).copy(alpha = 0.45f)
+                    val start = Offset(
+                        center.x + (cos(rad) * innerTickR).toFloat(),
+                        center.y + (sin(rad) * innerTickR).toFloat()
+                    )
+                    val end = Offset(
+                        center.x + (cos(rad) * outerTickR).toFloat(),
+                        center.y + (sin(rad) * outerTickR).toFloat()
+                    )
+                    val fraction = i.toFloat() / (tickCount - 1)
+                    val glowColor = if (fraction > 0.72f) electricViolet else cyan
+                    val coreColor = when {
+                        fraction > 0.78f -> Color(0xFFD9C7FF)
+                        isMajor -> Color.White
+                        else -> Color(0xFFBCEBFF).copy(alpha = 0.82f)
                     }
+
+                    // Wide soft glow pass underneath each notch
                     drawLine(
-                        color = tickColor,
-                        start = Offset(sx, sy),
-                        end = Offset(ex, ey),
-                        strokeWidth = if (isMajor) 2.dp.toPx() else 1.dp.toPx(),
+                        color = glowColor.copy(alpha = (if (isMajor) 0.42f else 0.28f) * notchPulse),
+                        start = start,
+                        end = end,
+                        strokeWidth = (if (isMajor) 6.dp else 4.dp).toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    // Tight inner halo
+                    drawLine(
+                        color = glowColor.copy(alpha = 0.65f * notchPulse),
+                        start = start,
+                        end = end,
+                        strokeWidth = (if (isMajor) 3.2.dp else 2.2.dp).toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    // Crisp backlit notch core
+                    drawLine(
+                        color = coreColor,
+                        start = start,
+                        end = end,
+                        strokeWidth = (if (isMajor) 1.8.dp else 1.dp).toPx(),
                         cap = StrokeCap.Round
                     )
                 }
 
-                // Upper glass reflection arc
+                // 4. Subtle upper glass reflection arc
                 val glassInset = dialRadius * 0.14f
                 drawArc(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                        colors = listOf(Color.White.copy(alpha = 0.24f), Color.Transparent),
                         startY = center.y - dialRadius,
                         endY = center.y
                     ),
@@ -292,7 +272,7 @@ fun SplashLogo(onDone: () -> Unit) {
                     style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // Front half of the ring + orbiting ball (0..180, across the front)
+                // 5. Front half of the ring + orbiting ball (0..180, across the front)
                 rotate(degrees = tiltDeg, pivot = center) {
                     drawArc(
                         brush = orbitArcBrush,
@@ -301,8 +281,8 @@ fun SplashLogo(onDone: () -> Unit) {
                         useCenter = false,
                         topLeft = orbitTopLeft,
                         size = orbitSize,
-                        alpha = 0.36f * rimPulse,
-                        style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+                        alpha = 0.34f,
+                        style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
                     )
                     drawArc(
                         brush = orbitArcBrush,
@@ -383,7 +363,7 @@ private fun DrawScope.drawOrbitingNode(
     inFront: Boolean
 ) {
     val trailSteps = 10
-    val depthAlpha = if (inFront) 1f else 0.38f
+    val depthAlpha = if (inFront) 1f else 0.42f
     for (step in trailSteps downTo 1) {
         val trailAngle = Math.toRadians((angleDeg - step * 3.8f).toDouble())
         val tx = center.x + (rx * cos(trailAngle)).toFloat()
@@ -391,7 +371,7 @@ private fun DrawScope.drawOrbitingNode(
         val t = 1f - step.toFloat() / (trailSteps + 1)
         val trailColor = if (step <= 4) cyan else violet
         drawCircle(
-            color = trailColor.copy(alpha = t * 0.42f * depthAlpha),
+            color = trailColor.copy(alpha = t * 0.45f * depthAlpha),
             radius = (1.6f + t * 2.8f).dp.toPx(),
             center = Offset(tx, ty)
         )
@@ -406,8 +386,8 @@ private fun DrawScope.drawOrbitingNode(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.9f * depthAlpha),
-                cyan.copy(alpha = 0.55f * depthAlpha),
+                Color.White.copy(alpha = 0.92f * depthAlpha),
+                cyan.copy(alpha = 0.58f * depthAlpha),
                 Color.Transparent
             ),
             center = nodePos,
