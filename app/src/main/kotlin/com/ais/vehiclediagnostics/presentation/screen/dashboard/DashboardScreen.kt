@@ -418,7 +418,7 @@ fun DashboardScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CosmicTokens.BackgroundGradient)
+            .background(Color.Black)
     ) {
         CosmicBackdrop(motionOn = motionOn)
 
@@ -437,20 +437,6 @@ fun DashboardScreen(
                 .padding(horizontal = CosmicTokens.ScreenPadding)
         ) {
             Spacer(Modifier.height(8.dp))
-
-            // ── Connected pill — tap / swipe down opens the drawer ─────
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .staggeredEntrance(entered, 0, motionOn),
-                contentAlignment = Alignment.Center
-            ) {
-                ConnectionPill(
-                    isConnected = uiState.isConnected,
-                    motionOn = motionOn,
-                    onClick = { drawerOpen = true }
-                )
-            }
 
             // ── Orbital telemetry HUD — morphs per centred card ────────
             Box(
@@ -517,20 +503,6 @@ fun DashboardScreen(
                     }
                 )
             }
-
-            // ── Status rows — real state only ───────────────────────────
-            if (!isOrionExpanded) StatusRowsSection(
-                modules = modules,
-                positionState = positionState,
-                uiState = uiState,
-                entered = entered,
-                motionOn = motionOn,
-                onRoute = { route ->
-                    runCatching {
-                        navController.navigate(route) { launchSingleTop = true }
-                    }
-                }
-            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -905,17 +877,6 @@ private fun TelemetryHud(
             }
         }
 
-        if (!isConnected) {
-            Text(
-                text = "Not connected yet",
-                color = moduleColor(centered),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 22.dp)
-            )
-        }
 
         // Readout layers cross-fade + slide with drag progress. Both
         // rows stay composed; alpha/translation live in graphicsLayer
@@ -1190,9 +1151,9 @@ private fun CoverFlow(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val heroWidth = minOf(maxWidth * 0.72f, maxHeight * 0.66f)
+        val heroWidth = minOf(maxWidth * 0.80f, maxHeight * 0.72f)
         val heroWidthPx = with(density) { heroWidth.toPx() }.coerceAtLeast(1f)
-        val heroHeight = minOf(heroWidth * 4f / 3f, maxHeight * 0.90f)
+        val heroHeight = minOf(heroWidth * 4f / 3f, maxHeight * 0.96f)
         val heroPressed = remember { mutableStateOf(false) }
 
         // ONE gesture surface for the whole carousel. Cards have no
@@ -1463,7 +1424,7 @@ private fun CoverCard(
                 module = module,
                 cycleState = iconCycleState,
                 spinState = iconSpinState,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1.38f)
+                modifier = Modifier.fillMaxWidth().weight(1f)
             )
             Spacer(Modifier.height(14.dp))
             Text(
@@ -1481,33 +1442,6 @@ private fun CoverCard(
                 textAlign = TextAlign.Center,
                 maxLines = 2
             )
-            Spacer(Modifier.height(10.dp))
-            // Per-card status strip in the card's accent.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(glowColor.copy(alpha = 0.12f))
-                    .border(1.dp, glowColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(glowColor)
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = moduleStatusTokens(module, uiState).joinToString(" · "),
-                    color = glowColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }
@@ -1524,12 +1458,12 @@ private object TileArtworkCache {
     ): Bitmap? {
         synchronized(cache) { cache[module]?.let { return it } }
         val asset = when (module) {
-            HomeModule.SCAN -> "tile_scan.b64"
-            HomeModule.LIVE_DATA -> "tile_live_data.b64"
-            HomeModule.CONNECT -> "tile_adapter.b64"
-            HomeModule.PROGRAM_KEY -> "tile_keys.b64"
-            HomeModule.VIN_SEARCH -> "tile_vin.b64"
-            HomeModule.SETTINGS -> "tile_settings.b64"
+            HomeModule.SCAN -> "card_vehicle_scan.b64"
+            HomeModule.LIVE_DATA -> "card_live_data.b64"
+            HomeModule.CONNECT -> "card_connect_adapter.b64"
+            HomeModule.PROGRAM_KEY -> "card_key_programmer.b64"
+            HomeModule.VIN_SEARCH -> "card_vin_search.b64"
+            HomeModule.SETTINGS -> "card_settings.b64"
         }
         val decoded = runCatching {
             val encoded = context.assets.open(asset)
