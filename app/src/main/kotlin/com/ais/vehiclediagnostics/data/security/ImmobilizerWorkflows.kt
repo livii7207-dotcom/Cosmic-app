@@ -240,6 +240,22 @@ class ImmobilizerWorkflows @Inject constructor(
                 "You are about to program a key for ${context.vehicle.vin.ifBlank { "this vehicle" }}.",
                 "Only proceed with a blank key / fob for this vehicle. A credit is spent only if the key programs successfully."
             ) + listOfNotNull(
+                ValidatedKeyProfiles.procedureFor(
+                    OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
+                )?.summary,
+                ValidatedKeyProfiles.procedureFor(
+                    OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
+                )?.let { proc ->
+                    proc.onboardProcedureIds
+                        .mapNotNull { OnboardKeyProcedures.byId(it) }
+                        .firstOrNull()?.let { procedure ->
+                            procedure.appliesTo + "\n" +
+                                procedure.steps.mapIndexed { i, step ->
+                                    "${i + 1}. ${step.title}: ${step.detail}"
+                                }.joinToString("\n")
+                        }
+                }
+            ) + listOfNotNull(
                 SecurityWaitPolicy.explanationForVin(context.vehicle.vin)
                     .takeIf { it.isNotBlank() }
             ) + common
@@ -443,7 +459,10 @@ class ImmobilizerWorkflows @Inject constructor(
         if (!learning.allowed) {
             return Result.failure(IllegalStateException(learning.reason))
         }
-        if (context.security?.authorized != true) {
+        val oem = OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
+        val onboardOnly = !ValidatedKeyProfiles.isValidated(oem) &&
+            ValidatedKeyProfiles.procedureFor(oem)?.path == KeyProgrammingPath.ONBOARD
+        if (!onboardOnly && context.security?.authorized != true) {
             return Result.failure(
                 IllegalStateException("Key enrollment requires security authorization first.")
             )
@@ -457,12 +476,53 @@ class ImmobilizerWorkflows @Inject constructor(
      * SecurityProtocol, chosen by context.keyType.
      */
     suspend fun enrollNewKey(context: WorkflowContext): Result<String> {
-        // Gate before any PIN read / routine: no validated profile
-        // means no placeholder commands are sent to the car.
         val oem = OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
+        // In-code procedure path (GM security access + onboard learn,
+        // or Ford/Stellantis/Mazda onboard learn): the steps below are
+        // the existing OnboardKeyProcedures text, nothing invented.
+        // The car learns the key; the workflow then requires the
+        // new-key-alone test before success/credit.
         if (!ValidatedKeyProfiles.isValidated(oem)) {
-            return Result.failure(
-                IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+            val proc = ValidatedKeyProfiles.procedureFor(oem)
+                ?: return Result.failure(
+                    IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+                )
+            if (proc.path == KeyProgrammingPath.OBD_SECURITY_ACCESS_THEN_ONBOARD &&
+                context.security?.authorized != true
+            ) {
+                return Result.failure(IllegalStateException(
+                    "Key enrollment requires the single security authorization first."
+                ))
+            }
+            val keyType = context.keyType ?: KeyType.TRANSPONDER
+            val procedureId = when {
+                oem == VehicleOem.FORD && keyType == KeyType.PUSH_START ->
+                    "ford-intelligent-access"
+                else -> proc.onboardProcedureIds.first()
+            }
+            if (keyType == KeyType.PUSH_START &&
+                procedureId != "ford-intelligent-access"
+            ) {
+                return Result.failure(IllegalStateException(
+                    "The in-code ${oem.displayName} procedure is for turn-key models; " +
+                        "push-button fobs for this make have no routine in code yet. " +
+                        "No credit was used."
+                ))
+            }
+            val procedure = OnboardKeyProcedures.byId(procedureId)
+                ?: return Result.failure(IllegalStateException(
+                    "In-code procedure $procedureId is missing from this build. No credit was used."
+                ))
+            logSecurityEvent(context.copy(
+                workflowName = "key-enrollment:in-code:$procedureId",
+                outcome = proc.summary
+            ))
+            val steps = procedure.steps.mapIndexed { i, step ->
+                "${i + 1}. ${step.title}: ${step.detail}"
+            }.joinToString("\n")
+            return Result.success(
+                procedure.title + " — do these steps in the car now:\n" + steps +
+                    "\nThen test ONLY the new key and answer the confirmation."
             )
         }
         if (context.security?.authorized != true) {
@@ -491,6 +551,15 @@ class ImmobilizerWorkflows @Inject constructor(
      * (UDS 0x10 0x01), then confirm the module still responds.
      */
     suspend fun finalizeKeyEnrollment(context: WorkflowContext): Result<WorkflowContext> {
+        val oem = OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
+        if (!ValidatedKeyProfiles.isValidated(oem) &&
+            ValidatedKeyProfiles.procedureFor(oem) != null
+        ) {
+            // Onboard learn: ignition cycling is part of the procedure,
+            // so a status re-read is not the proof — the new-key-alone
+            // test that follows is.
+            return Result.success(context)
+        }
         return try {
             obdRepository.sendCommand("10 01")
             val status = readImmobilizerStatus(context.vehicle)
@@ -680,7 +749,7 @@ class ImmobilizerWorkflows @Inject constructor(
         // stop honestly and point at the onboard procedure instead
         // of sending placeholder PIN/routine commands.
         val workflowOem = OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)
-        if (!ValidatedKeyProfiles.isValidated(workflowOem)) {
+        if (!ValidatedKeyProfiles.hasRunnableProcedure(workflowOem)) {
             return fail(ValidatedKeyProfiles.unvalidatedMessage(workflowOem))
         }
         // Warnings are presented to the technician by the UI before
@@ -691,19 +760,34 @@ class ImmobilizerWorkflows @Inject constructor(
         if (confirmed.isFailure) {
             return fail(confirmed.exceptionOrNull()?.message ?: "Technician confirmation is required.")
         }
-        onState(ProgrammingState.RequestingAuthorization)
-        val authorized = requestSecurityAuthorization(
-            context.security ?: SecurityContext(context.vehicle, false, null, 0)
-        )
-        val authCheck = verifyAuthorizationResult(authorized)
-        if (authCheck.isFailure) {
-            return fail(authCheck.exceptionOrNull()?.message ?: "Security access was not granted.")
+        val onboardOnly = !ValidatedKeyProfiles.isValidated(workflowOem) &&
+            ValidatedKeyProfiles.procedureFor(workflowOem)?.path ==
+                KeyProgrammingPath.ONBOARD
+        val ctx = if (onboardOnly) {
+            // No OBD security access is sent for onboard procedures;
+            // the car itself does the learning.
+            context.copy(
+                security = SecurityContext(
+                    context.vehicle, authorized = false,
+                    authorizationLevel = null, attemptTimestamp = 0
+                )
+            )
+        } else {
+            onState(ProgrammingState.RequestingAuthorization)
+            val authorized = requestSecurityAuthorization(
+                context.security ?: SecurityContext(context.vehicle, false, null, 0)
+            )
+            val authCheck = verifyAuthorizationResult(authorized)
+            if (authCheck.isFailure) {
+                return fail(authCheck.exceptionOrNull()?.message ?: "Security access was not granted.")
+            }
+            context.copy(security = authorized)
         }
-        val ctx = context.copy(security = authorized)
         // Vehicle-enforced security wait (GM/Ford ≈10 minutes). The
         // car refuses key learning until it elapses, so wait it out
         // with a per-second countdown for the UI instead of failing.
-        val waitSeconds = SecurityWaitPolicy.waitSecondsForVin(context.vehicle.vin)
+        val waitSeconds = if (onboardOnly) 0
+            else SecurityWaitPolicy.waitSecondsForVin(context.vehicle.vin)
         if (waitSeconds > 0) {
             onState(ProgrammingState.SecurityWait)
             var remaining = waitSeconds
@@ -764,7 +848,14 @@ class ImmobilizerWorkflows @Inject constructor(
                     "work, a locksmith or dealer can program it."
             )
         }
-        val startEnabled = confirmStartEnable(ctx)
+        val startEnabled = if (ValidatedKeyProfiles.isValidated(workflowOem)) {
+            confirmStartEnable(ctx)
+        } else {
+            // In-code onboard/GM path: the new-key-alone recognition
+            // test above is the proof; a start-enable flag may simply
+            // be unreadable after ignition cycling.
+            Result.success(ctx)
+        }
         if (startEnabled.isFailure) {
             return fail(
                 "New key reported recognized, but start authorization is " +

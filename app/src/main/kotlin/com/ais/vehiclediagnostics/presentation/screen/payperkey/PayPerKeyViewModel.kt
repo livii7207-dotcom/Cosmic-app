@@ -179,9 +179,10 @@ class PayPerKeyViewModel @Inject constructor(
                 // Honest coverage gate: never take a credit for a car
                 // the app cannot program (Honda, Mercedes, etc.).
                 when (val coverage = KeyCoverageChecker.coverageForVin(vehicle.vin)) {
-                    // Listed-but-unvalidated also stops here: no proven
-                    // routine exists, so nothing is attempted and no
-                    // credit is touched. Only Validated proceeds.
+                    // Makes with no routine in code stop here and no
+                    // credit is touched. Validated profiles and
+                    // in-code procedures (GM/Ford/Stellantis/Mazda)
+                    // proceed to the confirmation dialog.
                     is KeyCoverage.NotSupported, is KeyCoverage.Partial,
                     is KeyCoverage.ListedUnvalidated -> {
                         val reason = when (coverage) {
@@ -208,7 +209,7 @@ class PayPerKeyViewModel @Inject constructor(
                     keyType = _uiState.value.selectedKeyType
                 )
                 val coverageNote = (KeyCoverageChecker.coverageForVin(vehicle.vin)
-                    as? KeyCoverage.Partial)?.reason
+                    as? KeyCoverage.RunnableInCode)?.reason
                 val warnings = listOfNotNull(coverageNote) +
                     workflows.presentSecurityWarnings(context)
                 _uiState.update {
@@ -250,7 +251,14 @@ class PayPerKeyViewModel @Inject constructor(
                     _uiState.update { it.copy(securityWaitRemainingSeconds = remaining) }
                 }, onState = { state ->
                     _uiState.update { it.copy(programmingStateLabel = state.label) }
-                })
+                },
+                    confirmNewKeyRecognized = {
+                        val deferred = CompletableDeferred<Boolean>()
+                        keyTestDeferred = deferred
+                        _uiState.update { it.copy(awaitingKeyTest = true) }
+                        deferred.await()
+                    }
+                )
                 if (result.success) {
                     payPerKeyManager.consumeCredit()
                     val message = "Key programmed. 1 credit used — " +

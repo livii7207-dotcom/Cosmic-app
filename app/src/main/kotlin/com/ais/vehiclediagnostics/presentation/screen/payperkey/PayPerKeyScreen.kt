@@ -236,6 +236,8 @@ fun PayPerKeyScreen(
                         status = when (val coverage = state.vehicleCoverage) {
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Validated ->
                                 "Coverage validated on a real car"
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.RunnableInCode ->
+                                coverage.reason
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.ListedUnvalidated ->
                                 coverage.reason
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.Partial ->
@@ -245,7 +247,8 @@ fun PayPerKeyScreen(
                             null -> "Checked by VIN when you start"
                         },
                         state = when (state.vehicleCoverage) {
-                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Validated ->
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.Validated,
+                            is com.ais.vehiclediagnostics.data.security.KeyCoverage.RunnableInCode ->
                                 CheckState.OK
                             is com.ais.vehiclediagnostics.data.security.KeyCoverage.ListedUnvalidated ->
                                 CheckState.BLOCKED

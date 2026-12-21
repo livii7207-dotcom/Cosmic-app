@@ -127,6 +127,13 @@ sealed class KeyCoverage {
      */
     data class ListedUnvalidated(val reason: String) : KeyCoverage()
     data class Partial(val reason: String) : KeyCoverage()
+    /**
+     * A complete procedure already exists in code (see
+     * [ValidatedKeyProfiles.procedureFor]) and Program a Key may run
+     * it. Not claimed proven on a real car until the new key is
+     * confirmed recognized.
+     */
+    data class RunnableInCode(val reason: String) : KeyCoverage()
     data class NotSupported(val reason: String) : KeyCoverage()
 }
 
@@ -144,14 +151,12 @@ object KeyCoverageChecker {
         if (ValidatedKeyProfiles.isValidated(oem, modelYear)) {
             return KeyCoverage.Validated("Proven on a real car for this brand.")
         }
+        ValidatedKeyProfiles.procedureFor(oem)?.let {
+            return KeyCoverage.RunnableInCode(ValidatedKeyProfiles.statusMessage(oem))
+        }
         return when (oem) {
-            VehicleOem.GM, VehicleOem.FORD, VehicleOem.STELLANTIS,
             VehicleOem.TOYOTA, VehicleOem.VW, VehicleOem.AUDI, VehicleOem.BMW ->
                 KeyCoverage.ListedUnvalidated(ValidatedKeyProfiles.unvalidatedMessage(oem))
-            VehicleOem.MAZDA -> KeyCoverage.Partial(
-                "Mazda OBD key programming is listed but unvalidated — not in the app yet. " +
-                    "Try \"Add a Key Yourself\" if you have two working keys."
-            )
             VehicleOem.HONDA -> KeyCoverage.NotSupported(
                 "Honda key programming needs a credentialed locksmith — Honda gates its " +
                     "immobilizer codes behind NASTF registration. Cosmic can still diagnose " +
@@ -177,6 +182,8 @@ object KeyCoverageChecker {
         if (year != null && year >= 2020 &&
             !ValidatedKeyProfiles.isValidated(OemSeedKeyCalculator.detectFromVin(vin), year)
         ) {
+            // In-code onboard/GM procedures are older-car procedures;
+            // 2020+ stays locksmith/dealer until proven otherwise.
             return KeyCoverage.NotSupported(
                 "This $year car is outside Cosmic's current key coverage — " +
                     "a locksmith or dealer can program this key."

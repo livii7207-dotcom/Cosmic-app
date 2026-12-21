@@ -29,6 +29,29 @@ data class ValidatedKeyProfile(
     val evidence: String
 )
 
+/** How an in-code key procedure actually runs. */
+enum class KeyProgrammingPath {
+    /** OBD security access from in-code math, then the car's onboard learn. */
+    OBD_SECURITY_ACCESS_THEN_ONBOARD,
+    /** Manufacturer onboard procedure; the car itself learns the key. */
+    ONBOARD
+}
+
+/**
+ * A key procedure whose steps/routines already exist in this codebase.
+ * This is deliberately separate from [ValidatedKeyProfile]: an in-code
+ * procedure may run, but it is NOT claimed proven on a real car until
+ * Liv tests it and the new key is confirmed recognized.
+ */
+data class InCodeKeyProcedure(
+    val oem: VehicleOem,
+    val path: KeyProgrammingPath,
+    /** OnboardKeyProcedures ids, in preference order. */
+    val onboardProcedureIds: List<String>,
+    val summary: String,
+    val evidence: String
+)
+
 object ValidatedKeyProfiles {
 
     /**
@@ -54,7 +77,73 @@ object ValidatedKeyProfiles {
     fun isValidated(oem: VehicleOem, modelYear: Int? = null): Boolean =
         forOem(oem, modelYear) != null
 
-    /** Honest stop message used wherever enrollment is refused. */
+    /**
+     * Procedures already in code that Program a Key may actually run.
+     * GM: BuiltInKnowns documented GM seed/key pairs (module 24B,
+     * security level 03, as in GmKeyProgrammer) for OBD security
+     * access, then the GM onboard add-key procedure already in
+     * OnboardKeyProcedures. Ford / Stellantis / Mazda: their onboard
+     * procedures already in OnboardKeyProcedures; the car learns the
+     * key itself, no seed-key math is sent. Every other make has no
+     * complete routine in code and stays guide/locksmith — BrandCatalog
+     * notes alone (VW/Audi/Toyota/BMW/Honda/etc.) are not routines,
+     * and the Audi backdoor/cracker paths are never used here.
+     */
+    private val inCodeProcedures: List<InCodeKeyProcedure> = listOf(
+        InCodeKeyProcedure(
+            oem = VehicleOem.GM,
+            path = KeyProgrammingPath.OBD_SECURITY_ACCESS_THEN_ONBOARD,
+            onboardProcedureIds = listOf("gm-add-key", "gm-30min-relearn"),
+            summary = "GM: OBD security access with the in-code GM math, " +
+                "then the GM onboard add-key steps. Turn-key PASS-Key III / III+ only.",
+            evidence = "BuiltInKnowns GM documented seed/key pairs + " +
+                "OnboardKeyProcedures gm-add-key / gm-30min-relearn, both already in code. " +
+                "Not yet proven on a real car in Cosmic."
+        ),
+        InCodeKeyProcedure(
+            oem = VehicleOem.FORD,
+            path = KeyProgrammingPath.ONBOARD,
+            onboardProcedureIds = listOf("ford-add-key", "ford-intelligent-access"),
+            summary = "Ford/Lincoln: onboard spare-key procedure already in code " +
+                "(two working keys for turn-key; backup-slot procedure for push-button).",
+            evidence = "OnboardKeyProcedures ford-add-key / ford-intelligent-access, already in code."
+        ),
+        InCodeKeyProcedure(
+            oem = VehicleOem.STELLANTIS,
+            path = KeyProgrammingPath.ONBOARD,
+            onboardProcedureIds = listOf("chrysler-add-key"),
+            summary = "Chrysler/Dodge/Jeep/Ram: Customer Key Programming onboard " +
+                "procedure already in code (two working keys, turn-key Sentry Key).",
+            evidence = "OnboardKeyProcedures chrysler-add-key, already in code."
+        ),
+        InCodeKeyProcedure(
+            oem = VehicleOem.MAZDA,
+            path = KeyProgrammingPath.ONBOARD,
+            onboardProcedureIds = listOf("mazda-add-key", "ford-add-key"),
+            summary = "Mazda: onboard PATS-style spare-key procedure already in code " +
+                "(two working keys, turn-key).",
+            evidence = "OnboardKeyProcedures mazda-add-key, already in code."
+        )
+    )
+
+    fun procedureFor(oem: VehicleOem): InCodeKeyProcedure? =
+        inCodeProcedures.firstOrNull { it.oem == oem }
+
+    /** True when Program a Key has a real in-code procedure to run. */
+    fun hasRunnableProcedure(oem: VehicleOem): Boolean =
+        isValidated(oem) || procedureFor(oem) != null
+
+    /** Honest per-make status line. */
+    fun statusMessage(oem: VehicleOem): String = when {
+        isValidated(oem) ->
+            "${oem.displayName}: validated OBD key programming profile on file."
+        procedureFor(oem) != null -> procedureFor(oem)!!.summary +
+            " Not yet proven on a real car in Cosmic — success is only " +
+            "recorded after you test the new key alone."
+        else -> unvalidatedMessage(oem)
+    }
+
+    /** Honest stop message for makes with no routine in code. */
     fun unvalidatedMessage(oem: VehicleOem): String =
         "OBD key programming for ${oem.displayName} is listed but unvalidated — " +
             "Cosmic has no proven routine for this car yet, so it will not send " +

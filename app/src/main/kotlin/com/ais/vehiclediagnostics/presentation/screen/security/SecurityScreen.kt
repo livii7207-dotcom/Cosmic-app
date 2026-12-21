@@ -63,6 +63,7 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.security.HondaKeyGuide
 import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
+import com.ais.vehiclediagnostics.data.security.ValidatedKeyProfiles
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import com.ais.vehiclediagnostics.domain.model.IgnitionState
@@ -124,7 +125,9 @@ fun SecurityScreen(
     val coverageLine = when {
         modelYear != null && modelYear >= 2020 ->
             "This $modelYear: check by VIN — may need a locksmith/dealer"
-        coverageListed -> "Listed, unvalidated — OBD programming not proven yet; try Add a Key Yourself"
+        ValidatedKeyProfiles.hasRunnableProcedure(state.detectedOem) ->
+            ValidatedKeyProfiles.statusMessage(state.detectedOem)
+        coverageListed -> "Listed, unvalidated — no routine in code yet; guide/locksmith path"
         else -> "Check by VIN — may need a locksmith/dealer"
     }
     val coverageColor = CosmicTokens.Amber

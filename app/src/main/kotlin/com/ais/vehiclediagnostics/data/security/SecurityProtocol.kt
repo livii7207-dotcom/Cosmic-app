@@ -149,9 +149,13 @@ class SecurityProtocol @Inject constructor(
         return try {
             val oem = detectOemFromVin()
             val profile = ValidatedKeyProfiles.forOem(oem)
-                ?: return Result.failure(
-                    IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
-                )
+                ?: return if (oem == VehicleOem.GM) {
+                    gmInCodeSecurityAccess(oem)
+                } else {
+                    Result.failure(
+                        IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+                    )
+                }
 
             // Extended session first; positive response is 0x50.
             val sessionResponse = obdConnection.sendCommand("10 03")
@@ -198,6 +202,67 @@ class SecurityProtocol @Inject constructor(
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * GM security access from the math already in code: BuiltInKnowns
+     * documented GM seed/key pairs (module 24B, level 03 — the same
+     * path GmKeyProgrammer uses: seed 27 03, key 27 04). Only the
+     * built-in transform runs; the seed-key cracker / on-car discovery
+     * and any backdoor key are never used. This grants security
+     * access only — key learning itself is the GM onboard procedure,
+     * and success is recorded only after the new key is tested.
+     */
+    private suspend fun gmInCodeSecurityAccess(oem: VehicleOem): Result<SeedKeyResult> {
+        val transform = BuiltInKnowns.buildProfiles(nowEpochMs = 0L)
+            .firstOrNull {
+                it.oem == "GM" && it.module == "24B" && it.secLevelHex == "03"
+            }?.transform ?: return Result.failure(IllegalStateException(
+                "GM in-code security math is missing from this build. No credit was used."
+            ))
+        val sessionResponse = obdConnection.sendCommand("10 03")
+        if (!OBDResponseParser.hasPositiveResponsePrefix(sessionResponse, 0x50)) {
+            return Result.failure(Exception("Could not enter extended session: $sessionResponse"))
+        }
+        delay(100)
+        val seedResponse = obdConnection.sendCommand("27 03")
+        val seedBytes = when (val parsed = UdsSeedParser.parse(seedResponse, 0x03)) {
+            is UdsSeedParser.Result.Seed -> parsed.bytes
+            is UdsSeedParser.Result.AlreadyUnlocked ->
+                return Result.success(SeedKeyResult(
+                    success = true, seed = ByteArray(0), key = ByteArray(0), oem = oem,
+                    message = "Security access already unlocked (${oem.displayName})."
+                ))
+            is UdsSeedParser.Result.NegativeResponse ->
+                return Result.failure(Exception(
+                    "Car refused the seed request: " + UdsNegativeResponse.explain(parsed.nrc)
+                ))
+            is UdsSeedParser.Result.Malformed ->
+                return Result.failure(Exception("Invalid seed response: ${parsed.reason}"))
+        }
+        if (seedBytes.size != transform.widthBytes) {
+            return Result.failure(Exception(
+                "GM seed was ${seedBytes.size} bytes; the in-code GM math expects " +
+                    "${transform.widthBytes}. Stopping — no guessed key was sent. No credit was used."
+            ))
+        }
+        val calculatedKey = transform.apply(seedBytes)
+        val keyRequest = "27 04 " +
+            calculatedKey.joinToString(" ") { "%02X".format(it) }
+        val keyResponse = obdConnection.sendCommand(keyRequest)
+        return if (OBDResponseParser.hasPositiveResponsePrefix(keyResponse, 0x67, 0x04)) {
+            Result.success(SeedKeyResult(
+                success = true, seed = seedBytes, key = calculatedKey, oem = oem,
+                message = "Security access granted (${oem.displayName}, in-code GM math)."
+            ))
+        } else {
+            val nrc = UdsNegativeResponse.parseNrc(keyResponse)
+            Result.failure(Exception(
+                if (nrc != null) "Key rejected by ${oem.displayName}: " +
+                    UdsNegativeResponse.explain(nrc)
+                else "Key rejected by ${oem.displayName}: $keyResponse"
+            ))
         }
     }
 
@@ -420,7 +485,15 @@ class SecurityProtocol @Inject constructor(
         val oem = detectOemFromVin()
         val profile = ValidatedKeyProfiles.forOem(oem)
             ?: return Result.failure(
-                IllegalStateException(ValidatedKeyProfiles.unvalidatedMessage(oem))
+                IllegalStateException(
+                    if (ValidatedKeyProfiles.procedureFor(oem) != null) {
+                        "No OBD learning routine is in code for ${oem.displayName}; " +
+                            "key learning runs through the in-code onboard procedure " +
+                            "in Program a Key. No placeholder routine was sent."
+                    } else {
+                        ValidatedKeyProfiles.unvalidatedMessage(oem)
+                    }
+                )
             )
         val routineId = profile.learningRoutineId
         val pinBytes = pin.toByteArray()
