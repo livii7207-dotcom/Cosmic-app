@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
+import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
+import com.ais.vehiclediagnostics.presentation.components.floorReflection
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
@@ -98,9 +100,9 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .floorReflection(CosmicTokens.AccentCyan)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(CosmicTokens.SmokedGlass)
-                            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(14.dp))
+                            .brushedMetalGlass(CosmicTokens.AccentCyan, 14.dp)
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {

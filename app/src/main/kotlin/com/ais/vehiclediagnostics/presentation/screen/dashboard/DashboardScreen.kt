@@ -136,6 +136,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
+import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
+import com.ais.vehiclediagnostics.presentation.components.automotiveIntelText
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.components.staggeredEntrance
@@ -280,14 +282,14 @@ fun DashboardScreen(
         label = "floating_card"
     )
     val backdropBlur by animateDpAsState(
-        targetValue = if (expandedModule != null) 18.dp else 0.dp,
+        targetValue = if (expandedModule != null) 14.dp else 0.dp,
         animationSpec = tween(280),
         label = "floating_backdrop_blur"
     )
     val orionDockSpring = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
     val orionDockOffsetSpring = spring<IntOffset>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
     val dockProgress by animateFloatAsState(targetValue = if (isOrionExpanded) 1f else 0f, animationSpec = orionDockSpring, label = "orion_dock")
-    val dockedScale = 1f - 0.34f * dockProgress
+    val dockedScale = 1f - 0.42f * dockProgress // share-matched: ORION dock scale 0.58
     // Continuous cover-flow position; starts centred on Scan My Car.
     // Plain float state updated directly by the drag gesture (no queued
     // snapTo coroutines lagging behind the finger); settle animation is
@@ -426,10 +428,10 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val scale = 1f - 0.04f * floatingProgress
+                    val scale = 1f - 0.20f * floatingProgress // backdrop 0.80
                     scaleX = scale
                     scaleY = scale
-                    alpha = 1f - 0.25f * floatingProgress
+                    alpha = 1f - 0.55f * floatingProgress // backdrop dim 0.45
                 }
                 .blur(backdropBlur)
                 .statusBarsPadding()
@@ -506,28 +508,6 @@ fun DashboardScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // ── Ask ORION capsule — tap or swipe up ─────────────────────
-            AnimatedVisibility(visible = !isOrionExpanded, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .staggeredEntrance(entered, 4, motionOn)
-            ) {
-                AskOrionCapsule(
-                    modules = modules,
-                    positionState = positionState,
-                    onClick = { isOrionExpanded = !isOrionExpanded },
-                    onMicClick = {
-                        // One tap on the mic = voice chat, listening.
-                        runCatching {
-                            navController.navigate("assistant?voice=true") {
-                                launchSingleTop = true
-                            }
-                        }
-                    }
-                )
-            }
-            }
             // ORION docked sheet — carousel stays functional above it.
             AnimatedVisibility(
                 visible = isOrionExpanded,
@@ -549,6 +529,28 @@ fun DashboardScreen(
                         onServiceReset = { id -> runCatching { navController.navigate("servicereset/$id") { launchSingleTop = true } }.onSuccess { isOrionExpanded = false } }
                     )
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Pill pinned: always visible, tap/drag toggles ORION spring dock.
+            // ── Ask ORION capsule — tap or swipe up ─────────────────────
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(entered, 4, motionOn)
+            ) {
+                AskOrionCapsule(
+                    modules = modules,
+                    positionState = positionState,
+                    onClick = { isOrionExpanded = !isOrionExpanded },
+                    onMicClick = {
+                        // One tap on the mic = voice chat, listening.
+                        runCatching {
+                            navController.navigate("assistant?voice=true") {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                )
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -639,75 +641,6 @@ fun DashboardScreen(
             )
         }
 
-    }
-}
-
-// ── Connected pill ───────────────────────────────────────────────────────────
-
-@Composable
-private fun ConnectionPill(isConnected: Boolean, motionOn: Boolean, onClick: () -> Unit) {
-    val color = if (isConnected) CosmicTokens.Green else CosmicTokens.Amber
-    val transition = rememberInfiniteTransition(label = "pill_pulse")
-    // State, not delegate: read inside graphicsLayer below so the
-    // pulse invalidates only that layer, never recomposes the pill.
-    val pulse = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (motionOn) 1f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "dot_pulse"
-    )
-    Row(
-        modifier = Modifier
-            .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(50),
-                ambientColor = color.copy(alpha = 0.45f),
-                spotColor = color.copy(alpha = 0.65f)
-            )
-            .clip(RoundedCornerShape(50))
-            .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, color.copy(alpha = 0.60f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (motionOn) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .graphicsLayer {
-                            val p = pulse.value
-                            val s = 1f + p * 0.8f
-                            scaleX = s; scaleY = s; alpha = 1f - p
-                        }
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = 0.5f))
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(color)
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = if (isConnected) "Connected" else "Not connected yet",
-            color = color,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Icon(
-            Icons.Default.ExpandMore,
-            contentDescription = "Garage and hardware",
-            tint = CosmicTokens.TextTertiary,
-            modifier = Modifier.size(16.dp)
-        )
     }
 }
 
@@ -1217,18 +1150,6 @@ private fun CoverFlow(
                 }
             }
         }
-    }
-}
-
-private fun Modifier.brushedMetalGlass(accent: Color, corner: Dp): Modifier = drawWithCache {
-    val face = Brush.verticalGradient(colorStops = arrayOf(0f to Color(0xFF232839).copy(alpha = 0.97f), 0.45f to Color(0xFF12151F).copy(alpha = 0.96f), 1f to Color(0xFF05070C).copy(alpha = 0.98f)))
-    val sheen = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, accent.copy(alpha = 0.10f)))
-    val edge = Brush.linearGradient(colorStops = arrayOf(0f to accent.copy(alpha = 0.90f), 0.5f to accent.copy(alpha = 0.35f), 1f to accent.copy(alpha = 0.90f)))
-    onDrawBehind {
-        val r = CornerRadius(corner.toPx(), corner.toPx())
-        drawRoundRect(brush = face, cornerRadius = r)
-        drawRoundRect(brush = sheen, cornerRadius = r)
-        drawRoundRect(brush = edge, cornerRadius = r, style = Stroke(width = 1.5.dp.toPx()))
     }
 }
 
@@ -2341,7 +2262,7 @@ private fun AskOrionCapsule(
                         onDragStart = { total = 0f }
                     ) { _, dragAmount ->
                         total += dragAmount
-                        if (total < -48f) onClick()
+                        if (total < -48f || total > 48f) onClick()
                     }
                 }
                 .clickable(onClick = onClick)
@@ -2577,7 +2498,7 @@ private fun FloatingCardHost(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Automotive Intelligence",
+                        text = automotiveIntelText(),
                         color = CosmicTokens.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
