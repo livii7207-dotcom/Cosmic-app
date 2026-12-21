@@ -74,8 +74,21 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 28.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                val arcW = size.width * 1.18f; val arcH = size.height * 3.2f
+                drawArc(color = CosmicTokens.AccentCyan.copy(alpha=0.85f), startAngle=202f, sweepAngle=136f, useCenter=false,
+                    topLeft=Offset((size.width-arcW)/2f, 2f), size=Size(arcW,arcH), style=Stroke(width=2f,cap=StrokeCap.Round))
+                for (i in 0..30) {
+                    val a=Math.toRadians(202.0+i*(136.0/30)); val cx=size.width/2f; val cy=2f+arcH/2f
+                    val r1=arcW/2f-7f; val r2=arcW/2f+if(i%5==0)4f else 0f
+                    drawLine(CosmicTokens.AccentCyan.copy(alpha=0.45f),
+                        Offset(cx+(r1*cos(a)).toFloat(), cy+(r1*sin(a)*(arcH/arcW)).toFloat()),
+                        Offset(cx+(r2*cos(a)).toFloat(), cy+(r2*sin(a)*(arcH/arcW)).toFloat()), strokeWidth=1f)
+                }
+            }
             MiniTachEmblem(modifier = Modifier.size(64.dp))
             Spacer(Modifier.height(14.dp))
             Text(
@@ -84,7 +97,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "The short version:",
+                "The short version before your first scan.",
                 color = CosmicTokens.TextSecondary, fontSize = 14.sp
             )
             Spacer(Modifier.height(16.dp))

@@ -124,7 +124,7 @@ class LocalStore @Inject constructor(
         const val MAX_REPORTS = 50
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
-        const val CURRENT_LEGAL_VERSION = 1
+        const val CURRENT_LEGAL_VERSION = 2
     }
 
     // ── Appearance (dark / light theme) ──
