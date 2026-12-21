@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +73,10 @@ import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
 import kotlin.math.sin
+
+// Gemini handoff accent for this screen (emerald); amber abnormal and
+// red redline states below are preserved where they carry meaning.
+private val LiveEmerald = Color(0xFF10B981)
 
 // Live Data (Liv's mockup): big RPM gauge, sensor rows with sparklines.
 // Values are only ever real readings — a sensor the car hasn't answered
@@ -249,6 +254,7 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
         color = CosmicTokens.TextSecondary,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
+        fontFamily = FontFamily.Monospace,
         fontFeatureSettings = "tnum"
     )
 
@@ -290,7 +296,7 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
             // Value arc
             if (fraction > 0f) {
                 drawArc(
-                    color = if (overRedline) CosmicTokens.Red else CosmicTokens.AccentCyan,
+                    color = if (overRedline) CosmicTokens.Red else LiveEmerald,
                     startAngle = startAngle,
                     sweepAngle = sweep * fraction,
                     useCenter = false,
@@ -340,12 +346,12 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
                 cap = StrokeCap.Round
             )
             drawCircle(
-                color = CosmicTokens.AccentViolet,
+                color = LiveEmerald,
                 radius = 9.dp.toPx(),
                 center = centre
             )
             drawCircle(
-                color = Color(0xFF0E0B1A),
+                color = Color.Black,
                 radius = 4.dp.toPx(),
                 center = centre
             )
@@ -358,7 +364,11 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
         ) {
             Text(
                 text = param?.formattedValue ?: "—",
-                style = CosmicTokens.TelemetryValue.copy(fontSize = 34.sp),
+                style = CosmicTokens.TelemetryValue.copy(
+                    fontSize = 34.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = if (overRedline) CosmicTokens.Red else CosmicTokens.TextPrimary,
                 maxLines = 1
             )
@@ -386,14 +396,14 @@ private fun SensorRow(
     val accent = when {
         param == null -> CosmicTokens.TextTertiary
         abnormal -> CosmicTokens.Amber
-        else -> CosmicTokens.AccentCyan
+        else -> LiveEmerald
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black)
+            .border(1.dp, LiveEmerald.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
             .then(
                 if (!isSelected) Modifier.clickable(onClick = onAdd)
                 else Modifier
@@ -438,7 +448,10 @@ private fun SensorRow(
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 param?.formattedValue ?: "—",
-                style = CosmicTokens.TelemetryValue,
+                style = CosmicTokens.TelemetryValue.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = if (abnormal) CosmicTokens.Amber else CosmicTokens.TextPrimary,
                 maxLines = 1
             )
@@ -458,14 +471,14 @@ private fun GraphCard(pid: PID, param: LiveDataParameter?, history: List<Float>)
     val accent = when {
         param == null -> CosmicTokens.TextTertiary
         abnormal -> CosmicTokens.Amber
-        else -> CosmicTokens.AccentCyan
+        else -> LiveEmerald
     }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black)
+            .border(1.dp, LiveEmerald.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
             .padding(CosmicTokens.CardPadding)
     ) {
         Row(
@@ -483,7 +496,10 @@ private fun GraphCard(pid: PID, param: LiveDataParameter?, history: List<Float>)
             )
             Text(
                 param?.let { "${it.formattedValue} ${pid.unit}" } ?: "—",
-                style = CosmicTokens.TelemetryValue,
+                style = CosmicTokens.TelemetryValue.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = if (abnormal) CosmicTokens.Amber else CosmicTokens.TextPrimary,
                 maxLines = 1
             )
@@ -499,14 +515,22 @@ private fun GraphCard(pid: PID, param: LiveDataParameter?, history: List<Float>)
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     "Low ${pid.formatValue((history.minOrNull() ?: 0f).toDouble())}",
+                    style = CosmicTokens.TelemetryValue.copy(
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = CosmicTokens.TextTertiary,
-                    fontSize = 11.sp,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     "High ${pid.formatValue((history.maxOrNull() ?: 0f).toDouble())}",
-                    color = CosmicTokens.TextTertiary,
-                    fontSize = 11.sp
+                    style = CosmicTokens.TelemetryValue.copy(
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = CosmicTokens.TextTertiary
                 )
             }
         } else {
@@ -578,14 +602,14 @@ private fun ControlsRow(
         ControlPill(
             icon = if (isStreaming) Icons.Default.Pause else Icons.Default.PlayArrow,
             label = if (isStreaming) "Pause" else "Resume",
-            color = if (isStreaming) CosmicTokens.Green else CosmicTokens.AccentCyan,
+            color = LiveEmerald,
             onClick = onToggleStreaming,
             modifier = Modifier.weight(1f)
         )
         ControlPill(
             icon = Icons.Default.Tune,
             label = "Sensors",
-            color = CosmicTokens.AccentCyan,
+            color = LiveEmerald,
             onClick = onSelectPids,
             modifier = Modifier.weight(1f)
         )
@@ -604,8 +628,8 @@ private fun ControlPill(
         modifier = modifier
             .height(46.dp)
             .clip(RoundedCornerShape(50))
-            .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+            .background(Color.Black)
+            .border(1.dp, LiveEmerald.copy(alpha = 0.45f), RoundedCornerShape(50))
             .clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -629,9 +653,9 @@ private fun ModeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(50))
-            .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black)
+            .border(1.dp, LiveEmerald.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -645,9 +669,9 @@ private fun ModeRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(
-                        if (isSelected) Color.White.copy(alpha = 0.10f)
+                        if (isSelected) LiveEmerald.copy(alpha = 0.18f)
                         else Color.Transparent
                     )
                     .clickable { onModeSelected(mode) }
@@ -658,7 +682,7 @@ private fun ModeRow(
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = if (isSelected) CosmicTokens.AccentCyan
+                    tint = if (isSelected) LiveEmerald
                     else CosmicTokens.TextSecondary,
                     modifier = Modifier.size(16.dp)
                 )
@@ -681,9 +705,9 @@ private fun EmptySensorsRow(onSelectPids: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black)
+            .border(1.dp, LiveEmerald.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
             .clickable(onClick = onSelectPids)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -704,7 +728,7 @@ private fun EmptySensorsRow(onSelectPids: () -> Unit) {
         Icon(
             Icons.Default.Tune,
             contentDescription = null,
-            tint = CosmicTokens.AccentCyan,
+            tint = LiveEmerald,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -721,7 +745,7 @@ private fun PidSelectorSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF12141F),
+        containerColor = Color.Black,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -780,9 +804,9 @@ private fun PidSelectorSheet(
                             checked = isSelected,
                             onCheckedChange = { onToggle(pid) },
                             colors = CheckboxDefaults.colors(
-                                checkedColor = CosmicTokens.AccentCyan,
+                                checkedColor = LiveEmerald,
                                 uncheckedColor = CosmicTokens.TextTertiary,
-                                checkmarkColor = Color(0xFF0E0B1A)
+                                checkmarkColor = Color.Black
                             )
                         )
                     }

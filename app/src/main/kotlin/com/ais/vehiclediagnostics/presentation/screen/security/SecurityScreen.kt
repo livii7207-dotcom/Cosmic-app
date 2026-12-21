@@ -82,6 +82,10 @@ import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.components.rememberPressScaleModifier
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 
+// Gemini handoff accent for this screen (violet); semantic red/amber/green
+// status colours below are preserved where they carry meaning.
+private val SecurityViolet = Color(0xFF8B5CF6)
+
 /**
  * Program a Key — Liv's mockup: one big fob, two status rows, one
  * clear start button. Minimal words on the surface; every honest
@@ -134,7 +138,7 @@ fun SecurityScreen(
 
     // Immobilizer handshake — short detail, semantic colour.
     val (handshakeDetail, handshakeColor) = when {
-        state.isLoading -> "Reading…" to CosmicTokens.AccentCyan
+        state.isLoading -> "Reading…" to SecurityViolet
         status == null -> "Not read yet" to CosmicTokens.TextTertiary
         !status.isSupported -> "Not supported on this car / adapter" to CosmicTokens.TextTertiary
         status.startAuthorization == StartAuthorizationState.INHIBITED ->
@@ -156,7 +160,7 @@ fun SecurityScreen(
             "This key recognized · total unknown" to CosmicTokens.Green
         status?.keyRecognition == KeyRecognitionState.LEARNING_MODE ->
             "Learning mode · total unknown" to CosmicTokens.Amber
-        else -> "Total unknown — see saved keys" to CosmicTokens.AccentCyan
+        else -> "Total unknown — see saved keys" to SecurityViolet
     }
 
     ModuleScaffold(
@@ -192,7 +196,7 @@ fun SecurityScreen(
             IconButton(onClick = { showInfoDialog = true }, modifier = Modifier.size(36.dp)) {
                 Icon(
                     Icons.Default.Info, contentDescription = "Key coverage details",
-                    tint = CosmicTokens.TextSecondary, modifier = Modifier.size(19.dp)
+                    tint = SecurityViolet, modifier = Modifier.size(19.dp)
                 )
             }
             IconButton(
@@ -201,7 +205,7 @@ fun SecurityScreen(
             ) {
                 Icon(
                     Icons.Default.Refresh, contentDescription = "Refresh",
-                    tint = CosmicTokens.TextSecondary, modifier = Modifier.size(19.dp)
+                    tint = SecurityViolet, modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -236,8 +240,13 @@ fun SecurityScreen(
                 .fillMaxWidth()
                 .height(56.dp)
                 .then(rememberPressScaleModifier(pressSource))
-                .clip(RoundedCornerShape(50))
-                .background(CosmicTokens.AccentGradient)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(SecurityViolet, Color(0xFF6D28D9))
+                    )
+                )
+                .border(1.dp, SecurityViolet.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                 .clickable(interactionSource = pressSource, indication = null) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     navController.navigate("payperkey")
@@ -247,12 +256,12 @@ fun SecurityScreen(
         ) {
             Icon(
                 Icons.Default.VpnKey, contentDescription = null,
-                tint = Color(0xFF0B0E14), modifier = Modifier.size(19.dp)
+                tint = Color.White, modifier = Modifier.size(19.dp)
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 "Program a key — $19.99",
-                color = Color(0xFF0B0E14),
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -266,7 +275,7 @@ fun SecurityScreen(
         ModuleStatusRow(
             title = "Add a Key Yourself",
             detail = "No adapter — GM · Ford · Chrysler · Mazda guides",
-            color = CosmicTokens.Green,
+            color = SecurityViolet,
             onClick = { navController.navigate("onboardkey") }
         )
         Spacer(Modifier.height(12.dp))
@@ -280,7 +289,7 @@ fun SecurityScreen(
             detail = if (state.scannedVin.isNotBlank()) state.scannedVin
             else "Not scanned — tap to scan",
             color = if (state.scannedVin.isNotBlank()) CosmicTokens.Green
-            else CosmicTokens.AccentCyan,
+            else SecurityViolet,
             onClick = { navController.navigate("vinscan") }
         )
 
@@ -331,7 +340,7 @@ fun SecurityScreen(
         ModuleStatusRow(
             title = "Check Module Alignment",
             detail = if (state.isCheckingAlignment) "Checking…" else "Read-only check",
-            color = CosmicTokens.AccentCyan,
+            color = SecurityViolet,
             onClick = if (!state.isCheckingAlignment) {
                 { viewModel.checkAlignment() }
             } else null
@@ -348,7 +357,7 @@ fun SecurityScreen(
                 state.debugBuild -> "Tap to open — connect adapter to run"
                 else -> "Read-only · UDS adapter"
             },
-            color = CosmicTokens.AccentCyan,
+            color = SecurityViolet,
             onClick = { navController.navigate("readkeycode") }
         )
         Spacer(Modifier.height(20.dp))
@@ -384,8 +393,8 @@ private fun KeyFobHero(ledColor: Color) {
 
         // Concentric pairing rings.
         val ringColors = listOf(
-            CosmicTokens.AccentViolet.copy(alpha = 0.55f),
-            CosmicTokens.AccentCyan.copy(alpha = 0.35f),
+            SecurityViolet.copy(alpha = 0.55f),
+            SecurityViolet.copy(alpha = 0.35f),
             Color.White.copy(alpha = 0.10f)
         )
         listOf(0.30f, 0.40f, 0.50f).forEachIndexed { i, f ->
@@ -399,7 +408,7 @@ private fun KeyFobHero(ledColor: Color) {
         // Pairing arc + orbiting dot on the inner ring.
         drawArc(
             brush = Brush.sweepGradient(
-                listOf(CosmicTokens.AccentViolet, CosmicTokens.AccentCyan, CosmicTokens.AccentViolet)
+                listOf(SecurityViolet, Color(0xFFC4B5FD), SecurityViolet)
             ),
             startAngle = -70f, sweepAngle = 130f, useCenter = false,
             topLeft = Offset(cx - size.height * 0.30f, cy - size.height * 0.30f),
@@ -407,8 +416,8 @@ private fun KeyFobHero(ledColor: Color) {
             style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
         )
         val dotCentre = Offset(cx + size.height * 0.255f, cy - size.height * 0.16f)
-        drawCircle(CosmicTokens.AccentCyan.copy(alpha = 0.25f), 9.dp.toPx(), dotCentre)
-        drawCircle(CosmicTokens.AccentCyan, 3.5.dp.toPx(), dotCentre)
+        drawCircle(SecurityViolet.copy(alpha = 0.25f), 9.dp.toPx(), dotCentre)
+        drawCircle(SecurityViolet, 3.5.dp.toPx(), dotCentre)
 
         // Soft shadow under the fob.
         drawOval(
@@ -607,7 +616,8 @@ private fun KeyInfoDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CosmicTokens.BackgroundBottom,
+        containerColor = Color.Black,
+        shape = RoundedCornerShape(14.dp),
         title = {
             Text(
                 "Which cars can it program a key for?",
@@ -683,7 +693,7 @@ private fun KeyInfoDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done", color = CosmicTokens.AccentTint, fontWeight = FontWeight.SemiBold)
+                Text("Done", color = SecurityViolet, fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -716,7 +726,8 @@ private fun HandshakeDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CosmicTokens.BackgroundBottom,
+        containerColor = Color.Black,
+        shape = RoundedCornerShape(14.dp),
         title = {
             Text(
                 "Immobilizer Handshake",
@@ -821,7 +832,7 @@ private fun HandshakeDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done", color = CosmicTokens.AccentTint, fontWeight = FontWeight.SemiBold)
+                Text("Done", color = SecurityViolet, fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -850,7 +861,7 @@ private fun ResultBanner(success: Boolean, message: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(CosmicTokens.SmokedGlass)
+            .background(Color.Black)
             .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -871,10 +882,10 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(CosmicTokens.SmokedGlass)
+            .background(Color.Black)
             .border(
                 1.dp,
-                if (hasCode) CosmicTokens.AccentCyan.copy(alpha = 0.5f)
+                if (hasCode) SecurityViolet.copy(alpha = 0.5f)
                 else CosmicTokens.CardBorder,
                 RoundedCornerShape(14.dp)
             )
@@ -884,7 +895,7 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
         Icon(
             if (hasCode) Icons.Default.VpnKey else Icons.Default.Info,
             contentDescription = null,
-            tint = if (hasCode) CosmicTokens.AccentCyan else CosmicTokens.TextTertiary,
+            tint = if (hasCode) SecurityViolet else CosmicTokens.TextTertiary,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(12.dp))
@@ -893,7 +904,7 @@ private fun KeyCodeResultCard(result: KeyCodeResult) {
                 Text("PIN / Key Code", color = CosmicTokens.TextSecondary, fontSize = 11.sp)
                 Text(
                     result.pinCode ?: result.rawHex ?: "",
-                    color = CosmicTokens.AccentCyan,
+                    color = SecurityViolet,
                     fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp
                 )
                 Text(
@@ -916,7 +927,8 @@ private fun ClearConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CosmicTokens.BackgroundBottom,
+        containerColor = Color.Black,
+        shape = RoundedCornerShape(14.dp),
         title = { Text(title, color = CosmicTokens.TextPrimary, fontWeight = FontWeight.Bold) },
         text = { Text(message, color = CosmicTokens.TextSecondary, fontSize = 14.sp) },
         confirmButton = {

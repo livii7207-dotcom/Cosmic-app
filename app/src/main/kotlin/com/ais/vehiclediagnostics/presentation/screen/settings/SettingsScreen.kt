@@ -52,6 +52,11 @@ import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 
+// Gemini handoff accent for this screen (silver). Single-open accordion
+// state (expanded/toggle) and every control inside the sections are
+// preserved exactly; only the surface/accent styling changes.
+private val SettingsSilver = Color(0xFFCBD5E1)
+
 /**
  * Settings — Liv's mockup: slim list rows, smoked glass, minimal
  * words. Each row expands in place to the real controls that were
@@ -94,14 +99,14 @@ fun SettingsScreen(
             title = "OBD-II Adapter",
             detail = if (state.isConnected) "Connected — ${state.adapterName}"
             else "Not connected",
-            color = if (state.isConnected) CosmicTokens.Green else CosmicTokens.TextTertiary,
+            color = SettingsSilver,
             expanded = expanded == "adapter",
             onToggle = { toggle("adapter") }
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SettingsAction("Connect adapter") { navController.navigate("connection") }
                 if (state.isConnected) {
-                    SettingsAction("Disconnect", CosmicTokens.TextSecondary) {
+                    SettingsAction("Disconnect", SettingsSilver) {
                         viewModel.disconnect()
                     }
                 }
@@ -131,7 +136,7 @@ fun SettingsScreen(
         SettingsRow(
             title = "Battery",
             detail = "Keep Cosmic running in the background",
-            color = CosmicTokens.Amber,
+            color = SettingsSilver,
             expanded = expanded == "battery",
             onToggle = { toggle("battery") }
         ) {
@@ -164,7 +169,7 @@ fun SettingsScreen(
         SettingsRow(
             title = "Garage & Vehicles",
             detail = "Identify your car by VIN",
-            color = CosmicTokens.AccentCyan,
+            color = SettingsSilver,
             expanded = expanded == "garage",
             onToggle = { toggle("garage") }
         ) {
@@ -187,8 +192,7 @@ fun SettingsScreen(
                 state.notificationsEnabled -> "On"
                 else -> "Off"
             },
-            color = if (state.notificationsEnabled) CosmicTokens.Green
-            else CosmicTokens.TextTertiary,
+            color = SettingsSilver,
             expanded = expanded == "notifications",
             onToggle = { toggle("notifications") }
         ) {
@@ -227,7 +231,7 @@ fun SettingsScreen(
         SettingsRow(
             title = "Appearance",
             detail = if (state.isDarkTheme) "Dark" else "Light",
-            color = CosmicTokens.AccentTint,
+            color = SettingsSilver,
             expanded = expanded == "appearance",
             onToggle = { toggle("appearance") }
         ) {
@@ -251,7 +255,7 @@ fun SettingsScreen(
         SettingsRow(
             title = "Legal",
             detail = "Terms · Privacy · Liability",
-            color = CosmicTokens.AccentCyan,
+            color = SettingsSilver,
             expanded = false,
             chevronRight = true,
             onToggle = { navController.navigate(Routes.LEGAL) }
@@ -262,7 +266,7 @@ fun SettingsScreen(
         SettingsRow(
             title = "About",
             detail = "ORION v1.0.0",
-            color = CosmicTokens.AccentViolet,
+            color = SettingsSilver,
             expanded = expanded == "about",
             onToggle = { toggle("about") }
         ) {
@@ -278,7 +282,7 @@ fun SettingsScreen(
             SettingsRow(
                 title = "Last crash",
                 detail = "Recorded on this phone",
-                color = CosmicTokens.Amber,
+                color = SettingsSilver,
                 expanded = expanded == "crash",
                 onToggle = { toggle("crash") }
             ) {
@@ -313,9 +317,13 @@ private fun SettingsRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(CosmicTokens.SmokedGlass)
-            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black)
+            .border(
+                1.dp,
+                SettingsSilver.copy(alpha = if (expanded) 0.55f else 0.28f),
+                RoundedCornerShape(14.dp)
+            )
     ) {
         Row(
             modifier = Modifier
@@ -348,7 +356,7 @@ private fun SettingsRow(
             Icon(
                 if (chevronRight) Icons.Default.ChevronRight else Icons.Default.ExpandMore,
                 contentDescription = if (expanded) "Collapse" else "Expand",
-                tint = CosmicTokens.TextTertiary,
+                tint = if (expanded) SettingsSilver else CosmicTokens.TextTertiary,
                 modifier = Modifier.size(19.dp)
             )
         }
@@ -386,8 +394,8 @@ private fun SettingsToggle(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = CosmicTokens.AccentViolet,
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = SettingsSilver,
                 checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = CosmicTokens.TextSecondary,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.10f),
@@ -400,13 +408,13 @@ private fun SettingsToggle(
 @Composable
 private fun SettingsAction(
     text: String,
-    color: Color = CosmicTokens.AccentTint,
+    color: Color = SettingsSilver,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(CosmicTokens.SmokedGlass)
+            .background(Color.Black)
             .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp)
@@ -426,14 +434,16 @@ private fun ThemeChoice(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (selected) CosmicTokens.AccentGradient
+                if (selected) androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(SettingsSilver, Color(0xFF94A3B8))
+                )
                 else androidx.compose.ui.graphics.Brush.horizontalGradient(
-                    listOf(CosmicTokens.SmokedGlass, CosmicTokens.SmokedGlass)
+                    listOf(Color.Black, Color.Black)
                 )
             )
             .border(
                 1.dp,
-                if (selected) Color.Transparent else CosmicTokens.CardBorder,
+                if (selected) Color.Transparent else SettingsSilver.copy(alpha = 0.28f),
                 RoundedCornerShape(14.dp)
             )
             .clickable(onClick = onClick)
@@ -442,7 +452,7 @@ private fun ThemeChoice(
     ) {
         Text(
             text,
-            color = if (selected) Color(0xFF0B0E14) else CosmicTokens.TextPrimary,
+            color = if (selected) Color.Black else CosmicTokens.TextPrimary,
             fontSize = 14.sp, fontWeight = FontWeight.SemiBold
         )
     }

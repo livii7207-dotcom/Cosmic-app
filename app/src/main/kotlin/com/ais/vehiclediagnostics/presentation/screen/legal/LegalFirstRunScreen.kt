@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.legal
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,12 +33,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * LegalFirstRunScreen: shown once, before the app can be used.
@@ -52,7 +62,8 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CosmicTokens.BackgroundGradient)
+            // AMOLED pure black under the existing star backdrop.
+            .background(Color.Black)
     ) {
         CosmicBackdrop(motionOn = motionEnabled())
         Column(
@@ -62,10 +73,13 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(horizontal = CosmicTokens.ScreenPadding, vertical = 20.dp)
         ) {
+            MiniTachEmblem(modifier = Modifier.size(56.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 "Before you start",
                 color = CosmicTokens.TextPrimary,
-                fontSize = 24.sp, fontWeight = FontWeight.SemiBold
+                fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                fontStyle = FontStyle.Italic
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -80,39 +94,42 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(CosmicTokens.SmokedGlass)
-                        .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(22.dp))
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    LegalContent.summaryPoints.forEach { point ->
-                        Row(verticalAlignment = Alignment.Top) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(CosmicTokens.Green.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Check, null,
-                                    tint = CosmicTokens.Green,
-                                    modifier = Modifier.size(13.dp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CosmicTokens.SmokedGlass)
+                            .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(14.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        LegalContent.summaryPoints.forEach { point ->
+                            Row(verticalAlignment = Alignment.Top) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(CosmicTokens.Green.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Check, null,
+                                        tint = CosmicTokens.Green,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    point,
+                                    color = CosmicTokens.TextPrimary,
+                                    fontSize = 14.sp, lineHeight = 20.sp,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                point,
-                                color = CosmicTokens.TextPrimary,
-                                fontSize = 14.sp, lineHeight = 20.sp,
-                                modifier = Modifier.weight(1f)
-                            )
                         }
                     }
+                    FloorReflection()
                 }
 
                 Text(
@@ -130,9 +147,9 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(CosmicTokens.SmokedGlass)
-                                .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(22.dp))
+                                .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(14.dp))
                                 .padding(18.dp)
                         ) {
                             Text(
@@ -163,10 +180,91 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
             ) {
                 Text(
                     "I understand and agree",
-                    color = androidx.compose.ui.graphics.Color.White,
+                    color = Color.White,
                     fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
             }
         }
     }
+}
+
+/**
+ * Mini tachometer emblem (Gemini placeholder; no such composable
+ * existed in the app copies, so it is drawn here on Canvas):
+ * ticked dial arc, needle, hub. Decorative only.
+ */
+@Composable
+private fun MiniTachEmblem(modifier: Modifier = Modifier) {
+    val dial = CosmicTokens.AccentCyan
+    val needle = CosmicTokens.Green
+    Canvas(modifier = modifier) {
+        val stroke = size.minDimension * 0.055f
+        val inset = stroke * 1.6f
+        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+        // Dial arc: 240 degrees, opening at the bottom.
+        drawArc(
+            color = dial.copy(alpha = 0.85f),
+            startAngle = 150f,
+            sweepAngle = 240f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        // Ticks around the dial.
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val rOuter = size.minDimension / 2f - inset
+        val rInner = rOuter - size.minDimension * 0.13f
+        for (i in 0..8) {
+            val angle = Math.toRadians(150.0 + i * 30.0)
+            drawLine(
+                color = dial.copy(alpha = 0.65f),
+                start = Offset(
+                    cx + (rInner * cos(angle)).toFloat(),
+                    cy + (rInner * sin(angle)).toFloat()
+                ),
+                end = Offset(
+                    cx + (rOuter * cos(angle)).toFloat(),
+                    cy + (rOuter * sin(angle)).toFloat()
+                ),
+                strokeWidth = stroke * 0.7f,
+                cap = StrokeCap.Round
+            )
+        }
+        // Needle resting low-left, hub dot.
+        val needleAngle = Math.toRadians(205.0)
+        drawLine(
+            color = needle,
+            start = Offset(cx, cy),
+            end = Offset(
+                cx + (rInner * 0.92f * cos(needleAngle)).toFloat(),
+                cy + (rInner * 0.92f * sin(needleAngle)).toFloat()
+            ),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawCircle(color = needle, radius = stroke * 1.15f, center = Offset(cx, cy))
+    }
+}
+
+/** Floor reflection: the glass card's sheen fading into the black floor. */
+@Composable
+private fun FloorReflection() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .padding(horizontal = 10.dp)
+            .clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.10f),
+                        Color.White.copy(alpha = 0.03f),
+                        Color.Transparent
+                    )
+                )
+            )
+    )
 }

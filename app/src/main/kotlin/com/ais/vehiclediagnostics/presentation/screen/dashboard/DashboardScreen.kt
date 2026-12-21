@@ -14,6 +14,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -85,6 +86,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -159,8 +161,9 @@ import kotlinx.coroutines.launch
 // an iPod: past VIN Search comes Settings again, and backwards past
 // Settings comes VIN Search. Position is an unbounded float; every
 // index/offset is derived with floor-modulo math, so there is no
-// first or last card and no out-of-bounds index to crash on. Tap the centred card to launch
-// (no inner button), tap a side card to centre it. Status rows from
+// first or last card and no out-of-bounds index to crash on. Tap a
+// side card to centre it first; tap the centred card to expand the
+// floating slab, whose launch button opens the module. Status rows from
 // real state only, Ask ORION capsule pinned at the bottom.
 // Swipe down from the pill/HUD: Garage & Hardware drawer (pairing
 // radar, vehicle switcher, saved reports, more tools). Swipe up from
@@ -193,12 +196,12 @@ private data class HudReadout(val value: String, val label: String, val color: C
 
 /** Each card's signature colour — card glow and HUD arc share it. */
 private fun moduleColor(module: HomeModule): Color = when (module) {
-    HomeModule.SETTINGS -> CosmicTokens.AccentTint
-    HomeModule.LIVE_DATA -> CosmicTokens.AccentCyan
-    HomeModule.CONNECT -> Color(0xFF9B5CFF)
-    HomeModule.SCAN -> CosmicTokens.Amber
-    HomeModule.PROGRAM_KEY -> CosmicTokens.AccentViolet
-    HomeModule.VIN_SEARCH -> CosmicTokens.Green
+    HomeModule.SCAN -> Color(0xFFF59E0B)       // amber
+    HomeModule.CONNECT -> Color(0xFF38BDF8)    // cyan
+    HomeModule.PROGRAM_KEY -> Color(0xFF8B5CF6) // violet
+    HomeModule.LIVE_DATA -> Color(0xFF10B981)  // emerald
+    HomeModule.VIN_SEARCH -> Color(0xFF14B8A6) // teal
+    HomeModule.SETTINGS -> Color(0xFFCBD5E1)   // silver
 }
 private data class StatusRowData(val text: String, val color: Color, val route: String?)
 
@@ -264,6 +267,22 @@ fun DashboardScreen(
     var entered by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
     var isOrionExpanded by remember { mutableStateOf(false) }
+    // Floating-card host: centred tap expands, side tap centres first.
+    var expandedModule by remember { mutableStateOf<HomeModule?>(null) }
+    var lastExpandedModule by remember { mutableStateOf<HomeModule?>(null) }
+    LaunchedEffect(expandedModule) {
+        expandedModule?.let { lastExpandedModule = it }
+    }
+    val floatingProgress by animateFloatAsState(
+        targetValue = if (expandedModule != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "floating_card"
+    )
+    val backdropBlur by animateDpAsState(
+        targetValue = if (expandedModule != null) 18.dp else 0.dp,
+        animationSpec = tween(280),
+        label = "floating_backdrop_blur"
+    )
     val orionDockSpring = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
     val dockProgress by animateFloatAsState(targetValue = if (isOrionExpanded) 1f else 0f, animationSpec = orionDockSpring, label = "orion_dock")
     val dockedScale = 1f - 0.34f * dockProgress
@@ -338,9 +357,10 @@ fun DashboardScreen(
         }
     }
 
-    BackHandler(enabled = drawerOpen || isOrionExpanded) {
+    BackHandler(enabled = drawerOpen || isOrionExpanded || expandedModule != null) {
         drawerOpen = false
         isOrionExpanded = false
+        expandedModule = null
     }
 
     LaunchedEffect(Unit) {
@@ -403,6 +423,13 @@ fun DashboardScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    val scale = 1f - 0.04f * floatingProgress
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - 0.25f * floatingProgress
+                }
+                .blur(backdropBlur)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = CosmicTokens.ScreenPadding)
@@ -462,6 +489,7 @@ fun DashboardScreen(
             ) {
                 CoverFlow(
                     modules = modules,
+                    uiState = uiState,
                     carouselAnim = carouselAnim,
                     motionOn = motionOn,
                     onTouchStart = {
@@ -481,7 +509,7 @@ fun DashboardScreen(
                                 carouselAnim.value,
                                 moduleCount
                             )
-                            if (abs(offset) < 0.25f) launch(module)
+                            if (abs(offset) < 0.25f) expandedModule = module
                             else snapToCard(carouselAnim.value + offset)
                         }
                     }
@@ -549,6 +577,40 @@ fun DashboardScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
+        }
+
+        // ── Floating card host — slab + Automotive Intelligence capsule ──
+        AnimatedVisibility(
+            visible = expandedModule != null,
+            enter = fadeIn(tween(200)) + slideInVertically(
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                initialOffsetY = { it / 6 }
+            ),
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 6 },
+            modifier = Modifier.fillMaxSize().zIndex(2f)
+        ) {
+            lastExpandedModule?.let { module ->
+                FloatingCardHost(
+                    progress = floatingProgress,
+                    module = module,
+                    uiState = uiState,
+                    onDismiss = { expandedModule = null },
+                    onLaunch = {
+                        expandedModule = null
+                        launch(module)
+                    },
+                    onRoute = { route ->
+                        expandedModule = null
+                        runCatching {
+                            navController.navigate(route) { launchSingleTop = true }
+                        }
+                    },
+                    onAutomotiveIntelligence = {
+                        expandedModule = null
+                        isOrionExpanded = true
+                    }
+                )
+            }
         }
 
         // ── Garage & Hardware drawer (swipe down) ───────────────────────
@@ -918,113 +980,61 @@ private fun HudReadoutRow(
     }
 }
 
-private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadout> {
-    val dash = "—"
+/** Per-card status-strip tokens (Gemini handoff), from real state. */
+private fun moduleStatusTokens(module: HomeModule, s: DashboardUiState): List<String> {
     val volts = s.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value
-    val voltsText = volts?.let { "%.1fV".format(it) } ?: dash
+    val voltsText = volts?.let { "%.1fV".format(it) }
     val scan = s.scanResult
+    val vin = s.vehicleInfo.vin
     return when (module) {
         HomeModule.SCAN -> listOf(
-            HudReadout(
-                if (s.isConnected) "OBD-II" else dash,
-                if (s.isConnected) "READY" else "NOT READY",
-                if (s.isConnected) CosmicTokens.Green else CosmicTokens.TextTertiary
-            ),
-            HudReadout(voltsText, "BATT", CosmicTokens.TextPrimary),
-            HudReadout(
-                when {
-                    scan == null -> dash
-                    !scan.dtcsRead -> dash
-                    scan.totalDTCs == 0 -> "0"
-                    else -> "${scan.totalDTCs} ACTIVE"
-                },
-                when {
-                    scan != null && scan.dtcsRead && scan.totalDTCs > 0 ->
-                        "DTC (${scan.allDTCs.firstOrNull()?.code ?: "—"})"
-                    scan != null && scan.dtcsRead -> "DTC"
-                    else -> "DTC NOT READ"
-                },
-                when {
-                    scan != null && scan.dtcsRead && scan.totalDTCs > 0 -> CosmicTokens.Amber
-                    scan != null && scan.dtcsRead -> CosmicTokens.Green
-                    else -> CosmicTokens.TextTertiary
-                }
-            )
+            when {
+                s.isLoading -> "SCANNING"
+                s.isConnected -> "READY"
+                else -> "OFFLINE"
+            },
+            if (scan != null && scan.dtcsRead) "${scan.totalDTCs} DTCs" else "DTCs —",
+            voltsText ?: "OFFLINE"
         )
         HomeModule.CONNECT -> listOf(
-            HudReadout(
-                if (s.isConnected) "CONNECTED" else dash,
-                "ADAPTER",
-                if (s.isConnected) CosmicTokens.Green else CosmicTokens.TextTertiary
-            ),
-            HudReadout(
-                s.adapterCapability.adapterName
-                    .takeIf { it.isNotBlank() && it != "Unknown" }
-                    ?: s.lastAdapterName.ifBlank { dash },
-                "NAME", CosmicTokens.TextPrimary
-            ),
-            HudReadout(voltsText, "BATT", CosmicTokens.TextPrimary)
-        )
-        HomeModule.LIVE_DATA -> listOf(
-            HudReadout(
-                s.liveValues[PID.ENGINE_RPM]?.value?.let { "%,.0f".format(it) } ?: dash,
-                "RPM", CosmicTokens.TextPrimary
-            ),
-            HudReadout(
-                s.liveValues[PID.COOLANT_TEMP]?.value?.let {
-                    "${(it * 9 / 5 + 32).roundToInt()}°F"
-                } ?: dash,
-                "COOLANT", CosmicTokens.TextPrimary
-            ),
-            HudReadout(voltsText, "BATT", CosmicTokens.TextPrimary),
-            HudReadout(
-                s.liveValues[PID.O2_VOLTAGE_B1S2]?.value?.let { "%.2fV".format(it) } ?: dash,
-                "O2", CosmicTokens.TextPrimary
-            )
+            if (s.isConnected) "CONNECTED" else "DISCONNECTED",
+            "BT READY",
+            "OBD-II"
         )
         HomeModule.PROGRAM_KEY -> listOf(
-            HudReadout(
-                if (s.savedKeyCount > 0) "${s.savedKeyCount} SAVED" else dash,
-                "KEYS IN VAULT", CosmicTokens.TextPrimary
-            ),
-            HudReadout(
-                if (s.isConnected) "CHECK" else dash,
-                "COVERAGE",
-                if (s.isConnected) CosmicTokens.Amber else CosmicTokens.TextTertiary
-            ),
-            HudReadout("$19.99", "PER KEY · SOON", CosmicTokens.AccentTint)
+            "IMMO UNKNOWN",
+            if (s.savedKeyCount > 0) "KEYS ${s.savedKeyCount}" else "KEYS —",
+            if (s.vehicleInfo.hasVin && vin.isNotBlank()) "VIN ${vin.takeLast(4)}" else "VIN NONE"
+        )
+        HomeModule.LIVE_DATA -> listOf(
+            if (s.liveValues.isNotEmpty()) "STREAMING" else "IDLE",
+            s.liveValues[PID.ENGINE_RPM]?.value?.let { "RPM %,.0f".format(it) } ?: "RPM —",
+            voltsText ?: "—V"
         )
         HomeModule.VIN_SEARCH -> listOf(
-            HudReadout(
-                if (s.vehicleInfo.hasVin) s.vehicleInfo.vin.take(8) + "…" else dash,
-                "VIN", CosmicTokens.TextPrimary
-            ),
-            HudReadout(
-                s.vehicleInfo.trim.ifBlank { dash },
-                "TRIM", CosmicTokens.TextPrimary
-            ),
-            HudReadout(
-                if (s.vehicleInfo.year > 0) "${s.vehicleInfo.year}" else dash,
-                s.vehicleInfo.make.ifBlank { "YEAR" }.uppercase(),
-                CosmicTokens.TextPrimary
-            )
+            if (s.vehicleInfo.hasVin) "DECODED" else "SCANNER ACTIVE",
+            // Torch lives in the scanner; on the dashboard it is off.
+            "TORCH OFF",
+            if (s.vehicleInfo.hasVin && vin.isNotBlank()) "VIN ${vin.takeLast(6)}" else "VIN —"
         )
-        HomeModule.SETTINGS -> listOf(
-            HudReadout(
-                s.adapterCapability.adapterName
-                    .takeIf { it.isNotBlank() && it != "Unknown" }
-                    ?: s.lastAdapterName.ifBlank { dash },
-                "ADAPTER", CosmicTokens.TextPrimary
-            ),
-            HudReadout(
-                if (s.isConnected) "CONNECTED" else dash,
-                "STATE",
-                if (s.isConnected) CosmicTokens.Green else CosmicTokens.TextTertiary
-            ),
-            HudReadout(
-                s.activeProfile?.nickname?.ifBlank { dash } ?: dash,
-                "GARAGE", CosmicTokens.TextPrimary
-            )
+        HomeModule.SETTINGS -> listOf("ORION v1.0", "AMOLED", "DARK READY")
+    }
+}
+
+private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadout> {
+    val labels = when (module) {
+        HomeModule.SCAN -> listOf("STATUS", "FAULTS", "BATT")
+        HomeModule.CONNECT -> listOf("LINK", "BLUETOOTH", "PROTOCOL")
+        HomeModule.PROGRAM_KEY -> listOf("STATUS", "VAULT", "VEHICLE")
+        HomeModule.LIVE_DATA -> listOf("STREAM", "ENGINE", "BATT")
+        HomeModule.VIN_SEARCH -> listOf("STATUS", "LIGHT", "LAST 6")
+        HomeModule.SETTINGS -> listOf("ASSISTANT", "DISPLAY", "THEME")
+    }
+    return moduleStatusTokens(module, s).mapIndexed { index, token ->
+        HudReadout(
+            token,
+            labels.getOrElse(index) { "" },
+            if (index == 0) moduleColor(module) else CosmicTokens.TextPrimary
         )
     }
 }
@@ -1111,6 +1121,7 @@ private fun Modifier.coverFlowCardLayer(
 @Composable
 private fun CoverFlow(
     modules: List<HomeModule>,
+    uiState: DashboardUiState,
     carouselAnim: Animatable<Float, *>,
     motionOn: Boolean,
     onTouchStart: () -> Unit,
@@ -1226,6 +1237,7 @@ private fun CoverFlow(
                 key(module) {
                 CoverCard(
                     module = module,
+                    uiState = uiState,
                     index = index,
                     count = modules.size,
                     carouselAnim = carouselAnim,
@@ -1260,6 +1272,7 @@ private fun Modifier.brushedMetalGlass(accent: Color, corner: Dp): Modifier = dr
 @Composable
 private fun CoverCard(
     module: HomeModule,
+    uiState: DashboardUiState,
     index: Int,
     count: Int,
     carouselAnim: Animatable<Float, *>,
@@ -1466,6 +1479,33 @@ private fun CoverCard(
                 textAlign = TextAlign.Center,
                 maxLines = 2
             )
+            Spacer(Modifier.height(10.dp))
+            // Per-card status strip in the card's accent.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(glowColor.copy(alpha = 0.12f))
+                    .border(1.dp, glowColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(glowColor)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = moduleStatusTokens(module, uiState).joinToString(" · "),
+                    color = glowColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -2415,6 +2455,211 @@ private fun AskOrionCapsule(
                     contentDescription = "Send to ORION",
                     tint = Color.White,
                     modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+    }
+}
+
+
+// ── Floating card host ───────────────────────────────────────────────────────
+// Centred tap expands this 14dp machined slab over the scaled /
+// dimmed / blurred (API 31+) home screen. Grabber pull-down or a
+// backdrop tap dismisses; there is deliberately NO back arrow.
+// The launch button inside opens the module (existing launch logic);
+// the Automotive Intelligence capsule sits in front, below the slab.
+
+@Composable
+private fun FloatingCardHost(
+    progress: Float,
+    module: HomeModule,
+    uiState: DashboardUiState,
+    onDismiss: () -> Unit,
+    onLaunch: () -> Unit,
+    onRoute: (String) -> Unit,
+    onAutomotiveIntelligence: () -> Unit
+) {
+    val accent = moduleColor(module)
+    var dragY by remember(module) { mutableStateOf(0f) }
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Tap-outside scrim (Gemini): alpha 0.35 * progress.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.35f * progress.coerceIn(0f, 1f)))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() }
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = dragY }
+                    .shadow(
+                        elevation = 28.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        ambientColor = accent.copy(alpha = 0.45f),
+                        spotColor = accent.copy(alpha = 0.65f)
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .brushedMetalGlass(accent, 14.dp)
+                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                // Grabber — pull down to dismiss.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .pointerInput(module) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragY > 90f) onDismiss() else dragY = 0f
+                                },
+                                onDragCancel = { dragY = 0f }
+                            ) { change, dragAmount ->
+                                change.consume()
+                                dragY = (dragY + dragAmount).coerceAtLeast(0f)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.75f))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, accent, Color.Transparent)
+                            )
+                        )
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = module.title,
+                    color = CosmicTokens.TextPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = module.subtitle,
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    moduleStatusTokens(module, uiState).forEach { token ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent.copy(alpha = 0.12f))
+                                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = token,
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    statusRows(module, uiState).forEach { row ->
+                        StatusRow(row = row, onClick = { row.route?.let(onRoute) })
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent)
+                        .clickable(onClick = onLaunch),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Open ${module.title}",
+                        color = if (accent.luminance() > 0.35f) Color.Black else Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Automotive Intelligence capsule, in front below the slab.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .shadow(
+                        elevation = 18.dp,
+                        shape = CircleShape,
+                        ambientColor = accent.copy(alpha = 0.30f),
+                        spotColor = accent.copy(alpha = 0.50f)
+                    )
+                    .clip(CircleShape)
+                    .background(Color(0xFF0C0F17).copy(alpha = 0.94f))
+                    .border(1.dp, accent.copy(alpha = 0.55f), CircleShape)
+                    .clickable(onClick = onAutomotiveIntelligence)
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Automotive Intelligence",
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Ask ORION",
+                        color = CosmicTokens.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
+                Icon(
+                    Icons.Default.ChevronRight,
+                    contentDescription = "Ask ORION",
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

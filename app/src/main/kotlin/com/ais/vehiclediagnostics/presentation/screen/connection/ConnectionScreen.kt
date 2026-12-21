@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NavigateNext
@@ -161,11 +160,8 @@ fun ConnectionScreen(
                             hasConnectPermission = hasConnectPermission,
                             hasScanPermission = hasScanPermission,
                             shouldShowRationale = bluetoothPermissionsState.shouldShowRationale,
-                            onRequestPermission = { bluetoothPermissionsState.launchMultiplePermissionRequest() },
-                            onScanClick = { viewModel.scanForAdapters() },
                             onDeviceClick = { device -> viewModel.connectToDevice(device) },
                             onBleDeviceClick = { device -> viewModel.connectToBleDevice(device) },
-                            onScanVin = { navController.navigate(Routes.VIN_SCAN) }
                         )
                     }
 
@@ -209,7 +205,7 @@ fun ConnectionScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(110.dp))
+            Spacer(modifier = Modifier.height(if (!hasConnectPermission || !hasScanPermission) 196.dp else 110.dp))
         }
         FloatingBackButton(
             onBack = {
@@ -222,12 +218,47 @@ fun ConnectionScreen(
                 .statusBarsPadding()
                 .padding(start = 24.dp, top = 16.dp)
         )
-        // Sticky CONNECT / SCAN bar (iOS parity): always visible,
-        // never buried below the hero/device list.
+        // Sticky actions, stacked vertically (12dp): Grant Permission
+        // (only while permission is missing) over SCAN FOR ADAPTER.
+        // Always visible, never buried below the hero/device list.
         if (screenState.uiState is ConnectionUiState.Idle || screenState.uiState is ConnectionUiState.Scanning) {
             val needsPermission = !hasConnectPermission || !hasScanPermission
-            Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                Button(onClick = { if (needsPermission) bluetoothPermissionsState.launchMultiplePermissionRequest() else viewModel.scanForAdapters() }, enabled = !screenState.bleScanning, modifier = Modifier.fillMaxWidth().height(62.dp), shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED), contentColor = Color.White)) { Icon(imageVector = Icons.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(10.dp)); Text(text = if (screenState.bleScanning) "SCANNING..." else "CONNECT / SCAN FOR ADAPTER", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp) }
+            val cyanAccent = Color(0xFF38BDF8)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (needsPermission) {
+                    OutlinedButton(
+                        onClick = { bluetoothPermissionsState.launchMultiplePermissionRequest() },
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        shape = RoundedCornerShape(50),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, cyanAccent),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = cyanAccent)
+                    ) {
+                        Icon(imageVector = Icons.Filled.Bluetooth, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(text = "Grant Permission", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (needsPermission) bluetoothPermissionsState.launchMultiplePermissionRequest()
+                        else viewModel.scanForAdapters()
+                    },
+                    enabled = !screenState.bleScanning,
+                    modifier = Modifier.fillMaxWidth().height(62.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = cyanAccent, contentColor = Color(0xFF04121F))
+                ) {
+                    Icon(imageVector = Icons.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(text = if (screenState.bleScanning) "SCANNING..." else "SCAN FOR ADAPTER", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                }
             }
         }
     }
@@ -613,11 +644,8 @@ private fun DisconnectedContent(
     hasConnectPermission: Boolean,
     hasScanPermission: Boolean,
     shouldShowRationale: Boolean,
-    onRequestPermission: () -> Unit,
-    onScanClick: () -> Unit,
     onDeviceClick: (BluetoothDevice) -> Unit,
     onBleDeviceClick: (BluetoothDevice) -> Unit,
-    onScanVin: () -> Unit
 ) {
     // The hero scan is the unified Bluetooth scan: classic needs
     // BLUETOOTH_CONNECT and BLE scanning needs BLUETOOTH_SCAN.
@@ -634,13 +662,12 @@ private fun DisconnectedContent(
         Spacer(Modifier.height(8.dp))
         Text(text = "Plug your adapter into the OBD-II port, turn the ignition on, then scan.", color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = onScanVin, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(50)) { Icon(imageVector = Icons.Filled.CameraAlt, contentDescription = null, tint = Color(0xFF2DD4BF)); Spacer(Modifier.width(9.dp)); Text(text = "Scan VIN with Camera", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-        TextButton(onClick = { showPortGuide = !showPortGuide }) { Text(text = "Where is my OBD-II port?", color = Color(0xFF2DD4BF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        TextButton(onClick = { showPortGuide = !showPortGuide }) { Text(text = "Where is my OBD-II port?", color = Color(0xFF38BDF8), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         if (showPortGuide) { Text(text = "Usually under the dashboard on the driver's side, near the steering column or pedals. Look for a 16-pin trapezoid socket.", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp, textAlign = TextAlign.Center); Spacer(Modifier.height(10.dp)) }
 // Real scan results only: permission help, then adapters the hero scan found.
         if (needsPermission) {
             Spacer(Modifier.height(16.dp))
-            PermissionRequiredCard(shouldShowRationale = shouldShowRationale, onRequestPermission = onRequestPermission)
+            PermissionRequiredCard(shouldShowRationale = shouldShowRationale)
         } else {
             UnifiedDeviceList(pairedDevices = pairedDevices, bleDevices = bleDevices, onClassicClick = onDeviceClick, onBleClick = onBleDeviceClick)
         }
@@ -650,8 +677,7 @@ private fun DisconnectedContent(
 
 @Composable
 private fun PermissionRequiredCard(
-    shouldShowRationale: Boolean,
-    onRequestPermission: () -> Unit
+    shouldShowRationale: Boolean
 ) {
     AISCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -661,7 +687,7 @@ private fun PermissionRequiredCard(
             Icon(
                 imageVector = Icons.Default.Bluetooth,
                 contentDescription = null,
-                tint = AISBlue,
+                tint = Color(0xFF38BDF8),
                 modifier = Modifier.size(36.dp)
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -683,18 +709,7 @@ private fun PermissionRequiredCard(
                 color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(
-                onClick = onRequestPermission,
-                colors = ButtonDefaults.buttonColors(containerColor = AISBlue),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    text = "Grant Permission",
-                    color = Color(0xFF080C10),
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            // Grant Permission lives in the stacked sticky bar below.
         }
     }
 }
