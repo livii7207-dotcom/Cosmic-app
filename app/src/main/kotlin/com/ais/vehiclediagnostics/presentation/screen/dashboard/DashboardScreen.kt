@@ -9,7 +9,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -28,7 +28,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -45,7 +46,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -76,12 +76,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
@@ -101,13 +99,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,7 +117,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -143,10 +141,9 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sign
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -282,20 +279,35 @@ fun DashboardScreen(
     // frame, plus launch an effect per frame. Now a swipe only
     // invalidates layers and draw, which is what makes it butter.
     val initialModules = modulesFor(uiState.isConnected)
-    val positionState = rememberSaveable {
-        mutableFloatStateOf(
-            initialModules.indexOf(HomeCarouselState.module)
-                .coerceAtLeast(0).toFloat()
+    val initialIndex = initialModules.indexOf(HomeCarouselState.module)
+        .coerceAtLeast(0)
+    // 1. Single source of truth for carousel position (no settleJob needed)
+    val carouselAnim = remember { Animatable(initialIndex.toFloat()) }
+    val settleSpring = remember {
+        spring<Float>(
+            dampingRatio = 0.82f,          // crisp stop, minimal wobble
+            stiffness = Spring.StiffnessMediumLow
         )
     }
-    var activePosition by positionState
-    var settleJob by remember { mutableStateOf<Job?>(null) }
+    // Existing HUD/status/capsule readers keep a State<Float> view of
+    // the same Animatable — one source, no second position to drift.
+    val positionState = remember { derivedStateOf { carouselAnim.value } }
     var lastLaunchAt by remember { mutableStateOf(0L) }
     // Bounds-safe by construction: floor-modulo, never a raw index.
     // Derived: recomposes dependents only when the centred card
     // actually changes, not on every position frame.
     val modules = remember(uiState.isConnected) { modulesFor(uiState.isConnected) }
     val moduleCount = modules.size
+    // Only recomposes the top arc / 3-stat strip when the snapped card changes
+    val snappedIndex by remember(moduleCount) {
+        derivedStateOf {
+            val raw = carouselAnim.value.roundToInt()
+            ((raw % moduleCount) + moduleCount) % moduleCount
+        }
+    }
+    LaunchedEffect(snappedIndex, modules) {
+        HomeCarouselState.module = modules[snappedIndex]
+    }
     // NOTE: Dashboard deliberately does NOT read the centred
     // module here — that recomposed the whole home screen every
     // time a swipe crossed halfway. The small sections below
@@ -305,7 +317,7 @@ fun DashboardScreen(
         onDispose {
             val ring = currentModules
             HomeCarouselState.module =
-                ring[centeredIndex(positionState.floatValue, ring.size)]
+                ring[centeredIndex(carouselAnim.value, ring.size)]
         }
     }
     // When the ring changes size (adapter connects/disconnects), keep
@@ -315,13 +327,13 @@ fun DashboardScreen(
     LaunchedEffect(modules) {
         if (previousModules != modules) {
             val wasCentered = previousModules[
-                centeredIndex(positionState.floatValue, previousModules.size)
+                centeredIndex(carouselAnim.value, previousModules.size)
             ]
             val target = if (wasCentered in modules) wasCentered
             else HomeModule.SCAN
-            settleJob?.cancel()
-            activePosition = modules.indexOf(target).toFloat()
-            HomeCarouselState.module = modules[centeredIndex(activePosition, moduleCount)]
+            val targetIndex = modules.indexOf(target).toFloat()
+            scope.launch { carouselAnim.snapTo(targetIndex) }
+            HomeCarouselState.module = target
             previousModules = modules
         }
     }
@@ -336,47 +348,30 @@ fun DashboardScreen(
         entered = true
     }
 
-    // Settle onto an absolute (unbounded) target position — the
-    // ring has no ends, so the target may sit past VIN Search or
-    // before Settings; wrappedOffset folds the cards around.
-    fun centreOn(target: Float, velocityCardsPerSec: Float = 0f) {
-        settleJob?.cancel()
-        val safeTarget = finiteOr(target, normalizedPosition(activePosition, moduleCount))
-        val safeVelocity = finiteOr(velocityCardsPerSec, 0f).coerceIn(-8f, 8f)
+    fun snapToCard(targetIndex: Float, velocityCardsPerSec: Float = 0f) {
+        val safeTarget = finiteOr(
+            targetIndex, normalizedPosition(carouselAnim.value, moduleCount)
+        )
         if (!motionOn) {
-            activePosition = normalizedPosition(safeTarget, moduleCount)
-            HomeCarouselState.module = modules[centeredIndex(activePosition, moduleCount)]
+            scope.launch {
+                carouselAnim.snapTo(normalizedPosition(safeTarget, moduleCount))
+            }
             return
         }
-        settleJob = scope.launch {
-            animate(
-                initialValue = finiteOr(activePosition, safeTarget),
+        scope.launch {
+            carouselAnim.animateTo(
                 targetValue = safeTarget,
-                initialVelocity = safeVelocity,
-                // Apple-like settle: near-critically damped,
-                // no visible bounce, small visibility
-                // threshold so it stops cleanly instead
-                // of micro-jittering around the card.
-                animationSpec = spring(
-                    dampingRatio = 0.92f,
-                    stiffness = 280f,
-                    visibilityThreshold = 0.001f
-                )
-            ) { value, _ ->
-                if (value.isFinite()) activePosition = value
-            }
+                initialVelocity = finiteOr(velocityCardsPerSec, 0f)
+                    .coerceIn(-10f, 10f),
+                animationSpec = settleSpring
+            )
             // Fold back into [0, count) so the float never grows
-            // without bound over a long swiping session. Only runs
-            // if this settle finished — a new grab cancels the job
-            // and animate() throws before reaching here.
-            activePosition = normalizedPosition(activePosition, moduleCount)
-            HomeCarouselState.module = modules[centeredIndex(activePosition, moduleCount)]
+            // without bound. A new grab stops the animation and
+            // animateTo throws before reaching here.
+            carouselAnim.snapTo(
+                normalizedPosition(carouselAnim.value, moduleCount)
+            )
         }
-    }
-
-    // Centre a module by the shortest way around the ring.
-    fun centreOnModule(module: HomeModule) {
-        centreOn(activePosition + wrappedOffset(modules.indexOf(module), activePosition, moduleCount))
     }
 
     fun launch(module: HomeModule) {
@@ -467,31 +462,28 @@ fun DashboardScreen(
             ) {
                 CoverFlow(
                     modules = modules,
-                    positionState = positionState,
+                    carouselAnim = carouselAnim,
                     motionOn = motionOn,
-                    onDragStart = {
-                        settleJob?.cancel()
-                        // Keep the float small; visually identical.
-                        activePosition = normalizedPosition(activePosition, moduleCount)
+                    onTouchStart = {
+                        if (isOrionExpanded) isOrionExpanded = false
                     },
-                    onDrag = { deltaCards ->
-                        // No bounds: the carousel wraps forever.
-                        val next = activePosition + finiteOr(deltaCards, 0f)
-                        if (next.isFinite()) activePosition = next
-                    },
-                    onDragEnd = { velocityCardsPerSec ->
-                        // Fling projection: a fast swipe carries to the
-                        // next card even if released before halfway —
-                        // including past the ends, around the ring.
+                    onRelease = { velocityCardsPerSec ->
                         val velocity = finiteOr(velocityCardsPerSec, 0f)
-                            .coerceIn(-8f, 8f)
-                        val projected = finiteOr(activePosition, 0f) + velocity * 0.22f
-                        centreOn(projected.roundToInt().toFloat(), velocity)
+                        val projected = carouselAnim.value + velocity * 0.16f
+                        snapToCard(projected.roundToInt().toFloat(), velocity)
                     },
                     onCardTap = { module ->
-                        val offset = wrappedOffset(modules.indexOf(module), activePosition, moduleCount)
-                        if (abs(offset) < 0.25f) launch(module)
-                        else centreOnModule(module)
+                        if (isOrionExpanded) {
+                            isOrionExpanded = false
+                        } else {
+                            val offset = wrappedOffset(
+                                modules.indexOf(module),
+                                carouselAnim.value,
+                                moduleCount
+                            )
+                            if (abs(offset) < 0.25f) launch(module)
+                            else snapToCard(carouselAnim.value + offset)
+                        }
                     }
                 )
             }
@@ -1046,22 +1038,91 @@ private fun hudReadouts(module: HomeModule, s: DashboardUiState): List<HudReadou
 // Search the next card is Settings; before Settings, VIN Search.
 // Tap centre launches, tap a side card centres it the short way.
 
+
+// 2. Silky gesture + momentum fling modifier on the CoverFlow container
+private fun Modifier.smoothCoverFlowDrag(
+    cardWidthPx: Float,
+    carouselAnim: Animatable<Float, *>,
+    scope: CoroutineScope,
+    onTouchStart: () -> Unit,
+    onRelease: (velocityCardsPerSec: Float) -> Unit
+): Modifier = this.pointerInput(cardWidthPx) {
+    val safeWidth = cardWidthPx.coerceAtLeast(1f)
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val velocityTracker = VelocityTracker()
+            velocityTracker.addPosition(down.uptimeMillis, down.position)
+            onTouchStart()
+
+            // Stop any active fling smoothly on touch
+            scope.launch { carouselAnim.stop() }
+
+            var dragged = false
+            horizontalDrag(down.id) { change ->
+                val dx = change.positionChange().x
+                if (dx != 0f) {
+                    dragged = true
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    change.consume()
+                    scope.launch {
+                        carouselAnim.snapTo(carouselAnim.value - dx / safeWidth)
+                    }
+                }
+            }
+
+            if (dragged) {
+                val velCardsPerSec = -velocityTracker.calculateVelocity().x / safeWidth
+                onRelease(velCardsPerSec)
+            }
+        }
+    }
+}
+
+// 3. Apply transforms in graphicsLayer (GPU only, zero recomposition per frame)
+private fun Modifier.coverFlowCardLayer(
+    index: Int,
+    moduleCount: Int,
+    carouselAnim: Animatable<Float, *>,
+    heroWidthPx: Float,
+    pressedState: State<Boolean>
+): Modifier = this.graphicsLayer {
+    val rawOffset = wrappedOffset(index, carouselAnim.value, moduleCount)
+    val absOff = abs(rawOffset)
+
+    // Hide far offscreen cards from rendering
+    if (absOff > 2.2f) {
+        alpha = 0f
+        return@graphicsLayer
+    }
+
+    cameraDistance = 14f * density
+    compositingStrategy = CompositingStrategy.Offscreen
+
+    val pressScale = if (pressedState.value && absOff < 0.25f) 0.97f else 1f
+    val scale = (1f - 0.19f * absOff).coerceIn(0.68f, 1f) * pressScale
+    translationX = rawOffset * heroWidthPx * 0.72f
+    scaleX = scale
+    scaleY = scale
+    rotationY = (-rawOffset * 26f).coerceIn(-38f, 38f)
+    alpha = (1f - 0.34f * absOff).coerceIn(0f, 1f)
+}
+
 @Composable
 private fun CoverFlow(
     modules: List<HomeModule>,
-    positionState: State<Float>,
+    carouselAnim: Animatable<Float, *>,
     motionOn: Boolean,
-    onDragStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onDragEnd: (Float) -> Unit,
+    onTouchStart: () -> Unit,
+    onRelease: (Float) -> Unit,
     onCardTap: (HomeModule) -> Unit
 ) {
     // Callbacks read through updated-state so the gesture detectors
     // are installed ONCE.
     val currentOnCardTap by rememberUpdatedState(onCardTap)
-    val currentOnDrag by rememberUpdatedState(onDrag)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnTouchStart by rememberUpdatedState(onTouchStart)
+    val currentOnRelease by rememberUpdatedState(onRelease)
+    val scope = rememberCoroutineScope()
 
     // ONE breathing-glow clock for the whole carousel. Kept as State
     // and read only inside each card's glow Canvas (draw phase), so
@@ -1106,10 +1167,10 @@ private fun CoverFlow(
         derivedStateOf {
             modules.indices
                 .filter {
-                    abs(wrappedOffset(it, positionState.value, modules.size)) < 2.05f
+                    abs(wrappedOffset(it, carouselAnim.value, modules.size)) < 2.05f
                 }
                 .sortedByDescending {
-                    abs(wrappedOffset(it, positionState.value, modules.size))
+                    abs(wrappedOffset(it, carouselAnim.value, modules.size))
                 }
         }
     }
@@ -1138,7 +1199,7 @@ private fun CoverFlow(
                             val centreX = size.width / 2f
                             val dx = tap.x - centreX
                             val centre = centeredIndex(
-                                positionState.value, modules.size
+                                carouselAnim.value, modules.size
                             )
                             val module = when {
                                 abs(dx) <= heroWidthPx / 2f -> modules[centre]
@@ -1151,27 +1212,13 @@ private fun CoverFlow(
                         }
                     )
                 }
-                .pointerInput(heroWidthPx) {
-                    val tracker = VelocityTracker()
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            tracker.resetTracking()
-                            currentOnDragStart()
-                        },
-                        onDragEnd = {
-                            val velocityPx = tracker.calculateVelocity().x
-                            val velocity = finiteOr(
-                                -velocityPx / (heroWidthPx * 0.85f), 0f
-                            ).coerceIn(-8f, 8f)
-                            currentOnDragEnd(velocity)
-                        },
-                        onDragCancel = { currentOnDragEnd(0f) }
-                    ) { change, dragAmount ->
-                        change.consume()
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        currentOnDrag(-dragAmount / (heroWidthPx * 0.85f))
-                    }
-                },
+                .smoothCoverFlowDrag(
+                    cardWidthPx = heroWidthPx,
+                    carouselAnim = carouselAnim,
+                    scope = scope,
+                    onTouchStart = { currentOnTouchStart() },
+                    onRelease = { velocity -> currentOnRelease(velocity) }
+                ),
             contentAlignment = Alignment.Center
         ) {
             orderedModules.forEach { index ->
@@ -1181,7 +1228,7 @@ private fun CoverFlow(
                     module = module,
                     index = index,
                     count = modules.size,
-                    positionState = positionState,
+                    carouselAnim = carouselAnim,
                     pressedState = heroPressed,
                     breatheState = breathe,
                     iconCycleState = iconCycle,
@@ -1196,11 +1243,6 @@ private fun CoverFlow(
             }
         }
     }
-}
-
-private fun interpolate(absOffset: Float, v0: Float, v1: Float, v2: Float): Float = when {
-    absOffset <= 1f -> v0 + (v1 - v0) * absOffset
-    else -> v1 + (v2 - v1) * (absOffset - 1f).coerceAtMost(1f)
 }
 
 private fun Modifier.brushedMetalGlass(accent: Color, corner: Dp): Modifier = drawWithCache {
@@ -1220,7 +1262,7 @@ private fun CoverCard(
     module: HomeModule,
     index: Int,
     count: Int,
-    positionState: State<Float>,
+    carouselAnim: Animatable<Float, *>,
     pressedState: State<Boolean>,
     breatheState: State<Float>,
     iconCycleState: State<Float>,
@@ -1269,32 +1311,13 @@ private fun CoverCard(
 
     Box(
         modifier = modifier
-            .offset {
-                val offset = wrappedOffset(index, positionState.value, count)
-                val absOffset = abs(offset)
-                val translateX = sign(offset) * (
-                    minOf(absOffset, 1f) * heroWidthPx * 0.70f +
-                        maxOf(absOffset - 1f, 0f) * heroWidthPx * 1.02f
-                    )
-                IntOffset(translateX.roundToInt(), 0)
-            }
-            .graphicsLayer {
-                val offset = wrappedOffset(index, positionState.value, count)
-                val absOffset = abs(offset)
-                val scale = interpolate(absOffset, 1f, 0.80f, 0.66f)
-                val pressScale =
-                    if (pressedState.value && absOffset < 0.25f) 0.97f else 1f
-                scaleX = scale * pressScale
-                scaleY = scale * pressScale
-                alpha = interpolate(absOffset, 1f, 0.78f, 0.50f)
-                rotationY = (-offset * 42f).coerceIn(-50f, 50f)
-                cameraDistance = 1100f * density
-                transformOrigin = TransformOrigin(
-                    pivotFractionX = 0.5f - sign(offset) * 0.5f *
-                        minOf(absOffset, 1f),
-                    pivotFractionY = 0.5f
-                )
-            }
+            .coverFlowCardLayer(
+                index = index,
+                moduleCount = count,
+                carouselAnim = carouselAnim,
+                heroWidthPx = heroWidthPx,
+                pressedState = pressedState
+            )
             .shadow(
                 elevation = 20.dp,
                 shape = cardShape,
@@ -1311,7 +1334,7 @@ private fun CoverCard(
         // Hero-dependent washes/glow/dimming in ONE draw pass reading
         // state in the draw phase.
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val offset = wrappedOffset(index, positionState.value, count)
+            val offset = wrappedOffset(index, carouselAnim.value, count)
             val absOffset = abs(offset)
             val heroAmount = (1f - absOffset).coerceIn(0f, 1f)
             if (heroAmount <= 0.01f) {
