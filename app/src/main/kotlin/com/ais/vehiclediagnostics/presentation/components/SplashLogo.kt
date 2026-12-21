@@ -88,7 +88,7 @@ fun SplashLogo(onDone: () -> Unit) {
             delay(280)
             tagAlpha.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
         }
-        delay(2_400)
+        delay(3_200)
         onDone()
     }
 
