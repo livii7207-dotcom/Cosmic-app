@@ -154,6 +154,9 @@ fun Modifier.brushedMetalGlass(
             cornerRadius = r,
             style = Stroke(width = strokePx)
         )
+        // Inner top highlight + bottom shade (glass recipe, no extra glow).
+        drawLine(Color.White.copy(alpha = 0.20f), Offset(cornerRadius.toPx(), 1.5f), Offset(size.width - cornerRadius.toPx(), 1.5f), 1f, StrokeCap.Round)
+        drawLine(Color.Black.copy(alpha = 0.35f), Offset(cornerRadius.toPx(), size.height - 1.5f), Offset(size.width - cornerRadius.toPx(), size.height - 1.5f), 1f, StrokeCap.Round)
     }
 }
 
@@ -180,8 +183,8 @@ fun Modifier.floorReflection(
     onDrawBehind {
         drawRoundRect(
             brush = reflectionBrush,
-            topLeft = Offset(0f, size.height + gap),
-            size = Size(size.width, h),
+            topLeft = Offset(size.width * 0.06f, size.height + gap),
+            size = Size(size.width * 0.88f, h),
             cornerRadius = r
         )
     }
@@ -251,6 +254,10 @@ fun SlimOrbitalGaugeArc(
     snappedIndex: Int = 0,
     moduleCount: Int = 6,
     pulse: Boolean = false,
+    sweepFraction: Float? = null,
+    alertDot: Boolean = false,
+    breathe: Boolean = false,
+    onTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val pulseAlpha by rememberInfiniteTransition(label = "arc_pulse").animateFloat(
@@ -264,7 +271,7 @@ fun SlimOrbitalGaugeArc(
     )
     val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.82f, stiffness = 260f), label = "arc_accent")
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Canvas(
@@ -288,7 +295,7 @@ fun SlimOrbitalGaugeArc(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        accent.copy(alpha = 0.22f * if (pulse) pulseAlpha else 1f),
+                        accent.copy(alpha = 0.22f * if (pulse) pulseAlpha else if (breathe) 0.72f + 0.28f * pulseAlpha else 1f),
                         accent.copy(alpha = 0.45f * if (pulse) pulseAlpha else 1f),
                         accent.copy(alpha = 0.22f),
                         Color.Transparent
@@ -335,6 +342,21 @@ fun SlimOrbitalGaugeArc(
                 )
             }
 
+            // Live sweep: bright segment from arc start to current value.
+            sweepFraction?.let { sf ->
+                val endT = (0.18f + sf.coerceIn(0f, 1f) * 0.64f)
+                val sweep = Path()
+                var i = 0
+                while (i <= 40) {
+                    val t = 0.18f + (endT - 0.18f) * i / 40f
+                    val inv = 1f - t
+                    val x = 2f * inv * t * (w * 0.5f) + t * t * w
+                    val y = inv * inv * startY + 2f * inv * t * controlY + t * t * startY
+                    if (i == 0) sweep.moveTo(x, y) else sweep.lineTo(x, y)
+                    i++
+                }
+                drawPath(sweep, accent.copy(alpha = 0.95f), style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round))
+            }
             // Needle triangle moves with carousel progress along arc.
             val peakX = 2f * (1f - needleT) * needleT * (w * 0.5f) + needleT * needleT * w
             val peakY = (1f - needleT) * (1f - needleT) * startY + 2f * (1f - needleT) * needleT * controlY + needleT * needleT * startY
@@ -345,6 +367,10 @@ fun SlimOrbitalGaugeArc(
                 close()
             }
             drawPath(path = tri, color = accent)
+            if (alertDot) {
+                drawCircle(Color(0xFFEF4444), radius = 4.dp.toPx(), center = Offset(peakX + 10.dp.toPx(), peakY - 6.dp.toPx()))
+                drawCircle(Color.White, radius = 1.4.dp.toPx(), center = Offset(peakX + 10.dp.toPx(), peakY - 6.dp.toPx()))
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 2.dp, bottom = 3.dp)) {

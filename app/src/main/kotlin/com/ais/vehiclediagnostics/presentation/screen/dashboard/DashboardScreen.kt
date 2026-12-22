@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -262,7 +263,35 @@ fun DashboardScreen(
     val batteryLow = voltsNow != null && voltsNow > 0 && voltsNow < 11.8
     val scanClear = uiState.scanResult?.let { it.dtcsRead && it.totalDTCs == 0 && it.milOn != true } == true
     val scanCritical = uiState.scanResult?.hasCritical == true
+    val connError = (connScreen.uiState as? ConnectionUiState.Error)?.message
+    val btOff = remember {
+        val bm = context.getSystemService(android.content.Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        bm?.adapter?.isEnabled == false
+    }
+    val online = remember {
+        val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        cm?.activeNetwork != null
+    }
+    val battWarn = voltsNow != null && voltsNow > 0 && voltsNow < 12.2
+    val dropped = wasConnected && !uiState.isConnected && connError != null
+    val errorText = when {
+        btOff -> "Bluetooth is off"
+        connError != null -> connError
+        uiState.error != null -> uiState.error
+        isOrionExpanded && !online -> "ORION offline — no network"
+        battWarn -> "Battery ${"%.1f".format(voltsNow)}V — charge before key work"
+        else -> null
+    }
+    // Keep screen awake during live data / key timers in the slab.
+    val activity = context as? android.app.Activity
+    DisposableEffect(expandedModule, uiState.isConnected) {
+        val keep = expandedModule == HomeModule.LIVE_DATA || expandedModule == HomeModule.PROGRAM_KEY
+        if (keep) activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { if (keep) activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     val activeAccent = when {
+        connError != null || btOff || dropped -> Color(0xFFEF4444)
+        battWarn || (isOrionExpanded && !online) -> Color(0xFFF59E0B)
         pairFlash -> Color(0xFF10B981)
         batteryLow || scanCritical -> Color(0xFFEF4444)
         faultPulse -> Color(0xFFF59E0B)
@@ -270,7 +299,10 @@ fun DashboardScreen(
         isOrionExpanded && expandedModule == null -> CosmicTokens.AccentCyan
         else -> activeHudModule.accent
     }
-    val activeStats = if (isOrionExpanded && expandedModule == null) {
+    val activeStats = if (errorText != null && expandedModule == null) {
+        Triple(if (btOff) "BT: OFF" else if (connError != null) "ADAPTER: ERROR" else if (!online && isOrionExpanded) "ORION: OFFLINE" else "BATTERY: LOW",
+            if (voltsNow != null && voltsNow > 0) "${"%.1f".format(voltsNow)}V" else "—V", "TAP RETRY")
+    } else if (isOrionExpanded && expandedModule == null) {
         Triple("ORION: ACTIVE", if (uiState.isConnected) "LIVE VEHICLE" else "STANDBY", "READY")
     } else {
         hudStatsFor(activeHudModule, uiState)
@@ -316,9 +348,31 @@ fun DashboardScreen(
                 carouselProgress = carouselPos.value,
                 snappedIndex = if (isOrionExpanded && expandedModule == null) snappedIndex else modules.indexOf(activeHudModule),
                 moduleCount = count,
-                pulse = faultPulse || batteryLow || pairFlash,
+                pulse = faultPulse || batteryLow || pairFlash || connError != null,
+                sweepFraction = when {
+                    rpmNow != null -> (rpmNow / 7000.0).toFloat()
+                    voltsNow != null && voltsNow > 0 -> ((voltsNow - 9.0) / 7.0).toFloat()
+                    else -> null
+                },
+                alertDot = dtcNow.isNotEmpty(),
+                breathe = uiState.isConnected && !faultPulse,
+                onTap = if (errorText != null) ({ connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }) else null,
                 modifier = Modifier.padding(top = 6.dp)
             )
+            if (errorText != null && expandedModule == null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(48.dp)
+                        .clip(RoundedCornerShape(14.dp)).background(Color(0xFF1A0F0F).copy(alpha = 0.92f))
+                        .border(1.dp, activeAccent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .clickable { connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(errorText, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("Retry", color = activeAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
 
             // Main content area switches smoothly between full Home carousel and crisp 176.dp docked carousel + ORION panel
             if (!isOrionExpanded) {
@@ -449,7 +503,7 @@ fun DashboardScreen(
 
                         CoverCard(
                             module = module,
-                            compact = true, badge = badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow), titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
+                            compact = true, badge = if (imeVisible) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow), titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
@@ -628,10 +682,10 @@ private fun CoverCard(
 
     Box(
         modifier = modifier
-            .floorReflection(accentColor = module.accent, cornerRadius = 18.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 18.dp)
-            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(18.dp))
+            .floorReflection(accentColor = module.accent, cornerRadius = 14.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
+            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
     ) {
         // Diagonal glass sheen over tall card (exact home image).
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
@@ -642,13 +696,13 @@ private fun CoverCard(
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
                 contentDescription = module.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
             bmp != null -> Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = module.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
             else -> Box(Modifier.fillMaxSize())
@@ -689,7 +743,7 @@ private fun CoverCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = module.subtitle,
-                    color = module.accent,
+                    color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.38f),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,

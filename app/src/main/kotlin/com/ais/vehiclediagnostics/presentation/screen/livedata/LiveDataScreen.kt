@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -107,6 +109,12 @@ fun LiveDataScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showPidSelector by remember { mutableStateOf(false) }
+    val keepCtx = LocalContext.current
+    DisposableEffect(state.isStreaming) {
+        val act = keepCtx as? android.app.Activity
+        if (state.isStreaming) act?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { act?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
 
     // Real history per PID, fed by each stream emission.
     val history = remember { mutableStateMapOf<PID, List<Float>>() }
