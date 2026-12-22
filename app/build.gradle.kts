@@ -65,15 +65,10 @@ abiFilters+="arm64-v8a"
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf(
-            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
-            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
-            "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi"
-        )
-    }
 
+    // Kotlin 2.3.21 (was 2.1.0) so LiteRT-LM 0.20.0 metadata is readable;
+    // -Xskip-metadata-version-check + kotlin-metadata-jvm 2.4.21 for Hilt 2.54.
+    // AGP/Gradle/Hilt unchanged. Bytecode target stays Java 17.
     buildFeatures {
         compose = true
         buildConfig = true
@@ -83,6 +78,18 @@ abiFilters+="arm64-v8a"
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        freeCompilerArgs.addAll(
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
+            "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
+            "-Xskip-metadata-version-check"
+        )
     }
 }
 
@@ -142,6 +149,10 @@ dependencies {
     // Charts
     implementation(libs.vico.compose.m3)
     implementation(libs.vico.core)
+
+    // On-device ORION (LiteRT-LM, pinned; model downloaded on tap, not in APK)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
+    ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
 
     // Testing
     testImplementation(libs.junit)

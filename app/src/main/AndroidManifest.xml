@@ -81,6 +81,10 @@
         android:theme="@style/Theme.AIS"
         android:hardwareAccelerated="true">
 
+        <!-- LiteRT-LM GPU backend (optional; CPU fallback if absent) -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
         <activity
             android:name=".SplashActivity"
             android:exported="true"

@@ -276,7 +276,7 @@ fun SlimOrbitalGaugeArc(
         // Deep gauge arc matching Liv's reference: peak ~5.5% from screen top,
         // ends ~17% down at the edges, dots inside the arc under the peak,
         // HUD strip directly below (~15.5%). 92dp canvas, not a flat 34dp line.
-        Box(modifier = Modifier.fillMaxWidth().height(92.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().height(108.dp)) {
         Canvas(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -297,13 +297,13 @@ fun SlimOrbitalGaugeArc(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        accent.copy(alpha = 0.16f * if (pulse) pulseAlpha else if (breathe) 0.72f + 0.28f * pulseAlpha else 1f),
-                        accent.copy(alpha = 0.30f * if (pulse) pulseAlpha else 1f),
-                        accent.copy(alpha = 0.16f),
+                        accent.copy(alpha = 0.34f * if (pulse) pulseAlpha else if (breathe) 0.72f + 0.28f * pulseAlpha else 1f),
+                        accent.copy(alpha = 0.55f * if (pulse) pulseAlpha else 1f),
+                        accent.copy(alpha = 0.34f),
                         Color.Transparent
                     )
                 ),
-                style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Crisp metallic glowing curved hairline
@@ -318,7 +318,7 @@ fun SlimOrbitalGaugeArc(
                         accent.copy(alpha = 0.10f)
                     )
                 ),
-                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 3.6.dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Calibrated micro-ticks distributed smoothly across the curve
@@ -332,14 +332,14 @@ fun SlimOrbitalGaugeArc(
                 val y = inv * inv * startY + 2f * inv * t * controlY + t * t * startY
                 val major = i % 5 == 0
                 val nearNeedle = abs(t - needleT) < 0.035f
-                val tickLen = if (nearNeedle) 17.dp.toPx() else if (major) 13.dp.toPx() else 8.dp.toPx()
+                val tickLen = if (nearNeedle) 22.dp.toPx() else if (major) 17.dp.toPx() else 11.dp.toPx()
                 val edgeFade = (1f - abs(t - 0.5f) * 1.65f).coerceIn(0.12f, 1f)
                 drawLine(
                     color = (if (major || nearNeedle) accent else Color.White)
                         .copy(alpha = edgeFade * if (nearNeedle) 1f else if (major) 0.90f else 0.42f),
                     start = Offset(x, y + 3.dp.toPx()),
                     end = Offset(x, y + 3.dp.toPx() + tickLen),
-                    strokeWidth = if (major) 1.7.dp.toPx() else 1.1.dp.toPx(),
+                    strokeWidth = if (major) 2.4.dp.toPx() else 1.6.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }

@@ -58,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
@@ -112,6 +113,38 @@ fun SettingsScreen(
         orionHint = "Automotive Intelligence",
         showHeader = false
     ) {
+        // Liv's Settings image: small gear, title, subtitle, then rows.
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val gearBitmap = remember {
+                runCatching {
+                    val encoded = context.assets.open("card_settings.b64")
+                        .bufferedReader().use { it.readText() }
+                    val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+            }
+            if (gearBitmap != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = gearBitmap.asImageBitmap(),
+                    contentDescription = "Settings gear",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(84.dp).clip(CircleShape)
+                )
+            }
+            Text(
+                "Settings",
+                color = Color.White, fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+            )
+            Text(
+                "Adapter · Garage · Preferences",
+                color = CosmicTokens.TextSecondary, fontSize = 13.sp
+            )
+        }
         SettingsGroup("Vehicle & Adapter")
 
         // ── OBD-II Adapter ────────────────────────────────────────────
@@ -331,6 +364,71 @@ fun SettingsScreen(
                 checked = uiHaptics,
                 onCheckedChange = { uiHaptics = it; feedbackStore.setUiHapticsEnabled(it) }
             )
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // ── ORION AI (cloud + on-device local engine) ────────────────
+        SettingsRow(
+            title = "ORION AI",
+            detail = when (state.orionEngineMode) {
+                "LOCAL" -> "On-device only"
+                "CLOUD" -> "Cloud only"
+                else -> "Auto: cloud online, on-device offline"
+            },
+            color = Color(0xFF38BDF8),
+            expanded = expanded == "orion-ai",
+            onToggle = { toggle("orion-ai") }
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ThemeChoice("Auto", selected = state.orionEngineMode == "AUTO", modifier = Modifier.weight(1f)) {
+                    viewModel.setOrionEngineMode("AUTO")
+                }
+                ThemeChoice("Cloud", selected = state.orionEngineMode == "CLOUD", modifier = Modifier.weight(1f)) {
+                    viewModel.setOrionEngineMode("CLOUD")
+                }
+                ThemeChoice("Local", selected = state.orionEngineMode == "LOCAL", modifier = Modifier.weight(1f)) {
+                    viewModel.setOrionEngineMode("LOCAL")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            val modelState = state.localModelState
+            Text(
+                text = when (modelState) {
+                    is com.ais.vehiclediagnostics.data.ai.local.LocalModelState.Ready ->
+                        "Local model ready: Qwen3-0.6B on this phone. Works with no internet."
+                    is com.ais.vehiclediagnostics.data.ai.local.LocalModelState.Downloading ->
+                        "Downloading local model: ${modelState.downloadedBytes / (1024 * 1024)} of ${modelState.totalBytes / (1024 * 1024)} MB"
+                    is com.ais.vehiclediagnostics.data.ai.local.LocalModelState.Verifying ->
+                        "Checking the downloaded model file…"
+                    is com.ais.vehiclediagnostics.data.ai.local.LocalModelState.Failed ->
+                        modelState.message
+                    else -> if (!state.localRamOk)
+                        "This phone has under 6 GB RAM, so local ORION stays off. Cloud ORION still works."
+                    else if (state.localPartialBytes > 0)
+                        "Local model partly downloaded (${state.localPartialBytes / (1024 * 1024)} MB). Tap to resume. Full size 328 MB, Wi-Fi recommended."
+                    else
+                        "Download the on-device model (328 MB, Wi-Fi recommended) so ORION answers with no internet. Smaller and simpler than cloud ORION."
+                },
+                color = CosmicTokens.TextSecondary, fontSize = 13.sp
+            )
+            if (modelState is com.ais.vehiclediagnostics.data.ai.local.LocalModelState.Downloading) {
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { modelState.fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFF38BDF8)
+                )
+                Spacer(Modifier.height(10.dp))
+                SettingsAction("Pause download") { viewModel.cancelLocalModelDownload() }
+            } else if (modelState is com.ais.vehiclediagnostics.data.ai.local.LocalModelState.Ready) {
+                Spacer(Modifier.height(10.dp))
+                SettingsAction("Delete local model", Color(0xFFF87171)) { viewModel.deleteLocalModel() }
+            } else if (state.localRamOk) {
+                Spacer(Modifier.height(10.dp))
+                SettingsAction(
+                    if (state.localPartialBytes > 0) "Resume model download" else "Download local model"
+                ) { viewModel.downloadLocalModel() }
+            }
         }
         Spacer(Modifier.height(10.dp))
 

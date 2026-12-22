@@ -449,13 +449,13 @@ fun DashboardScreen(
                 // (92dp reserved for reflection + pill overlay). Docked cards are
                 // sized directly (168dp wide, dockHeight tall) with NO extra
                 // 0.72 shrink, so docked titles/art stay readable.
-                val homeCardW = (maxWidth * 0.52f).coerceIn(196.dp, 262.dp)
+                val homeCardW = (maxWidth * 0.64f).coerceIn(240.dp, 340.dp)
                 // maxHeight == carouselH at rest; using it keeps homeCardH stable
                 // while the dock animation shrinks carouselH (no mid-flight squash).
-                val homeCardH = ((maxHeight - 92.dp) * 0.72f).coerceIn(240.dp, 560.dp)
+                val homeCardH = ((maxHeight - 64.dp) * 0.94f).coerceIn(320.dp, 720.dp)
                 val cardW = homeCardW + (168.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = homeCardW * 0.72f
+                val homeStep = maxWidth * 0.62f
                 val stepPx = with(LocalDensity.current) { (homeStep + (128.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -520,13 +520,13 @@ fun DashboardScreen(
                                 .zIndex(10f - abs(wrappedOffset(idx, carouselPos.value, count)))
                                 .graphicsLayer {
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    val sc = (1f - absOff * 0.07f).coerceIn(0.82f, 1f)
+                                    val sc = 1f // all home cards same size; smaller only as tap-expand backdrop
                                     translationX = offset * stepPx
-                                    translationY = (1f - homeArrival) * 64f - 46.dp.toPx() * (1f - p)
+                                    translationY = (1f - homeArrival) * 64f - 10.dp.toPx() * (1f - p)
                                     scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
-                                    alpha = (1f - absOff * 0.18f).coerceIn(0.5f, 1f) * sideFade * homeArrival
-                                    rotationY = (-offset * 28f).coerceIn(-40f, 40f); cameraDistance = 14f * density; shadowElevation = 0f
+                                    alpha = (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival
+                                    rotationY = (-offset * 24f).coerceIn(-34f, 34f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -641,7 +641,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 26.dp, end = 26.dp, top = 132.dp, bottom = 92.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 124.dp, bottom = 92.dp)
         ) {
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
@@ -727,18 +727,20 @@ private fun CoverCard(
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
         // IRL artwork fills lower two-thirds, fading into glass at top.
         val bmp = artworkBitmap
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (compact) 0.64f else 0.70f)) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (compact) 0.68f else 0.74f)) {
         when {
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
                 contentDescription = module.title,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.BottomCenter,
                 modifier = Modifier.fillMaxSize()
             )
             bmp != null -> Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = module.title,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.BottomCenter,
                 modifier = Modifier.fillMaxSize()
             )
             else -> Box(Modifier.fillMaxSize())
@@ -773,7 +775,7 @@ private fun CoverCard(
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.85f + 0.15f * titleAlpha() }
+                modifier = Modifier.fillMaxWidth()
             )
             if (!compact) {
                 Spacer(Modifier.height(4.dp))
@@ -785,7 +787,7 @@ private fun CoverCard(
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = ((titleAlpha() - 0.72f) * 3.5f).coerceIn(0f, 1f) }
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

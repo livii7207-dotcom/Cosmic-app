@@ -289,7 +289,8 @@ class AIRepository @Inject constructor(
     private fun cleanHistory(history: List<ChatMessage>): List<ChatMessage> =
         history.filter { msg ->
             val c = msg.content
-            c.isNotBlank() &&
+            !msg.localOnly &&
+                c.isNotBlank() &&
                 !c.contains("HTTP 429") &&
                 !c.contains("rate-limited", ignoreCase = true) &&
                 !c.contains("quota is used up", ignoreCase = true) &&
@@ -709,7 +710,7 @@ class AIRepository @Inject constructor(
         )
     }
 
-    private fun parseAIResponse(raw: String): AIChatResponse {
+    fun parseAIResponse(raw: String): AIChatResponse {
         val markdownImageRegex = Regex("!\\[[^\\]]*]\\((https://[^\\s)]+)\\)")
         val markdownUrls = markdownImageRegex.findAll(raw)
             .map { it.groupValues[1].trim().trimEnd('.', ',', ';', ':') }
@@ -842,6 +843,10 @@ data class ChatMessage(
     val pins: List<OrionPin> = emptyList(),
     val attachments: List<OrionAttachment> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
+    /** Which engine produced this reply: "CLOUD", "LOCAL", or null (user/system). */
+    val engine: String? = null,
+    /** True when created in Local-only mode: never sent to the cloud. */
+    val localOnly: Boolean = false,
     // Unique per message: the chat list keys on this. Keying on the
     // timestamp alone crashed the chat (duplicate LazyColumn key)
     // whenever a user message and ORION's reply landed in the same

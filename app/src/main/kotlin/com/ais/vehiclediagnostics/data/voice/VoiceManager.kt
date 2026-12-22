@@ -42,8 +42,12 @@ data class VoiceState(
 
 @Singleton
 class VoiceManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val localStore: com.ais.vehiclediagnostics.data.local.LocalStore? = null
 ) {
+    /** Local mode: speech stays on the phone where Android supports it. */
+    private fun preferOffline(): Boolean =
+        localStore?.orionEngineMode() == "LOCAL"
     private val _voiceState = MutableStateFlow(VoiceState())
     val voiceState: StateFlow<VoiceState> = _voiceState.asStateFlow()
 
@@ -215,7 +219,13 @@ class VoiceManager @Inject constructor(
         }
     }
 
+    private var recognizerOffline: Boolean? = null
     private fun ensureRecognizer(): SpeechRecognizer? {
+        val wantOffline = preferOffline()
+        if (recognizerOffline != null && recognizerOffline != wantOffline) {
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+        }
         speechRecognizer?.let { return it }
         val available = runCatching {
             SpeechRecognizer.isRecognitionAvailable(context)
@@ -223,10 +233,16 @@ class VoiceManager @Inject constructor(
         _voiceState.value = _voiceState.value.copy(recognitionAvailable = available)
         if (!available) return null
         return runCatching {
-            SpeechRecognizer.createSpeechRecognizer(context).apply {
-                setRecognitionListener(recognitionListener)
+            val onDevice = wantOffline &&
+                android.os.Build.VERSION.SDK_INT >= 31 &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            val recognizer = if (onDevice) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(context)
             }
-        }.getOrNull()?.also { speechRecognizer = it }
+            recognizer.apply { setRecognitionListener(recognitionListener) }
+        }.getOrNull()?.also { speechRecognizer = it; recognizerOffline = wantOffline }
     }
 
     private val recognitionListener = object : RecognitionListener {
@@ -411,6 +427,9 @@ class VoiceManager @Inject constructor(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.US.toLanguageTag())
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            if (preferOffline()) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask ORION...")
             // Ask the service itself to be patient (honoured on

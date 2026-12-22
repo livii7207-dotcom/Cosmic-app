@@ -37,7 +37,12 @@ data class SettingsUiState(
     /** Auto-reconnect to the last adapter on Connection screen entry. */
     val autoConnectEnabled: Boolean = true,
     /** Last recorded crash (CrashCapture), null if none. */
-    val lastCrash: String? = null
+    val lastCrash: String? = null,
+    val orionEngineMode: String = "AUTO",
+    val localModelState: com.ais.vehiclediagnostics.data.ai.local.LocalModelState =
+        com.ais.vehiclediagnostics.data.ai.local.LocalModelState.NotDownloaded,
+    val localRamOk: Boolean = true,
+    val localPartialBytes: Long = 0
 )
 
 /**
@@ -56,7 +61,9 @@ class SettingsViewModel @Inject constructor(
     private val bleOBDManager: BleOBDManager,
     private val wifiOBDManager: WifiOBDManager,
     private val usbOBDManager: UsbOBDManager,
-    private val localStore: LocalStore
+    private val localStore: LocalStore,
+    private val localModelManager: com.ais.vehiclediagnostics.data.ai.local.LocalModelManager,
+    private val localAiEngine: com.ais.vehiclediagnostics.data.ai.local.LocalAiEngine
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -67,6 +74,9 @@ class SettingsViewModel @Inject constructor(
             notificationsEnabled = localStore.notificationsEnabled(),
             backgroundConnectionEnabled = localStore.backgroundConnectionEnabled(),
             autoConnectEnabled = localStore.autoConnectEnabled(),
+            orionEngineMode = localStore.orionEngineMode(),
+            localRamOk = localModelManager.deviceMeetsRamGate(),
+            localPartialBytes = localModelManager.partialBytes(),
             lastCrash = com.ais.vehiclediagnostics.data.crash.CrashCapture.lastCrash(context)
         )
     )
@@ -91,6 +101,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             localStore.autoConnectFlow().collect { enabled ->
                 _uiState.update { it.copy(autoConnectEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            localModelManager.state.collect { modelState ->
+                _uiState.update {
+                    it.copy(
+                        localModelState = modelState,
+                        localPartialBytes = localModelManager.partialBytes()
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -163,6 +183,18 @@ class SettingsViewModel @Inject constructor(
         } else if (activeOBDManager.connectionState.value is ConnectionState.Connected) {
             ConnectionForegroundService.start(context, localStore)
         }
+    }
+
+    fun setOrionEngineMode(mode: String) {
+        localStore.setOrionEngineMode(mode)
+        _uiState.update { it.copy(orionEngineMode = mode) }
+    }
+
+    fun downloadLocalModel() = localModelManager.startDownload()
+    fun cancelLocalModelDownload() = localModelManager.cancelDownload()
+    fun deleteLocalModel() {
+        viewModelScope.launch { localAiEngine.unload() }
+        localModelManager.deleteModel()
     }
 
     fun disconnect() {

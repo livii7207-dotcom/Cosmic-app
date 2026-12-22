@@ -78,8 +78,11 @@ abstract class AppModule {
 
     @Provides
     @Singleton
-    fun provideVoiceManager(@ApplicationContext context: Context): VoiceManager {
-        return VoiceManager(context)
+    fun provideVoiceManager(
+        @ApplicationContext context: Context,
+        localStore: com.ais.vehiclediagnostics.data.local.LocalStore
+    ): VoiceManager {
+        return VoiceManager(context, localStore)
     }
 
     /** Local-only storage for profiles, trips, saved keys and gas price. */

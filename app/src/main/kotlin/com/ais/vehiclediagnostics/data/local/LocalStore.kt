@@ -153,6 +153,15 @@ class LocalStore @Inject constructor(
 
     fun themeFlow(): StateFlow<Boolean> = themeFlowState.asStateFlow()
 
+    // ── ORION engine mode (Auto / Cloud / Local) ──
+    private val orionEngineModeState = MutableStateFlow(orionEngineMode())
+    fun orionEngineMode(): String = prefs.getString("orion_engine_mode", "AUTO") ?: "AUTO"
+    fun orionEngineModeFlow(): StateFlow<String> = orionEngineModeState.asStateFlow()
+    fun setOrionEngineMode(mode: String) {
+        prefs.edit().putString("orion_engine_mode", mode).apply()
+        orionEngineModeState.value = mode
+    }
+
     fun uiSoundsEnabled(): Boolean = prefs.getBoolean(KEY_UI_SOUNDS, true)
     fun setUiSoundsEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_UI_SOUNDS, enabled).apply() }
     fun uiHapticsEnabled(): Boolean = prefs.getBoolean(KEY_UI_HAPTICS, true)

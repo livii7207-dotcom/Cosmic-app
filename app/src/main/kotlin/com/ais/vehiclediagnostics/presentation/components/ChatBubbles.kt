@@ -222,6 +222,13 @@ fun ChatBubble(
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
+                if (!isUser && message.engine != null) {
+                    Text(
+                        text = if (message.engine == "LOCAL") "ORION · on-device" else "ORION · cloud",
+                        color = CosmicColors.textDim,
+                        fontSize = 11.sp
+                    )
+                }
                 // Mixed text + image chat: direct HTTPS image links in
                 // the reply render as images under the text.
                 if (streamComplete) {

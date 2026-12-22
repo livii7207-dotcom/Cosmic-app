@@ -111,7 +111,8 @@ class AssistantViewModel @Inject constructor(
     private val voltageWatchdog: VoltageWatchdog,
     private val localStore: LocalStore,
     private val chatStore: OrionChatStore,
-    private val vehicleIdentityRepository: VehicleIdentityRepository
+    private val vehicleIdentityRepository: VehicleIdentityRepository,
+    private val engineRouter: com.ais.vehiclediagnostics.data.ai.local.OrionEngineRouter
 ) : ViewModel() {
 
     private val _uiState: MutableStateFlow<AssistantUiState> = chatStore.uiState
@@ -133,6 +134,7 @@ class AssistantViewModel @Inject constructor(
      */
     private var replyJob: kotlinx.coroutines.Job? = null
     fun stopThinking() {
+        engineRouter.cancelGeneration()
         replyJob?.cancel(); replyJob = null
         _uiState.update { it.copy(isTyping = false, thinkingStatus = "") }
         _orbState.value = OrbState.IDLE
@@ -403,7 +405,9 @@ class AssistantViewModel @Inject constructor(
                 cards = cards,
                 actions = actions,
                 attachments = attachments,
-                timestamp = o.optLong("ts", System.currentTimeMillis())
+                timestamp = o.optLong("ts", System.currentTimeMillis()),
+                engine = o.optString("engine").ifBlank { null },
+                localOnly = o.optBoolean("localOnly", false)
             )
         }.filter { it.content.isNotBlank() || it.cards.isNotEmpty() || it.attachments.isNotEmpty() }
     }.getOrDefault(emptyList())
@@ -451,6 +455,8 @@ class AssistantViewModel @Inject constructor(
                         .put("cards", cards)
                         .put("actions", actions)
                         .put("attachments", attachments)
+                        .put("engine", m.engine ?: "")
+                        .put("localOnly", m.localOnly)
                 )
             }
             localStore.putOrionChatJson(threadKey, arr.toString())
@@ -525,18 +531,29 @@ class AssistantViewModel @Inject constructor(
             try {
                 // Mixed text + image chat: image links in the reply are
                 // rendered as images under the text (see ChatBubbles).
-                val result = kotlinx.coroutines.withTimeoutOrNull(45_000) {
-                    aiRepository.sendRichMessage(messageForAI, _uiState.value.messages.dropLast(1))
+                val routed = kotlinx.coroutines.withTimeoutOrNull(180_000) {
+                    engineRouter.chat(
+                        _uiState.value.threadKey, messageForAI,
+                        _uiState.value.messages.dropLast(1)
+                    )
                 } ?: Result.failure(IllegalStateException("ORION took too long to answer. Check your connection and try again."))
+                val result = routed.map { it.response }
+                val replyEngine = routed.getOrNull()?.engine?.name
+                val replyLocalOnly = routed.getOrNull()?.localOnly ?: false
                 result.onSuccess { response ->
                     _uiState.update { state ->
                         state.copy(
                             isTyping = false,
-                            messages = state.messages + ChatMessage(
+                            messages = (if (replyLocalOnly) state.messages.mapIndexed { idx, m ->
+                                if (idx == state.messages.lastIndex && m.role == MessageRole.USER)
+                                    m.copy(localOnly = true) else m
+                            } else state.messages) + ChatMessage(
                                     role = MessageRole.ASSISTANT,
                                     content = response.text,
                                     imageUrls = response.imageUrls,
-                                    videoUrls = response.videoUrls
+                                    videoUrls = response.videoUrls,
+                                    engine = replyEngine,
+                                    localOnly = replyLocalOnly
                                 )
                         )
                     }
