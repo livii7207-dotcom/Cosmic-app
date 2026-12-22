@@ -27,7 +27,7 @@ object LegalContent {
         "Diagnostics, health scores, cost estimates and AI answers are information only — they are not a mechanic.",
         "Only program a key on a vehicle you own or are allowed to work on. It can fail, and some cars need a locksmith or dealer.",
         "Your VIN, scan results, trips and key photos stay on your phone unless you choose to share them. AI chat sends vehicle details to the AI service so it can answer you.",
-        "\$19.99 buys one key credit. A credit is spent only after a key programs successfully — failed attempts never use a credit. Real payments are not connected yet, so no card is charged in this build.",
+        "Key programming is in free test right now: no credit is used and no card is charged, on success or failure.",
         "The app is provided as-is, with no warranty. By using it you accept the risk of using it."
     )
 
@@ -77,13 +77,10 @@ object LegalContent {
                 "no sign-in."
         ),
         Section(
-            "Pay-per-key — \$19.99",
-            "\$19.99 buys one key credit for programming one key. There is " +
-                "no subscription. A credit is spent only after a key " +
-                "programs successfully — failed attempts never use a credit. " +
-                "Real payments are not connected yet, so no card is charged " +
-                "in this build. Until billing is set up, a free test credit " +
-                "can be used to try the flow."
+            "Key programming — free test",
+            "Key programming is in free test right now. No credit is used " +
+                "and no card is charged, whether programming succeeds or " +
+                "fails. There is no subscription."
         ),
         Section(
             "No warranty and limits on liability",

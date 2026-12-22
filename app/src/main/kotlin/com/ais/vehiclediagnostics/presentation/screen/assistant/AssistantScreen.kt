@@ -11,11 +11,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
@@ -315,6 +319,7 @@ fun AssistantScreen(
             // ONE ORION chat everywhere: same history, same bubbles,
             // same bottom talk bar — no separate empty-state screen.
             // Chat search: filters + jump + highlight, this thread.
+            var searchOpen by remember { mutableStateOf(false) }
             var searchQuery by remember { mutableStateOf("") }
             var searchFilter by remember { mutableStateOf("All") }
             var matchPos by remember { mutableIntStateOf(0) }
@@ -338,9 +343,45 @@ fun AssistantScreen(
             val focusId = if (searchQuery.isBlank() && searchFilter == "All") null
                 else matches.getOrNull(
                     if (matches.isEmpty()) 0 else matchPos.mod(matches.size))?.id
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            if (!searchOpen) {
+                // Slim row only: active context/thread label (if any)
+                // and a magnifier. Search + filters stay hidden until
+                // tapped, so they never eat chat space by default.
+                val threadLabel = when {
+                    state.threadKey.isNotBlank() &&
+                        !state.threadKey.equals("GENERAL", ignoreCase = true) ->
+                        state.threadKey
+                    contextChips.isNotEmpty() -> contextChips.first()
+                    else -> ""
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (threadLabel.isNotBlank()) {
+                        Text(
+                            threadLabel, color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 12.sp, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Box(Modifier.size(48.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable { searchOpen = true },
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search this chat",
+                            tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
+                }
+            } else Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp)) {
                     androidx.compose.material3.OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it; matchPos = 0 },
@@ -363,11 +404,27 @@ fun AssistantScreen(
                         .clickable { if (matches.isNotEmpty()) matchPos++ },
                         contentAlignment = Alignment.Center) {
                         Text("›", color = Color.White, fontSize = 20.sp) }
+                    // Close: hide search and clear query + filter.
+                    Box(Modifier.size(48.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable {
+                            searchOpen = false
+                            searchQuery = ""
+                            searchFilter = "All"
+                            matchPos = 0
+                        },
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close search",
+                            tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState())
-                    .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("All", "You", "ORION", "Codes", "Media").forEach { f ->
+                LazyRow(
+                    contentPadding = PaddingValues(
+                        start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(listOf("All", "You", "ORION", "Codes", "Media")) { f ->
                         Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50))
                             .background(if (searchFilter == f)
                                 Color(0xFF38BDF8).copy(alpha = 0.25f)
@@ -396,11 +453,17 @@ fun AssistantScreen(
                 onRetry = { viewModel.retryLast() }
             )
             if (isEmptyState || contextChips.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // The one context-chip row. LazyRow contentPadding
+                // keeps the first/last chip fully on screen.
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    (listOf("More detail") + (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions)).forEachIndexed { chipIndex, suggestion ->
+                    itemsIndexed(listOf("More detail") + (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions)) { chipIndex, suggestion ->
                         // Quick pills rise gently: short fade + upward drift, staggered.
                         var chipShown by remember(suggestion) { mutableStateOf(false) }
                         LaunchedEffect(suggestion) { delay(chipIndex * 70L); chipShown = true }
@@ -427,39 +490,44 @@ fun AssistantScreen(
                 )
             }
 
-            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf("Timer" to "Start a timer card for this step and tell me when to act.", "Preflight" to "Run a preflight checklist card for this job: battery, adapter, ignition, safety.", "Key" to "Show key programming preflight: voltage, working keys, procedure, credit only on success.", "Note" to "Save a garage note from this chat with vehicle, codes and next step.").forEach { (label, prompt) ->
-                    OutlinedButton(onClick={ viewModel.sendMessage(prompt) }, modifier=Modifier.weight(1f), shape=RoundedCornerShape(20.dp), contentPadding=PaddingValues(vertical=6.dp)) { Text(label, fontSize=12.sp) }
-                }
-            }
-            // Talk to a mechanic / find shops — one quiet row above the
-            // input. Sharing opens the share sheet; shops open Maps.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // ONE action row (was two stacked rows): Timer / Preflight /
+            // Key / Note prompts plus mechanic summary + repair shops.
+            // Single scrollable row, contentPadding so the first/last
+            // button is never clipped. All six actions unchanged.
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = { viewModel.buildMechanicSummary() },
-                    enabled = !state.isBuildingSummary,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(vertical = 6.dp)
-                ) {
-                    Text(
-                        if (state.isBuildingSummary) "Building summary…" else "Talk to a mechanic",
-                        color = AISBlue,
-                        fontSize = 12.sp
-                    )
+                items(listOf("Timer" to "Start a timer card for this step and tell me when to act.", "Preflight" to "Run a preflight checklist card for this job: battery, adapter, ignition, safety.", "Key" to "Show key programming preflight: voltage, working keys, procedure, credit only on success.", "Note" to "Save a garage note from this chat with vehicle, codes and next step.")) { (label, prompt) ->
+                    OutlinedButton(onClick = { viewModel.sendMessage(prompt) }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 }
-                OutlinedButton(
-                    onClick = { ShareHelper.openAutoRepairMaps(context) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(vertical = 6.dp)
-                ) {
-                    Text("Repair shops near me", color = AISBlue, fontSize = 12.sp)
+                item {
+                    OutlinedButton(
+                        onClick = { viewModel.buildMechanicSummary() },
+                        enabled = !state.isBuildingSummary,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            if (state.isBuildingSummary) "Building summary…" else "Talk to a mechanic",
+                            color = AISBlue, fontSize = 12.sp, maxLines = 1, softWrap = false
+                        )
+                    }
+                }
+                item {
+                    OutlinedButton(
+                        onClick = { ShareHelper.openAutoRepairMaps(context) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Text("Repair shops near me", color = AISBlue, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
 
@@ -598,7 +666,9 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
             fontFamily = OrbitronFamily,
             fontSize = 10.sp,
             color = AISBlue,
-            letterSpacing = 0.5.sp
+            letterSpacing = 0.5.sp,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

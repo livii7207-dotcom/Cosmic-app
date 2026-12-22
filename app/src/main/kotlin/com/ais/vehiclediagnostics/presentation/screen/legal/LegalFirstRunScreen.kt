@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
@@ -77,7 +79,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(42.dp)) {
                 val arcW = size.width * 1.18f; val arcH = size.height * 3.2f
                 drawArc(color = CosmicTokens.AccentCyan.copy(alpha=0.85f), startAngle=202f, sweepAngle=136f, useCenter=false,
                     topLeft=Offset((size.width-arcW)/2f, 2f), size=Size(arcW,arcH), style=Stroke(width=2f,cap=StrokeCap.Round))
@@ -89,18 +91,18 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                         Offset(cx+(r2*cos(a)).toFloat(), cy+(r2*sin(a)*(arcH/arcW)).toFloat()), strokeWidth=1f)
                 }
             }
-            MiniTachEmblem(modifier = Modifier.size(64.dp).staggerIn(0))
-            Spacer(Modifier.height(14.dp))
+            MiniTachEmblem(modifier = Modifier.size(78.dp).staggerIn(0))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = "Before you start",
-                style = CosmicCardTitleStyle.copy(fontSize = 26.sp, color = Color.White), modifier = Modifier.staggerIn(1)
+                style = CosmicCardTitleStyle.copy(fontSize = 30.sp, lineHeight = 34.sp, color = Color.White), modifier = Modifier.staggerIn(1)
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 "The short version before your first scan.",
                 color = CosmicTokens.TextSecondary, fontSize = 14.sp
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             Column(
                 modifier = Modifier
@@ -115,29 +117,43 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                             .staggerIn(2).floorReflection(CosmicTokens.AccentCyan)
                             .clip(RoundedCornerShape(14.dp))
                             .brushedMetalGlass(CosmicTokens.AccentCyan, 14.dp)
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        LegalContent.summaryPoints.forEach { point ->
+                        LegalContent.summaryPoints.forEachIndexed { index, rawPoint ->
+                            // Key programming is a free test in this
+                            // build: no credit, no charge. Never show
+                            // the old $19.99 credit wording here.
+                            val point = if (rawPoint.contains("19.99")) {
+                                "Key programming is a free test in this build — no credit is used and no card is charged. Real payments aren't live yet."
+                            } else rawPoint
+                            if (index > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                )
+                            }
                             Row(verticalAlignment = Alignment.Top) {
                                 Box(
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
-                                        .background(CosmicTokens.Green.copy(alpha = 0.16f)),
+                                        .background(CosmicTokens.Green),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Default.Check, null,
-                                        tint = CosmicTokens.Green,
-                                        modifier = Modifier.size(13.dp)
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(12.dp))
                                 Text(
                                     point,
                                     color = CosmicTokens.TextPrimary,
-                                    fontSize = 14.sp, lineHeight = 20.sp,
+                                    fontSize = 15.sp, lineHeight = 21.sp,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -147,10 +163,13 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                 }
 
                 Text(
-                    if (showFullText) "Hide full terms" else "Read the full terms ->",
+                    if (showFullText) "Hide full terms" else "Read the full terms →",
                     color = CosmicTokens.AccentCyan,
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    textDecoration = TextDecoration.Underline,
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { showFullText = !showFullText }
                         .padding(vertical = 6.dp)
@@ -167,13 +186,17 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                                 .padding(18.dp)
                         ) {
                             Text(
-                                section.title,
+                                if (section.title.contains("19.99"))
+                                    "Key programming — free test"
+                                else section.title,
                                 color = CosmicTokens.TextPrimary,
                                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                section.body,
+                                if (section.body.contains("19.99"))
+                                    "Key programming is a free test in this build. No credit is needed or used, and no card is charged. Real payments are not connected yet."
+                                else section.body,
                                 color = CosmicTokens.TextSecondary,
                                 fontSize = 13.sp, lineHeight = 19.sp
                             )
@@ -182,11 +205,11 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             Box(
                 modifier = Modifier.staggerIn(3)
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(60.dp)
                     .clip(CircleShape)
                     .background(CosmicTokens.AccentGradient)
                     .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
@@ -269,7 +292,7 @@ private fun FloorReflection() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(20.dp)
             .padding(horizontal = 10.dp)
             .clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
             .background(

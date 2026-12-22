@@ -174,7 +174,9 @@ fun InputBar(
                     modifier = Modifier.weight(1f),
                     placeholder = {
                         Text(
-                            if (isLoading) "ORION is thinking..." else "Ask ORION anything...",
+                            // Never repeat the thinking pill's status here:
+                            // the pill above the input is the one indicator.
+                            "Ask ORION anything...",
                             color = Color(0xFF9AA7C7)
                         )
                     },
@@ -253,11 +255,9 @@ fun InputBar(
                 contentAlignment = Alignment.Center
             ) {
                 when {
-                    isLoading -> CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = AISBlue,
-                        strokeWidth = 2.dp
-                    )
+                    // While thinking this spot stays empty (layout does
+                    // not jump); the pill above shows status + Stop.
+                    isLoading -> Unit
                     canSend -> Icon(
                         imageVector = Icons.Default.Send,
                         contentDescription = "Send",

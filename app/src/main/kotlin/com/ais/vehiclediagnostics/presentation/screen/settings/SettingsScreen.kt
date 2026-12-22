@@ -500,6 +500,11 @@ fun SettingsScreen(
                 "ORION v1.0.0 — vehicle diagnostics, key programming and AI help.",
                 color = CosmicTokens.TextSecondary, fontSize = 12.sp
             )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Cosmic by Liv, built with Mimi 🎀",
+                color = CosmicTokens.TextSecondary, fontSize = 12.sp
+            )
         }
 
         // ── Last crash (only when one was recorded) ───────────────────

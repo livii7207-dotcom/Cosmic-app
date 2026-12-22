@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,7 +69,6 @@ import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.FloatingBackButton
-import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
@@ -120,15 +121,13 @@ fun ConnectionScreen(
                 .fillMaxSize()
                 .then(if (LocalEmbeddedModule.current) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (LocalEmbeddedModule.current) 6.dp else 24.dp),
+                .padding(horizontal = if (LocalEmbeddedModule.current) 14.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Spacer(modifier = Modifier.height(if (LocalEmbeddedModule.current) 2.dp else 52.dp))
+            Spacer(modifier = Modifier.height(if (LocalEmbeddedModule.current) 2.dp else 60.dp))
             AppLogoSection()
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             screenState.statusMessage?.let { message ->
                 Text(
@@ -157,6 +156,7 @@ fun ConnectionScreen(
                             hasConnectPermission = hasConnectPermission,
                             hasScanPermission = hasScanPermission,
                             shouldShowRationale = bluetoothPermissionsState.shouldShowRationale,
+                            onGrantPermission = { bluetoothPermissionsState.launchMultiplePermissionRequest() },
                             onDeviceClick = { device -> viewModel.connectToDevice(device) },
                             onBleDeviceClick = { device -> viewModel.connectToBleDevice(device) },
                         )
@@ -202,7 +202,7 @@ fun ConnectionScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (!hasConnectPermission || !hasScanPermission) 228.dp else 132.dp))
+            Spacer(modifier = Modifier.height(96.dp))
         }
         if (!LocalEmbeddedModule.current) FloatingBackButton(
             onBack = {
@@ -215,47 +215,45 @@ fun ConnectionScreen(
                 .statusBarsPadding()
                 .padding(start = 24.dp, top = 16.dp)
         )
-        // Sticky actions, stacked vertically (12dp): Grant Permission
-        // (only while permission is missing) over SCAN FOR ADAPTER.
-        // Always visible, never buried below the hero/device list.
+        // Sticky primary CTA only (Grant Permission lives inside the
+        // Bluetooth card, as in Liv's image). A soft fade, not an
+        // opaque bar, so no rectangular edge cuts across the slab.
         if (screenState.uiState is ConnectionUiState.Idle || screenState.uiState is ConnectionUiState.Scanning) {
             val needsPermission = !hasConnectPermission || !hasScanPermission
-            val cyanAccent = Color(0xFF38BDF8)
-            Column(
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color(0xFF05070B).copy(alpha = 0.94f))
+                        )
+                    )
                     .navigationBarsPadding()
-                    .background(Color(0xFF05070B))
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = if (LocalEmbeddedModule.current) 14.dp else 24.dp)
+                    .padding(top = 18.dp, bottom = 14.dp)
             ) {
-                if (needsPermission) {
-                    OutlinedButton(
-                        onClick = { bluetoothPermissionsState.launchMultiplePermissionRequest() },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = CircleShape,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = cyanAccent)
-                    ) {
-                        Icon(imageVector = Icons.Filled.Bluetooth, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Grant Permission", color = Color(0xFFE0F2FE), fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Button(
-                    onClick = {
-                        if (needsPermission) bluetoothPermissionsState.launchMultiplePermissionRequest()
-                        else viewModel.scanForAdapters()
-                    },
-                    enabled = !screenState.bleScanning,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22D3EE), contentColor = Color(0xFF041018))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF0EA5E9), Color(0xFF6366F1), Color(0xFF7C3AED))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        .clickable(enabled = !screenState.bleScanning) {
+                            if (needsPermission) bluetoothPermissionsState.launchMultiplePermissionRequest()
+                            else viewModel.scanForAdapters()
+                        },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(imageVector = Icons.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Icon(imageVector = Icons.Filled.BluetoothSearching, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(text = if (screenState.bleScanning) "SCANNING..." else "SCAN FOR ADAPTER", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
+                    Text(text = if (screenState.bleScanning) "SCANNING..." else "SCAN FOR ADAPTER", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
                 }
             }
         }
@@ -271,7 +269,6 @@ private fun AppLogoSection() {
     // No planet, no "Cosmic", no "Powered by ORION" — just the job
     // of the screen, so everything below fits without scrolling.
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(14.dp))
         Text(
             text = "Connect Adapter",
             color = Color.White,
@@ -641,6 +638,7 @@ private fun DisconnectedContent(
     hasConnectPermission: Boolean,
     hasScanPermission: Boolean,
     shouldShowRationale: Boolean,
+    onGrantPermission: () -> Unit,
     onDeviceClick: (BluetoothDevice) -> Unit,
     onBleDeviceClick: (BluetoothDevice) -> Unit,
 ) {
@@ -653,18 +651,42 @@ private fun DisconnectedContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        FloatingHero("hero_connect", Color(0xFF38BDF8), Modifier.staggerIn(0), 232.dp)
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) { Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFF5A623))); Spacer(Modifier.width(9.dp)); Text(text = "No adapter connected", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-        Spacer(Modifier.height(8.dp))
+        // Adapter + phone hero drawn on Canvas: transparent, no
+        // rectangular art box/border, sized to Liv's proportions.
+        AdapterPhoneIllustration(
+            modifier = Modifier.staggerIn(0).fillMaxWidth().height(184.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color(0xFFF5A623).copy(alpha = 0.10f))
+                .border(1.dp, Color(0xFFF5A623).copy(alpha = 0.45f), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFF5A623)))
+            Spacer(Modifier.width(8.dp))
+            Text(text = "No adapter connected", color = Color(0xFFF5A623), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
         Text(text = "Plug your adapter in, turn ignition on, then scan.", color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        TextButton(onClick = { showPortGuide = !showPortGuide }) { Text(text = "Where is my OBD-II port?", color = Color(0xFF38BDF8), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = { showPortGuide = !showPortGuide }) {
+            Icon(Icons.Filled.Info, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(text = "Where is my OBD-II port?", color = Color(0xFF38BDF8), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+            Spacer(Modifier.width(6.dp))
+            Text(text = "→", color = Color(0xFF38BDF8), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
         if (showPortGuide) { Text(text = "Usually under the dashboard on the driver's side, near the steering column or pedals. Look for a 16-pin trapezoid socket.", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp, textAlign = TextAlign.Center); Spacer(Modifier.height(10.dp)) }
 // Real scan results only: permission help, then adapters the hero scan found.
         if (needsPermission) {
-            Spacer(Modifier.height(16.dp))
-            PermissionRequiredCard(shouldShowRationale = shouldShowRationale)
+            Spacer(Modifier.height(10.dp))
+            PermissionRequiredCard(
+                shouldShowRationale = shouldShowRationale,
+                onGrantPermission = onGrantPermission
+            )
         } else {
             UnifiedDeviceList(pairedDevices = pairedDevices, bleDevices = bleDevices, onClassicClick = onDeviceClick, onBleClick = onBleDeviceClick)
         }
@@ -674,9 +696,17 @@ private fun DisconnectedContent(
 
 @Composable
 private fun PermissionRequiredCard(
-    shouldShowRationale: Boolean
+    shouldShowRationale: Boolean,
+    onGrantPermission: () -> Unit
 ) {
-    AISCard(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+    ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()
@@ -685,12 +715,12 @@ private fun PermissionRequiredCard(
                 imageVector = Icons.Default.Bluetooth,
                 contentDescription = null,
                 tint = Color(0xFF38BDF8),
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(30.dp)
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "Bluetooth Permission Required",
-                style = MaterialTheme.typography.titleSmall,
+                fontSize = 16.sp,
                 color = CosmicColors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
@@ -700,13 +730,23 @@ private fun PermissionRequiredCard(
                 text = if (shouldShowRationale) {
                     "Bluetooth access is required to connect to your OBD-II adapter and read vehicle diagnostics data."
                 } else {
-                    "Grant Bluetooth permission to discover and connect to OBD-II adapters."
+                    "Allow Bluetooth to discover OBD-II adapters."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = CosmicColors.textSecondary,
                 textAlign = TextAlign.Center
             )
-            // Grant Permission lives in the stacked sticky bar below.
+            Spacer(modifier = Modifier.height(14.dp))
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                    .clickable(onClick = onGrantPermission)
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Grant Permission", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

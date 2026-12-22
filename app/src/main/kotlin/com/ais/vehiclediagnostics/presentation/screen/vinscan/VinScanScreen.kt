@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,7 +71,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
@@ -109,6 +109,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -528,13 +529,13 @@ fun VinScanScreen(
 }
 
 /**
- * VIN camera card — Gemini/Liv: AMOLED black screen, the existing
- * CameraX PreviewView full-bleed inside a teal-bordered card, a small
- * teal corner-bracket reticle with an animated laser, torch toggle
- * (existing hook; there is no rotate/lens-switch hook in this file,
- * so none is shown), lock pill, monospace readout, Enter VIN manually
- * pill, Ask ORION capsule. Real states only: "VIN Locked · 17/17
- * Chars" appears only when a 17-character candidate is actually read.
+ * VIN camera — Liv's image: camera fills the whole slab, grabber is
+ * the slab's, big italic title overlaid top-centre, torch/flip as
+ * frosted circles in the top corners, wide teal corner-bracket
+ * reticle + laser, align pill and Enter VIN manually pill overlaid
+ * at the bottom. Real states only: lock wording appears only when a
+ * 17-character candidate is actually read; progress/readout show
+ * only characters actually seen. Tap-to-focus / pinch-zoom unchanged.
  */
 @Composable
 private fun VinCameraScreen(
@@ -563,6 +564,7 @@ private fun VinCameraScreen(
 ) {
     val locked = state.candidateVin.length == 17
     val motionOn = motionEnabled()
+    val embedded = LocalEmbeddedModule.current
 
     // Laser sweep while searching; settles to centre with a glow on lock.
     val transition = rememberInfiniteTransition(label = "vin_laser")
@@ -591,27 +593,246 @@ private fun VinCameraScreen(
         label = "vin_pill_lock"
     )
     val frameColor = if (locked) CosmicTokens.Green else VinTeal
-    val cardShape = RoundedCornerShape(14.dp)
+    val readout = state.candidateVin.ifBlank {
+        state.lastSeenText.uppercase().filter { it.isLetterOrDigit() }.take(17)
+    }
+    val progressCount = state.candidateVin.length.takeIf { it > 0 }
+        ?: state.lastSeenText.uppercase().filter { it.isLetterOrDigit() }.take(17).length
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
+            .clip(RoundedCornerShape(14.dp))
             .background(Color.Black)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .then(
+                if (embedded) Modifier
+                else Modifier.statusBarsPadding().navigationBarsPadding()
+            )
     ) {
-        Spacer(Modifier.height(6.dp))
-        // ── Header: small back, centred title + subtitle ────────────
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // ── Full-card camera ────────────────────────────────────────
+        AndroidView(
+            factory = { previewView },
+            update = { pv ->
+                val scaleDetector = ScaleGestureDetector(
+                    pv.context,
+                    object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        override fun onScale(detector: ScaleGestureDetector): Boolean {
+                            val boundCamera = camera ?: return true
+                            val newRatio = (zoomRatio * detector.scaleFactor)
+                                .coerceIn(minZoom, maxZoom)
+                            onZoom(newRatio)
+                            boundCamera.cameraControl.setZoomRatio(newRatio)
+                            return true
+                        }
+                    }
+                )
+                val tapDetector = GestureDetector(
+                    pv.context,
+                    object : GestureDetector.SimpleOnGestureListener() {
+                        override fun onSingleTapUp(e: MotionEvent): Boolean {
+                            val boundCamera = camera ?: return false
+                            val point = pv.meteringPointFactory.createPoint(e.x, e.y)
+                            val action = FocusMeteringAction.Builder(
+                                point,
+                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                            ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                            boundCamera.cameraControl.startFocusAndMetering(action)
+                            onFocus(Offset(e.x, e.y))
+                            return true
+                        }
+                    }
+                )
+                pv.setOnTouchListener { _, event ->
+                    scaleDetector.onTouchEvent(event)
+                    tapDetector.onTouchEvent(event)
+                    true
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Top/bottom scrims so title and pills stay readable.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(120.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(220.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
+                    )
+                )
+        )
+
+        // Dim everything outside the reticle (reticle sits a little
+        // above centre, clear of the bottom pills).
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val fw = size.width * 0.80f; val fh = fw / 2.3f
+            val left = (size.width - fw) / 2f
+            val top = (size.height - fh) / 2f - 44.dp.toPx()
+            val dim = Color.Black.copy(alpha = 0.38f)
+            drawRect(dim, Offset(0f, 0f), ComposeSize(size.width, top.coerceAtLeast(0f)))
+            drawRect(dim, Offset(0f, top + fh), ComposeSize(size.width, (size.height - top - fh).coerceAtLeast(0f)))
+            drawRect(dim, Offset(0f, top), ComposeSize(left, fh))
+            drawRect(dim, Offset(left + fw, top), ComposeSize(size.width - left - fw, fh))
+        }
+
+        // ── Reticle: teal corners + animated laser ──────────────────
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-44).dp)
+                .fillMaxWidth(0.80f)
+                .aspectRatio(2.3f)
+                .graphicsLayer {
+                    scaleX = frameScale
+                    scaleY = frameScale
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val corner = 26.dp.toPx()
+                val stroke = 3.dp.toPx()
+                fun bracket(cx: Float, cy: Float, dx: Float, dy: Float) {
+                    drawLine(
+                        frameColor, Offset(cx, cy), Offset(cx + dx * corner, cy),
+                        strokeWidth = stroke, cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        frameColor, Offset(cx, cy), Offset(cx, cy + dy * corner),
+                        strokeWidth = stroke, cap = StrokeCap.Round
+                    )
+                }
+                bracket(0f, 0f, 1f, 1f)
+                bracket(w, 0f, -1f, 1f)
+                bracket(0f, h, 1f, -1f)
+                bracket(w, h, -1f, -1f)
+                val ly = h * laserY
+                drawLine(
+                    frameColor.copy(alpha = if (locked) 0.35f else 0.18f),
+                    Offset(-w * 0.03f, ly), Offset(w * 1.03f, ly),
+                    strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round
+                )
+                drawLine(
+                    frameColor,
+                    Offset(-w * 0.03f, ly), Offset(w * 1.03f, ly),
+                    strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round
+                )
+            }
+        }
+
+        focusPoint?.let { point ->
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .offset { IntOffset(point.x.toInt() - 30, point.y.toInt() - 30) }
+                    .size(60.dp)
+                    .border(2.dp, VinTeal, CircleShape)
+            )
+        }
+
+        // ── Title overlaid top-centre ───────────────────────────────
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 14.dp, start = 64.dp, end = 64.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                "VIN Search",
+                color = Color.White,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontStyle = FontStyle.Italic,
+                maxLines = 1
+            )
+            // Never silent black: camera errors / stream state shown.
+            if (bindError != null || streamStateLabel != "STREAMING") {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    bindError?.let { "Camera problem: $it" } ?: "Camera starting…",
+                    color = Color.White,
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .background(
+                            if (bindError != null) Color(0xFF8B1E1E)
+                            else Color.White.copy(alpha = 0.10f),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        // Torch — frosted circle, top-left (Liv's image).
+        if (hasFlashUnit) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.06f))
-                    .border(1.dp, VinTeal.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.45f), CircleShape)
-                    .clickable(enabled = !LocalEmbeddedModule.current, onClick = onBack),
+                    .background(
+                        if (torchOn) VinTeal else Color.White.copy(alpha = 0.14f)
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    .clickable(onClick = onToggleTorch),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (torchOn) Icons.Default.FlashlightOn
+                    else Icons.Default.FlashlightOff,
+                    contentDescription = if (torchOn) "Turn flashlight off"
+                    else "Turn flashlight on",
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+
+        // Flip camera — frosted circle, top-right.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(14.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.14f))
+                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .clickable(onClick = onFlipCamera),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Cameraswitch,
+                contentDescription = "Flip camera",
+                tint = Color.White,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+
+        // Back (standalone route only; embedded slab has its grabber).
+        if (!embedded) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 14.dp, top = 74.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -621,220 +842,25 @@ private fun VinCameraScreen(
                     modifier = Modifier.size(18.dp)
                 )
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    "VIN Search",
-                    color = Color.White,
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-                Text(
-                    "Point camera at windshield or door jamb",
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp, maxLines = 1
-                )
-            }
-            Spacer(Modifier.width(36.dp))
         }
-        // Never silent black: camera errors / stream state shown.
-        if (bindError != null || streamStateLabel != "STREAMING") {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                bindError?.let { "Camera problem: $it" } ?: "Camera starting…",
-                color = Color.White,
-                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .background(
-                        if (bindError != null) Color(0xFF8B1E1E)
-                        else Color.White.copy(alpha = 0.10f),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-        Spacer(Modifier.height(14.dp))
 
-        // ── Full-card camera: PreviewView full-bleed in the card ───
-        Box(
+        // ── Bottom overlay: align pill, real readout, manual ───────
+        Column(
             modifier = Modifier
-                .weight(1f)
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .clip(cardShape)
-                .background(Color.Black)
-                .border(1.5.dp, VinTeal.copy(alpha = 0.55f), cardShape)
-        ) {
-            // The remembered PreviewView itself: no creation and no
-            // state writes during composition. Tap-to-focus and
-            // pinch-to-zoom gestures unchanged.
-            AndroidView(
-                factory = { previewView },
-                update = { pv ->
-                    val scaleDetector = ScaleGestureDetector(
-                        pv.context,
-                        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                                val boundCamera = camera ?: return true
-                                val newRatio = (zoomRatio * detector.scaleFactor)
-                                    .coerceIn(minZoom, maxZoom)
-                                onZoom(newRatio)
-                                boundCamera.cameraControl.setZoomRatio(newRatio)
-                                return true
-                            }
-                        }
-                    )
-                    val tapDetector = GestureDetector(
-                        pv.context,
-                        object : GestureDetector.SimpleOnGestureListener() {
-                            override fun onSingleTapUp(e: MotionEvent): Boolean {
-                                val boundCamera = camera ?: return false
-                                val point = pv.meteringPointFactory.createPoint(e.x, e.y)
-                                val action = FocusMeteringAction.Builder(
-                                    point,
-                                    FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-                                ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-                                boundCamera.cameraControl.startFocusAndMetering(action)
-                                onFocus(Offset(e.x, e.y))
-                                return true
-                            }
-                        }
-                    )
-                    pv.setOnTouchListener { _, event ->
-                        scaleDetector.onTouchEvent(event)
-                        tapDetector.onTouchEvent(event)
-                        true
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // Bottom scrim so the lock pill stays readable on any plate.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(110.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
-                        )
-                    )
-            )
-
-            // Dim everything outside the small reticle, inside the card.
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val fw = size.width * 0.78f; val fh = fw / 2.3f
-                val left = (size.width - fw) / 2f; val top = (size.height - fh) / 2f
-                val dim = Color.Black.copy(alpha = 0.45f)
-                drawRect(dim, Offset(0f, 0f), ComposeSize(size.width, top.coerceAtLeast(0f)))
-                drawRect(dim, Offset(0f, top + fh), ComposeSize(size.width, (size.height - top - fh).coerceAtLeast(0f)))
-                drawRect(dim, Offset(0f, top), ComposeSize(left, fh))
-                drawRect(dim, Offset(left + fw, top), ComposeSize(size.width - left - fw, fh))
-            }
-
-            // ── Small reticle: teal corners + animated laser ────────
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth(0.78f)
-                    .aspectRatio(2.3f)
-                    .graphicsLayer {
-                        scaleX = frameScale
-                        scaleY = frameScale
-                    }
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-                    val corner = 22.dp.toPx()
-                    val stroke = 3.dp.toPx()
-                    fun bracket(cx: Float, cy: Float, dx: Float, dy: Float) {
-                        drawLine(
-                            frameColor, Offset(cx, cy), Offset(cx + dx * corner, cy),
-                            strokeWidth = stroke, cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            frameColor, Offset(cx, cy), Offset(cx, cy + dy * corner),
-                            strokeWidth = stroke, cap = StrokeCap.Round
-                        )
-                    }
-                    bracket(0f, 0f, 1f, 1f)
-                    bracket(w, 0f, -1f, 1f)
-                    bracket(0f, h, 1f, -1f)
-                    bracket(w, h, -1f, -1f)
-                    // Laser line with soft glow.
-                    val ly = h * laserY
-                    drawLine(
-                        frameColor.copy(alpha = if (locked) 0.35f else 0.18f),
-                        Offset(w * 0.04f, ly), Offset(w * 0.96f, ly),
-                        strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        frameColor,
-                        Offset(w * 0.04f, ly), Offset(w * 0.96f, ly),
-                        strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round
-                    )
-                }
-            }
-
-            focusPoint?.let { point ->
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(point.x.toInt() - 30, point.y.toInt() - 30) }
-                        .size(60.dp)
-                        .border(2.dp, VinTeal, CircleShape)
+                .then(
+                    if (showManualEntry) Modifier
+                        .fillMaxHeight(0.62f)
+                        .background(Color.Black.copy(alpha = 0.88f))
+                        .verticalScroll(rememberScrollState())
+                    else Modifier
                 )
-            }
-
-            // Torch toggle (existing hook), top corner of the card.
-            if (hasFlashUnit) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(14.dp)
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (torchOn) VinTeal
-                            else Color.Black.copy(alpha = 0.55f)
-                        )
-                        .border(1.dp, VinTeal.copy(alpha = 0.55f), CircleShape)
-                        .clickable(onClick = onToggleTorch),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (torchOn) Icons.Default.FlashlightOn
-                        else Icons.Default.FlashlightOff,
-                        contentDescription = if (torchOn) "Turn flashlight off"
-                        else "Turn flashlight on",
-                        tint = Color.White,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
-
-            // Flip camera (frosted), top corner opposite torch.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(14.dp)
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .border(1.dp, VinTeal.copy(alpha = 0.55f), CircleShape)
-                    .clickable(onClick = onFlipCamera),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Cameraswitch, contentDescription = "Flip camera", tint = Color.White, modifier = Modifier.size(21.dp))
-            }
-
-            // Lock pill — real state only.
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
                     .graphicsLayer {
                         scaleX = pillScale
                         scaleY = pillScale
@@ -847,217 +873,199 @@ private fun VinCameraScreen(
                     .border(
                         1.dp,
                         if (locked) CosmicTokens.Green.copy(alpha = 0.65f)
-                        else VinTeal.copy(alpha = 0.55f),
+                        else Color.White.copy(alpha = 0.30f),
                         RoundedCornerShape(50)
                     )
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (locked) CosmicTokens.Green else CosmicTokens.Amber
-                        )
-                )
-                Spacer(Modifier.width(8.dp))
+                if (locked) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(CosmicTokens.Green)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
                     when {
                         locked && state.candidateCheckDigitOk -> "VIN Locked · 17/17 Chars"
                         locked -> "Check this VIN · 17/17 Chars"
-                        else -> "Searching for VIN…"
+                        else -> "Align windshield or door-jamb VIN barcode"
                     },
                     color = Color.White,
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
             }
-        }
-        Spacer(Modifier.height(14.dp))
 
-        // 17-char progress capsules: filled only for characters
-        // actually read (candidate, else last-seen text).
-        val progressCount = state.candidateVin.length.takeIf { it > 0 }
-            ?: state.lastSeenText.uppercase().filter { it.isLetterOrDigit() }.take(17).length
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            for (i in 0 until 17) {
-                Box(modifier = Modifier.width(12.dp).height(5.dp).clip(RoundedCornerShape(50)).background(if (i < progressCount) VinTeal else Color.White.copy(alpha = 0.25f)))
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(text = "$progressCount/17 chars", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
-
-        // Monospace VIN readout plate.
-        val readout = state.candidateVin.ifBlank {
-            state.lastSeenText.uppercase()
-                .filter { it.isLetterOrDigit() }.take(17)
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(
-                    1.dp,
-                    if (locked) CosmicTokens.Green.copy(alpha = 0.55f)
-                    else VinTeal.copy(alpha = 0.40f),
-                    RoundedCornerShape(16.dp)
-                )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                readout.ifBlank { "— — — — — — —" },
-                color = if (locked) Color.White else Color.White.copy(alpha = 0.65f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp, maxLines = 1,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        if (locked) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (state.candidateCheckDigitOk)
-                    "Check digit matches — still compare with the plate."
-                else
-                    "Check digit doesn't match — a character may be misread.",
-                color = if (state.candidateCheckDigitOk)
-                    Color.White.copy(alpha = 0.85f) else CosmicTokens.Amber,
-                fontSize = 12.sp, textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(VinTeal)
-                        .clickable(onClick = onConfirmCandidate),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "Yes, use it",
-                        color = Color.Black,
-                        fontSize = 15.sp, fontWeight = FontWeight.Bold
-                    )
+            if (readout.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (i in 0 until 17) {
+                        Box(
+                            modifier = Modifier.width(12.dp).height(5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (i < progressCount) VinTeal
+                                    else Color.White.copy(alpha = 0.25f)
+                                )
+                        )
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                        .clickable(onClick = onDismissCandidate),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "Keep scanning",
-                        color = Color.White,
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        } else {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                state.liveHint.ifBlank {
-                    "Fit the VIN inside the frame — tap to focus, pinch to zoom"
-                },
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 12.sp, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-            if (state.lastSeenText.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    "Camera sees: ${state.lastSeenText}",
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp, textAlign = TextAlign.Center,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                    readout,
+                    color = Color.White,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp, maxLines = 1,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "$progressCount/17 chars",
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold
                 )
             }
-        }
-        if (state.cameraError) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Camera couldn't start — type the VIN instead.",
-                color = CosmicTokens.Amber, fontSize = 13.sp
-            )
-        }
 
-        Spacer(Modifier.height(14.dp))
-        // Enter VIN manually pill.
-        Row(
-            modifier = Modifier
-                .height(48.dp)
-                .clip(RoundedCornerShape(50))
-                .background(VinTeal.copy(alpha = 0.14f))
-                .border(1.dp, VinTeal.copy(alpha = 0.60f), RoundedCornerShape(50))
-                .clickable(onClick = onToggleManual)
-                .padding(horizontal = 22.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Default.Edit, contentDescription = null,
-                tint = VinTeal, modifier = Modifier.size(17.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "Enter VIN manually",
-                color = Color.White,
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold
-            )
-        }
+            if (locked) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (state.candidateCheckDigitOk)
+                        "Check digit matches — still compare with the plate."
+                    else
+                        "Check digit doesn't match — a character may be misread.",
+                    color = if (state.candidateCheckDigitOk)
+                        Color.White.copy(alpha = 0.85f) else CosmicTokens.Amber,
+                    fontSize = 12.sp, textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(VinTeal)
+                            .clickable(onClick = onConfirmCandidate),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Yes, use it",
+                            color = Color.Black,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                            .clickable(onClick = onDismissCandidate),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Keep scanning",
+                            color = Color.White,
+                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else if (state.liveHint.isNotBlank() || state.lastSeenText.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                if (state.liveHint.isNotBlank()) {
+                    Text(
+                        state.liveHint,
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp, textAlign = TextAlign.Center,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (state.lastSeenText.isNotBlank()) {
+                    Text(
+                        "Camera sees: ${state.lastSeenText}",
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 12.sp, textAlign = TextAlign.Center,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (state.cameraError) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Camera couldn't start — type the VIN instead.",
+                    color = CosmicTokens.Amber, fontSize = 13.sp
+                )
+            }
 
-        AnimatedVisibility(
-            visible = showManualEntry,
-            enter = fadeIn(tween(220)) + expandVertically(
-                spring(dampingRatio = 0.85f, stiffness = 300f)
-            ),
-            exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
-        ) {
-            Column {
+            Spacer(Modifier.height(12.dp))
+            // Enter VIN manually — frosted pill (Liv's image).
+            Row(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                    .clickable(onClick = onToggleManual)
+                    .padding(horizontal = 22.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Enter VIN manually",
+                    color = Color.White,
+                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showManualEntry,
+                enter = fadeIn(tween(220)) + expandVertically(
+                    spring(dampingRatio = 0.85f, stiffness = 300f)
+                ),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+            ) {
+                Column {
+                    Spacer(Modifier.height(14.dp))
+                    manualEntry()
+                }
+            }
+
+            if (!embedded) {
                 Spacer(Modifier.height(14.dp))
-                manualEntry()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
+                        .clickable(onClick = onAskOrion)
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.AutoAwesome, contentDescription = null,
+                        tint = CosmicTokens.AccentTint, modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        automotiveIntelText(),
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 14.sp, maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        Icons.Default.Mic, contentDescription = "Voice",
+                        tint = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
-
-        Spacer(Modifier.height(14.dp))
-        // Ask ORION capsule.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (LocalEmbeddedModule.current) 0.dp else 52.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
-                .clickable(onClick = onAskOrion)
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Default.AutoAwesome, contentDescription = null,
-                tint = CosmicTokens.AccentTint, modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                automotiveIntelText(),
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = 14.sp, maxLines = 1,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                Icons.Default.Mic, contentDescription = "Voice",
-                tint = Color.White.copy(alpha = 0.78f),
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -1084,12 +1092,15 @@ private fun VinDecodedScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp)
+            .then(
+                if (LocalEmbeddedModule.current) Modifier
+                else Modifier.background(Color.Black)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            )
+            .padding(horizontal = if (LocalEmbeddedModule.current) 14.dp else 20.dp)
     ) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -1114,14 +1125,15 @@ private fun VinDecodedScreen(
                 Text(
                     "VIN Search",
                     color = Color.White,
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
+                    fontStyle = FontStyle.Italic,
                     maxLines = 1
                 )
                 Text(
                     state.checkResult?.let { "${it.maskedVin} · Vehicle Check" }
                         ?: "Vehicle Check",
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp, maxLines = 1
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 13.sp, maxLines = 1
                 )
             }
             Spacer(Modifier.width(36.dp))
@@ -1537,7 +1549,7 @@ private fun PrimaryButton(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(60.dp)
             .clip(RoundedCornerShape(50))
             .background(CosmicTokens.AccentGradient)
             .clickable(onClick = onClick),
@@ -1545,10 +1557,10 @@ private fun PrimaryButton(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = Color(0xFF0B0E14), modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = Color(0xFF0B0E14), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
 

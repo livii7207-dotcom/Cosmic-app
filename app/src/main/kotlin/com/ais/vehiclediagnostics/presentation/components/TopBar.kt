@@ -246,7 +246,7 @@ fun SideMenu(
                     SideNavItem(Icons.Default.Air, "EMISSIONS", AISBlue) {
                         navController?.navigate("emissions"); onClose()
                     }
-                    SideNavItem(Icons.Default.VpnKey, "PROGRAM A KEY · \$19.99", AISBlue) {
+                    SideNavItem(Icons.Default.VpnKey, "PROGRAM A KEY · FREE TEST", AISBlue) {
                         navController?.navigate("payperkey"); onClose()
                     }
                     SideNavItem(Icons.Default.VpnKey, "ADD A KEY YOURSELF", AISViolet) {

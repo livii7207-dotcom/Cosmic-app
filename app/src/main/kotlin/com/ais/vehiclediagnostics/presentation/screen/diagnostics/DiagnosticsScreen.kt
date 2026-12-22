@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -71,7 +75,6 @@ import com.ais.vehiclediagnostics.presentation.components.GradientPrimaryButton
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
-import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
@@ -111,16 +114,20 @@ fun DiagnosticsScreen(
         label = "scanSweepFraction"
     )
 
+    val scanDoneOuter = result != null && !state.isScanning
     Box(modifier = Modifier.fillMaxSize()) {
         ModuleScaffold(
             title = "Vehicle Scan",
             subtitle = vehicleSubtitle,
+            // Scan Complete carries its own pill/title/subtitle (Liv's
+            // image) — no duplicate "Vehicle Scan" header above it.
+            showHeader = !scanDoneOuter,
             onBack = { navController.popBackStack() },
             onAskOrion = { navController.navigate("assistant") },
             orionHint = firstCode?.let { "Ask ORION about $it…" }
                 ?: "Ask ORION anything…"
         ) {
-            val scanDone = result != null && !state.isScanning
+            val scanDone = scanDoneOuter
             if (scanDone && result != null) {
                 ScanCompleteSummary(
                     result = result,
@@ -142,8 +149,7 @@ fun DiagnosticsScreen(
                 Spacer(Modifier.height(14.dp))
             }
             if (!scanDone || showFullReport) {
-            FloatingHero("hero_scan", Color(0xFFF59E0B), Modifier.staggerIn(0), 252.dp)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(6.dp))
 
             // ── Big ring ────────────────────────────────────────────
             val ringFraction: Float
@@ -193,7 +199,7 @@ fun DiagnosticsScreen(
                 centerBottom = ringBottom,
                 colors = ringColors,
                 modifier = Modifier
-                    .size(250.dp)
+                    .size(238.dp)
                     .align(Alignment.CenterHorizontally)
             )
 
@@ -202,7 +208,7 @@ fun DiagnosticsScreen(
             GradientPrimaryButton(
                 onClick = { viewModel.performScan() },
                 enabled = !state.isScanning,
-                modifier = Modifier.fillMaxWidth().height(52.dp)
+                modifier = Modifier.fillMaxWidth().height(60.dp)
             ) {
                 Icon(
                     if (result == null) Icons.Default.PlayArrow else Icons.Default.Refresh,
@@ -522,53 +528,90 @@ private fun ScanCompleteSummary(
                 color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
-        Text("Scan Complete", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic, modifier = Modifier.staggerIn(1))
+        Text("Scan Complete", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic, modifier = Modifier.staggerIn(1))
         Text(listOfNotNull(vehicle, "${result.totalDTCs} Fault Code${if (result.totalDTCs == 1) "" else "s"}").joinToString(" · "),
             color = Color(0xFFCBD5E1), fontSize = 14.sp)
-        Spacer(Modifier.height(8.dp))
-        // Engine hero with state underglow (emerald clear / amber fault / red critical).
-        Box(Modifier.fillMaxWidth()) {
-            FloatingHero("hero_scan_complete", accent, Modifier.staggerIn(0), 248.dp)
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.72f).height(26.dp)
+        Spacer(Modifier.height(4.dp))
+        // Engine hero with state underglow (emerald clear / amber
+        // fault / red critical): Fit, no crop, no rectangular box —
+        // edges fade into the slab.
+        Box(Modifier.fillMaxWidth().height(198.dp), contentAlignment = Alignment.Center) {
+            EngineHeroImage(Modifier.staggerIn(0).fillMaxWidth().height(198.dp))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.72f).height(30.dp)
                 .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.55f), Color.Transparent))))
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SummaryTile("Readiness", when { !readinessRead -> "Not read"; readinessReady == true -> "Ready"; else -> "Not ready" },
                 if (readinessReady == true) accent else Color(0xFFF59E0B), Modifier.weight(1f).staggerIn(2))
             SummaryTile("Battery", if (batteryVolts != null && batteryVolts > 0) "${"%.1f".format(batteryVolts)}  V" else "—  V",
                 if (batteryVolts != null && batteryVolts < 11.8) Color(0xFFEF4444) else accent, Modifier.weight(1f).staggerIn(3))
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SummaryTile("Active DTCs", if (result.storedDtcsRead) "${result.storedDTCs.size}" else "—", accent, Modifier.weight(1f))
             SummaryTile("Pending", if (result.pendingDtcsRead) "${result.pendingDTCs.size}" else "—", accent, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth().height(56.dp).staggerIn(4).clip(CircleShape)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().height(60.dp).staggerIn(4).clip(CircleShape)
             .background(Brush.linearGradient(listOf(accent, Color(0xFF14B8A6))))
             .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
             .clickable { onShare() },
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Text("⤴  Share Health Card", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         Text(if (showFullReport) "Hide full report ↑" else "View full report →",
             color = Color(0xFFCBD5E1), fontSize = 14.sp,
-            modifier = Modifier.clip(CircleShape).clickable { onToggleReport() }.padding(horizontal = 16.dp, vertical = 12.dp))
+            modifier = Modifier.clip(CircleShape).clickable { onToggleReport() }.padding(horizontal = 16.dp, vertical = 8.dp))
+    }
+}
+
+/** Engine art from assets, ContentScale.Fit (never cropped) with a
+ *  radial edge-fade so no rectangular photo background/border shows
+ *  against the slab. Missing asset = empty space, never a fake box. */
+@Composable
+private fun EngineHeroImage(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bmp by produceState<android.graphics.Bitmap?>(null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val enc = context.assets.open("hero_scan_complete.b64")
+                    .bufferedReader().use { it.readText() }
+                val bytes = android.util.Base64.decode(enc, android.util.Base64.DEFAULT)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+    Box(modifier) {
+        bmp?.let { image ->
+            Image(
+                image.asImageBitmap(), null,
+                Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.radialGradient(
+                        0.55f to Color.Transparent,
+                        1f to Color(0xFF0A0E14)
+                    )
+                )
+            )
+        }
     }
 }
 
 @Composable
 private fun SummaryTile(label: String, value: String, dot: Color, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.05f))
-        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(14.dp)) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.04f))
+        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = Color(0xFFCBD5E1), fontSize = 13.sp)
             Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
         }
         Spacer(Modifier.height(4.dp))
-        Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     }
 }
 

@@ -29,8 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -71,7 +69,6 @@ import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.domain.model.LiveDataParameter
 import com.ais.vehiclediagnostics.domain.model.PID
 import androidx.compose.ui.graphics.Color
-import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
@@ -132,21 +129,22 @@ fun LiveDataScreen(
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION anything…"
     ) {
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(2.dp))
 
         when (state.displayMode) {
             LiveDataDisplayMode.GAUGES -> {
-                if (state.activeParameters[PID.ENGINE_RPM] == null) {
-                    FloatingHero("hero_live", Color(0xFF10B981), Modifier.staggerIn(0), 286.dp)
-                } else RpmGauge(
+                // Tach dial is the hero — always shown; needle parked
+                // and readout dashed until a real RPM reading lands.
+                RpmGauge(
                     param = state.activeParameters[PID.ENGINE_RPM],
                     modifier = Modifier
-                        .widthIn(max = 320.dp)
+                        .staggerIn(0)
+                        .widthIn(max = 236.dp)
                         .fillMaxWidth()
                         .aspectRatio(1f)
                         .align(Alignment.CenterHorizontally)
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 ControlsRow(
                     isStreaming = state.isStreaming,
                     onToggleStreaming = {
@@ -263,7 +261,7 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
     val overRedline = (rpm ?: 0f) > redline
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = TextStyle(
-        color = CosmicTokens.TextSecondary,
+        color = LiveEmerald,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         fontFamily = FontFamily.Monospace,
@@ -274,6 +272,18 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val centre = Offset(size.width / 2f, size.height / 2f)
             val radius = size.minDimension / 2f - 10.dp.toPx()
+            // Dial face + rim (no rectangular art box).
+            drawCircle(Color(0xFF0B1114), radius + 8.dp.toPx(), centre)
+            drawCircle(
+                color = Color(0xFF9AA7B4).copy(alpha = 0.55f),
+                radius = radius + 8.dp.toPx(), center = centre,
+                style = Stroke(width = 2.dp.toPx())
+            )
+            drawCircle(
+                color = LiveEmerald.copy(alpha = 0.35f),
+                radius = radius + 11.dp.toPx(), center = centre,
+                style = Stroke(width = 1.dp.toPx())
+            )
             val startAngle = 135f
             val sweep = 270f
             fun angleFor(f: Float) = Math.toRadians((startAngle + sweep * f).toDouble())
@@ -324,8 +334,8 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
                 val major = i % 2 == 0
                 val tickColor = when {
                     f * maxRpm >= redline -> CosmicTokens.Red.copy(alpha = 0.8f)
-                    major -> CosmicTokens.TextSecondary
-                    else -> CosmicTokens.TextTertiary
+                    major -> LiveEmerald
+                    else -> LiveEmerald.copy(alpha = 0.45f)
                 }
                 drawLine(
                     color = tickColor,
@@ -351,7 +361,7 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
             // Needle + hub (parked at 0 when there's no reading)
             drawLine(
                 color = if (param == null) CosmicTokens.TextTertiary
-                else CosmicTokens.TextPrimary,
+                else LiveEmerald,
                 start = pointAt(radius * 0.18f, fraction),
                 end = pointAt(radius - 26.dp.toPx(), fraction),
                 strokeWidth = 3.5.dp.toPx(),
@@ -372,12 +382,12 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
         // Centre digital readout — tabular so it never jitters.
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.offset(y = 58.dp)
+            modifier = Modifier.offset(y = 44.dp)
         ) {
             Text(
                 text = param?.formattedValue ?: "—",
                 style = CosmicTokens.TelemetryValue.copy(
-                    fontSize = 34.sp,
+                    fontSize = 32.sp,
                     fontFamily = FontFamily.Monospace,
                     fontFeatureSettings = "tnum"
                 ),
@@ -414,13 +424,13 @@ private fun SensorRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black)
-            .border(1.dp, LiveEmerald.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
             .then(
                 if (!isSelected) Modifier.clickable(onClick = onAdd)
                 else Modifier
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -442,7 +452,7 @@ private fun SensorRow(
             Text(
                 when {
                     param != null && abnormal -> "Outside normal range"
-                    param != null -> pid.unit
+                    param != null -> "Normal range"
                     isSelected -> "Waiting for data…"
                     else -> "Tap to add"
                 },
@@ -451,29 +461,16 @@ private fun SensorRow(
                 maxLines = 1
             )
         }
-        Sparkline(
-            history = history,
-            color = accent,
-            modifier = Modifier.size(width = 76.dp, height = 30.dp)
+        Text(
+            param?.let { "${it.formattedValue}  ${pid.unit}" } ?: "—",
+            style = CosmicTokens.TelemetryValue.copy(
+                fontSize = 20.sp,
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum"
+            ),
+            color = if (abnormal) CosmicTokens.Amber else CosmicTokens.TextPrimary,
+            maxLines = 1
         )
-        Spacer(Modifier.width(12.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                param?.formattedValue ?: "—",
-                style = CosmicTokens.TelemetryValue.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = if (abnormal) CosmicTokens.Amber else CosmicTokens.TextPrimary,
-                maxLines = 1
-            )
-            Text(
-                pid.unit,
-                color = CosmicTokens.TextTertiary,
-                fontSize = 11.sp,
-                maxLines = 1
-            )
-        }
     }
 }
 
@@ -610,7 +607,10 @@ private fun ControlsRow(
     onToggleStreaming: () -> Unit,
     onSelectPids: () -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 34.dp)
+    ) {
         ControlPill(
             icon = if (isStreaming) Icons.Default.Pause else Icons.Default.PlayArrow,
             label = if (isStreaming) "Pause" else "Resume",
@@ -621,7 +621,7 @@ private fun ControlsRow(
         ControlPill(
             icon = Icons.Default.Tune,
             label = "Sensors",
-            color = LiveEmerald,
+            color = Color(0xFF22D3EE),
             onClick = onSelectPids,
             modifier = Modifier.weight(1f)
         )
@@ -638,10 +638,10 @@ private fun ControlPill(
 ) {
     Row(
         modifier = modifier
-            .height(46.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(50))
-            .background(Color.Black)
-            .border(1.dp, LiveEmerald.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
             .clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -650,7 +650,7 @@ private fun ControlPill(
         Spacer(Modifier.width(8.dp))
         Text(
             label,
-            color = CosmicTokens.TextPrimary,
+            color = color,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -666,20 +666,16 @@ private fun ModeRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.05f))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
             .padding(3.dp)
     ) {
         LiveDataDisplayMode.entries.forEach { mode ->
             val isSelected = displayMode == mode
-            val icon = when (mode) {
-                LiveDataDisplayMode.GAUGES -> Icons.Default.Speed
-                LiveDataDisplayMode.LIST -> Icons.Default.List
-                LiveDataDisplayMode.GRAPH -> Icons.Default.ShowChart
-            }
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(34.dp)
+                    .height(38.dp)
                     .clip(CircleShape)
                     .background(if (isSelected) LiveEmerald.copy(alpha = 0.22f) else Color.Transparent)
                     .border(
@@ -692,14 +688,6 @@ private fun ModeRow(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = if (isSelected) LiveEmerald
-                    else CosmicTokens.TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
                 Text(
                     mode.name.lowercase().replaceFirstChar { it.uppercase() },
                     color = if (isSelected) Color(0xFFD1FAE5) else Color(0xFF94A3B8),

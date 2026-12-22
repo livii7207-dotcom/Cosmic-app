@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,7 +80,6 @@ import com.ais.vehiclediagnostics.domain.model.StartAuthorizationState
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierCard
 import com.ais.vehiclediagnostics.presentation.components.BlankKeyGuidanceCard
 import com.ais.vehiclediagnostics.presentation.components.ErrorBanner
-import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
@@ -131,11 +132,11 @@ fun SecurityScreen(
             (modelYear == null || modelYear < 2020)
     val coverageLine = when {
         modelYear != null && modelYear >= 2020 ->
-            "This $modelYear: check by VIN — may need a locksmith/dealer"
+            "This $modelYear: check by VIN · may need locksmith/dealer"
         ValidatedKeyProfiles.hasRunnableProcedure(state.detectedOem) ->
             ValidatedKeyProfiles.statusMessage(state.detectedOem)
         coverageListed -> "Listed, unvalidated — no routine in code yet; guide/locksmith path"
-        else -> "Check by VIN — may need a locksmith/dealer"
+        else -> "Check by VIN · may need locksmith/dealer"
     }
     val coverageColor = CosmicTokens.Amber
 
@@ -163,7 +164,7 @@ fun SecurityScreen(
             "This key recognized · total unknown" to CosmicTokens.Green
         status?.keyRecognition == KeyRecognitionState.LEARNING_MODE ->
             "Learning mode · total unknown" to CosmicTokens.Amber
-        else -> "Total unknown — see saved keys" to SecurityViolet
+        else -> "Total unknown · see saved keys" to Color(0xFF22D3EE)
     }
 
     ModuleScaffold(
@@ -173,13 +174,16 @@ fun SecurityScreen(
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION about keys…"
     ) {
-        Spacer(Modifier.height(10.dp))
-        FloatingHero("hero_key", SecurityViolet, Modifier.staggerIn(0), 238.dp)
+        Spacer(Modifier.height(2.dp))
+        // Fob + violet pairing rings drawn on Canvas: transparent,
+        // no rectangular art box/border.
+        Box(Modifier.staggerIn(0)) { KeyFobHero(ledColor = handshakeColor) }
 
         // Coverage one-liner + info (full honesty text) + refresh.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
@@ -190,11 +194,13 @@ fun SecurityScreen(
             Spacer(Modifier.width(8.dp))
             Text(
                 coverageLine,
-                color = CosmicTokens.TextSecondary,
+                color = coverageColor,
                 fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f, fill = false)
             )
             IconButton(onClick = { showInfoDialog = true }, modifier = Modifier.size(36.dp)) {
                 Icon(
@@ -212,27 +218,26 @@ fun SecurityScreen(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
 
         state.error?.let { error ->
             ErrorBanner(message = error, onRetry = { viewModel.loadSecurityStatus() })
             Spacer(Modifier.height(12.dp))
         }
 
-        ModuleStatusRow(
+        KeyHairlineRow(
             title = "Immobilizer Handshake",
             detail = handshakeDetail,
             color = handshakeColor,
             onClick = { navController.navigate("handshake") }
         )
-        Spacer(Modifier.height(10.dp))
-        ModuleStatusRow(
+        KeyHairlineRow(
             title = "Paired Keys",
             detail = pairedDetail,
             color = pairedColor,
             onClick = { navController.navigate("keyvault") }
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
 
         // Clear start action — the existing pay-per-key flow, with its
         // coverage check, payment gate and security wait untouched.
@@ -241,10 +246,10 @@ fun SecurityScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(60.dp)
                 .then(rememberPressScaleModifier(pressSource))
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xFF7C3AED), Color(0xFFA78BFA))))
+                .background(Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFF6366F1), Color(0xFF06B6D4))))
                 .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .clickable(interactionSource = pressSource, indication = null) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -261,31 +266,46 @@ fun SecurityScreen(
             Text(
                 "Program a key · Free test",
                 color = Color.White,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Manufacturer-published onboard procedures: the car learns
         // the key itself, no adapter, guided steps + timers. Kept
         // clearly separate from OBD enrollment above, which is not
         // yet proven on a real car.
-        ModuleStatusRow(
+        KeyHairlineRow(
             title = "Add a Key Yourself",
             detail = "No adapter · GM · Ford · Chrysler · Mazda",
-            color = SecurityViolet,
+            color = CosmicTokens.Green,
             onClick = { navController.navigate("onboardkey") }
         )
-        Text(
-            text = if (state.adapterCapability.hardwareClass == AdapterHardwareClass.ELM327_CLONE)
-                "ELM327 clone flagged · diagnostics only, read-only for keys\nNeeds full-tier STN hardware (e.g. OBDLink MX+)."
-            else "Diagnostics adapter · read-only for keys\nNeeds full-tier STN hardware (e.g. OBDLink MX+).",
-            color = Color(0xFF94A3B8),
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-        )
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.04f))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = if (state.adapterCapability.hardwareClass == AdapterHardwareClass.ELM327_CLONE)
+                    "ELM327 clone flagged · diagnostics only, read-only for keys"
+                else "Diagnostics adapter · read-only for keys",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Needs full-tier STN hardware (e.g. OBDLink MX+).",
+                color = Color(0xFF94A3B8),
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+        }
         Spacer(Modifier.height(12.dp))
         AdapterTierCard(capability = state.adapterCapability)
         Spacer(Modifier.height(12.dp))
@@ -382,6 +402,63 @@ fun SecurityScreen(
 
 }
 
+/** Hairline glass row (Liv's image): dot, title/detail, chevron,
+ *  divider only — no boxed card per row. */
+@Composable
+private fun KeyHairlineRow(
+    title: String,
+    detail: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    detail,
+                    color = CosmicTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = CosmicTokens.TextTertiary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.10f))
+        )
+    }
+}
+
 /**
  * Large realistic fob (~200dp): glossy tapered body, chrome edge,
  * lock / unlock / trunk buttons, key ring, concentric pairing
@@ -393,7 +470,7 @@ private fun KeyFobHero(ledColor: Color) {
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(212.dp)
+            .height(198.dp)
     ) {
         val cx = size.width / 2f
         val cy = size.height / 2f

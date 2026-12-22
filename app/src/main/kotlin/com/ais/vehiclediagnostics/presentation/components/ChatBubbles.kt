@@ -93,24 +93,20 @@ fun ChatHistory(
             if (idx >= 0) listState.animateScrollToItem(idx)
         }
         Box(modifier = modifier.fillMaxSize()) {
+        // No typing dots here: the thinking pill above the input
+        // (status + Stop) is the single thinking indicator.
+        // isTyping stays in the signature for callers; unused here.
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 16.dp),
+            modifier = Modifier.fillMaxSize(),
+            // Real content padding (not modifier padding) so the
+            // first/last messages are never clipped at either end.
+            contentPadding = PaddingValues(
+                start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp
+            ),
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // ORION thinking: three bouncing dots at the bottom,
-            // where the reply will land (reverseLayout: first = bottom).
-            if (isTyping) {
-                item(key = "orion-typing") {
-                    TypingIndicator(
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = tween(220, easing = EaseOutCubic),
-                            placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
-                        )
-                    )
-                }
-            }
             items(messages.reversed().distinctBy { it.id }, key = { it.id }) { message ->
                 ChatBubble(
                     message = message,
@@ -132,7 +128,7 @@ fun ChatHistory(
         // Scroll-to-bottom arrow when scrolled up into history.
         if (listState.firstVisibleItemIndex > 2) {
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(14.dp).size(48.dp).clip(CircleShape)
+                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp).size(48.dp).clip(CircleShape)
                     .background(CosmicColors.cardElevated.copy(alpha = 0.95f))
                     .border(1.dp, BubbleCyan.copy(alpha = 0.55f), CircleShape)
                     .clickable { scope.launch { listState.animateScrollToItem(0) } },
@@ -186,13 +182,15 @@ fun ChatBubble(
     val displayedText = if (streamComplete) message.content
         else words.take(shownWords).joinToString(" ")
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
         contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = if (message.cards.isNotEmpty()) 380.dp else 340.dp)
+                // ~86% of the chat width at any screen size, so a
+                // bubble never runs edge to edge or clips its text.
+                .widthIn(max = maxWidth * 0.86f)
                 .animateContentSize(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
                 .clip(shape)
                 .background(
@@ -265,7 +263,7 @@ fun ChatBubble(
                         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                         var saved by remember(message.id) { mutableStateOf(false) }
                         var copied by remember(message.id) { mutableStateOf(false) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                             listOf(
                                 Triple(if (isSpeakingThis) Icons.Default.Stop else Icons.Default.VolumeUp, if (isSpeakingThis) "Stop" else "Listen") { onListen() },
                                 Triple(Icons.Default.ContentCopy, if (copied) "Copied" else "Copy") { clipboard.setText(androidx.compose.ui.text.AnnotatedString(message.content)); copied = true },
@@ -273,12 +271,12 @@ fun ChatBubble(
                                 Triple(Icons.Default.Refresh, "Retry") { onRetry() }
                             ).forEach { (icon, label, act) ->
                                 Row(
-                                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).clickable { act() }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).clickable { act() }.padding(horizontal = 6.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(icon, contentDescription = label, tint = BubbleCyan, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(label, color = BubbleCyan, fontSize = 12.sp)
+                                    Text(label, color = BubbleCyan, fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }

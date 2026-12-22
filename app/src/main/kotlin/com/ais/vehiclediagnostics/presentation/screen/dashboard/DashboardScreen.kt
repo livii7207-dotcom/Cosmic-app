@@ -280,7 +280,7 @@ fun DashboardScreen(
         returnModule = null
     }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
+    val dockHeight by animateDpAsState(if (imeVisible) 150.dp else 228.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -435,7 +435,7 @@ fun DashboardScreen(
 
             // Continuous choreography (~350-400ms, spring 0.78/MediumLow):
             // open card tucks to centre, carousel lifts/shrinks into the 176dp
-            // dock (scale 0.72) and un-blurs, pill glides up into the chat slab
+            // dock (228dp, cards sized directly, no extra shrink) and un-blurs,
             // (lower ~70%), Home pill fades out first so bars never double.
             // Reverse is the exact same progress run backwards.
             BoxWithConstraints(
@@ -444,11 +444,19 @@ fun DashboardScreen(
                 val p = orionProgress.coerceIn(0f, 1f)
                 val chatH = ((maxHeight - dockHeight - 16.dp).coerceAtLeast(0.dp)) * p
                 val carouselH = maxHeight - chatH
-                val homeCardW = (maxWidth * 0.62f).coerceIn(238.dp, 302.dp)
-                val homeCardH = ((carouselH - 78.dp) * 0.84f).coerceIn(200.dp, 548.dp)
-                val cardW = homeCardW + (132.dp - homeCardW) * p
-                val cardH = homeCardH + (176.dp - homeCardH) * p
-                val stepPx = with(LocalDensity.current) { ((cardW * 0.86f) + (104.dp - cardW * 0.86f) * p).toPx() }
+                // Reference proportions: centre card ~50% of screen width, tall
+                // portrait filling HUD-to-pill with glossy reflection space below
+                // (92dp reserved for reflection + pill overlay). Docked cards are
+                // sized directly (168dp wide, dockHeight tall) with NO extra
+                // 0.72 shrink, so docked titles/art stay readable.
+                val homeCardW = (maxWidth * 0.52f).coerceIn(196.dp, 262.dp)
+                // maxHeight == carouselH at rest; using it keeps homeCardH stable
+                // while the dock animation shrinks carouselH (no mid-flight squash).
+                val homeCardH = ((maxHeight - 92.dp) * 0.72f).coerceIn(240.dp, 560.dp)
+                val cardW = homeCardW + (168.dp - homeCardW) * p
+                val cardH = homeCardH + (dockHeight - homeCardH) * p
+                val homeStep = homeCardW * 0.72f
+                val stepPx = with(LocalDensity.current) { (homeStep + (128.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
                 BoxWithConstraints(
@@ -512,11 +520,13 @@ fun DashboardScreen(
                                 .zIndex(10f - abs(wrappedOffset(idx, carouselPos.value, count)))
                                 .graphicsLayer {
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    val dockScale = 1f + (0.72f - 1f) * p
-                                    val sc = dockScale * (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
-                                    translationX = offset * stepPx; translationY = (1f - homeArrival) * 64f; scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
-                                    alpha = (if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)) * homeArrival
-                                    rotationY = (-offset * 22f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
+                                    val sc = (1f - absOff * 0.07f).coerceIn(0.82f, 1f)
+                                    translationX = offset * stepPx
+                                    translationY = (1f - homeArrival) * 64f - 46.dp.toPx() * (1f - p)
+                                    scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
+                                    val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
+                                    alpha = (1f - absOff * 0.18f).coerceIn(0.5f, 1f) * sideFade * homeArrival
+                                    rotationY = (-offset * 28f).coerceIn(-40f, 40f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -553,16 +563,16 @@ fun DashboardScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(chatH)
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
                             .graphicsLayer {
                                 // Slab (and its single input bar) fades in only after
                                 // the Home pill has faded out: never a double bar.
                                 alpha = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f)
                                 translationY = (1f - p) * 72f
                             }
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF0B0F16).copy(alpha = 0.88f))
-                            .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 22.dp)
+                            .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 18.dp)
                             .padding(top = 6.dp)
                     ) {
                         Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.30f)).clickable { closeOrion() })
@@ -631,7 +641,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, top = 64.dp, bottom = 84.dp)
+                .padding(start = 26.dp, end = 26.dp, top = 132.dp, bottom = 92.dp)
         ) {
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
@@ -663,7 +673,7 @@ fun DashboardScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
                     .graphicsLayer {
                         alpha = (1f - orionProgress * 2.8f).coerceIn(0f, 1f)
                         translationY = -orionProgress * 56f
@@ -717,7 +727,7 @@ private fun CoverCard(
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
         // IRL artwork fills lower two-thirds, fading into glass at top.
         val bmp = artworkBitmap
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.68f)) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (compact) 0.64f else 0.70f)) {
         when {
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
@@ -750,38 +760,38 @@ private fun CoverCard(
             modifier = Modifier
                 .fillMaxWidth()
                 
-                .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 10.dp else 18.dp),
+                .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 12.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = module.title,
                 style = CosmicCardTitleStyle.copy(
                     color = Color.White,
-                    fontSize = if (compact) 13.sp else 27.sp,
-                    lineHeight = if (compact) 15.sp else 31.sp
+                    fontSize = if (compact) 16.sp else 24.sp,
+                    lineHeight = if (compact) 19.sp else 28.sp
                 ),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.48f + 0.52f * titleAlpha() }
+                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.85f + 0.15f * titleAlpha() }
             )
             if (!compact) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = module.subtitle,
-                    color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.38f),
-                    fontSize = 13.sp,
+                    color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = ((titleAlpha() - 0.55f) * 2.2f).coerceIn(0f, 1f) }
+                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = ((titleAlpha() - 0.72f) * 3.5f).coerceIn(0f, 1f) }
                 )
             }
         }
         if (!badge.isNullOrBlank()) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 6.dp else 14.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.72f)).border(1.dp, module.accent.copy(alpha=0.65f), CircleShape).padding(horizontal=10.dp, vertical=4.dp)) {
-                Text(badge, color=Color.White, fontSize=if (compact) 9.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
+                Text(badge, color=Color.White, fontSize=if (compact) 10.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
             }
         }
     }

@@ -273,15 +273,18 @@ fun SlimOrbitalGaugeArc(
         modifier = modifier.fillMaxWidth().then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Deep gauge arc matching Liv's reference: peak ~5.5% from screen top,
+        // ends ~17% down at the edges, dots inside the arc under the peak,
+        // HUD strip directly below (~15.5%). 92dp canvas, not a flat 34dp line.
+        Box(modifier = Modifier.fillMaxWidth().height(92.dp)) {
         Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
             val w = size.width
             val h = size.height
-            val startY = h * 0.90f
-            val controlY = -h * 0.32f
+            val startY = h * 0.96f
+            // Quadratic midpoint y = (startY + controlY) / 2 ~= 9dp: tall deep curve.
+            val controlY = -h * 0.76f
 
             val arcPath = Path().apply {
                 moveTo(0f, startY)
@@ -294,13 +297,13 @@ fun SlimOrbitalGaugeArc(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        accent.copy(alpha = 0.22f * if (pulse) pulseAlpha else if (breathe) 0.72f + 0.28f * pulseAlpha else 1f),
-                        accent.copy(alpha = 0.45f * if (pulse) pulseAlpha else 1f),
-                        accent.copy(alpha = 0.22f),
+                        accent.copy(alpha = 0.16f * if (pulse) pulseAlpha else if (breathe) 0.72f + 0.28f * pulseAlpha else 1f),
+                        accent.copy(alpha = 0.30f * if (pulse) pulseAlpha else 1f),
+                        accent.copy(alpha = 0.16f),
                         Color.Transparent
                     )
                 ),
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Crisp metallic glowing curved hairline
@@ -308,14 +311,14 @@ fun SlimOrbitalGaugeArc(
                 path = arcPath,
                 brush = Brush.horizontalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.04f),
-                        accent.copy(alpha = 0.85f),
-                        Color.White.copy(alpha = 0.96f),
-                        accent.copy(alpha = 0.85f),
-                        Color.White.copy(alpha = 0.04f)
+                        accent.copy(alpha = 0.10f),
+                        accent.copy(alpha = 0.92f),
+                        androidx.compose.ui.graphics.lerp(accent, Color.White, 0.38f),
+                        accent.copy(alpha = 0.92f),
+                        accent.copy(alpha = 0.10f)
                     )
                 ),
-                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Calibrated micro-ticks distributed smoothly across the curve
@@ -329,14 +332,14 @@ fun SlimOrbitalGaugeArc(
                 val y = inv * inv * startY + 2f * inv * t * controlY + t * t * startY
                 val major = i % 5 == 0
                 val nearNeedle = abs(t - needleT) < 0.035f
-                val tickLen = if (nearNeedle) 10.dp.toPx() else if (major) 7.dp.toPx() else 3.5.dp.toPx()
+                val tickLen = if (nearNeedle) 17.dp.toPx() else if (major) 13.dp.toPx() else 8.dp.toPx()
                 val edgeFade = (1f - abs(t - 0.5f) * 1.65f).coerceIn(0.12f, 1f)
                 drawLine(
                     color = (if (major || nearNeedle) accent else Color.White)
                         .copy(alpha = edgeFade * if (nearNeedle) 1f else if (major) 0.90f else 0.42f),
-                    start = Offset(x, y + 2.dp.toPx()),
-                    end = Offset(x, y + 2.dp.toPx() + tickLen),
-                    strokeWidth = if (major) 1.5.dp.toPx() else 0.9.dp.toPx(),
+                    start = Offset(x, y + 3.dp.toPx()),
+                    end = Offset(x, y + 3.dp.toPx() + tickLen),
+                    strokeWidth = if (major) 1.7.dp.toPx() else 1.1.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
@@ -354,7 +357,7 @@ fun SlimOrbitalGaugeArc(
                     if (i == 0) sweep.moveTo(x, y) else sweep.lineTo(x, y)
                     i++
                 }
-                drawPath(sweep, accent.copy(alpha = 0.95f), style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(sweep, accent.copy(alpha = 0.95f), style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round))
             }
             // Needle triangle moves with carousel progress along arc.
             val peakX = 2f * (1f - needleT) * needleT * (w * 0.5f) + needleT * needleT * w
@@ -372,16 +375,20 @@ fun SlimOrbitalGaugeArc(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 2.dp, bottom = 3.dp)) {
-            repeat(3) { i -> val activeDot = ((snappedIndex % moduleCount) + moduleCount) % moduleCount % 3; Box(Modifier.size(if (i == activeDot) 7.dp else 6.dp).clip(CircleShape).background(if (i == activeDot) accent else Color.White.copy(alpha = 0.32f))) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 54.dp)
+        ) {
+            repeat(3) { i -> val activeDot = ((snappedIndex % moduleCount) + moduleCount) % moduleCount % 3; Box(Modifier.size(if (i == activeDot) 8.dp else 7.dp).clip(CircleShape).background(if (i == activeDot) accent else Color.White.copy(alpha = 0.35f))) }
+        }
         }
         AnimatedContent(
             targetState = Pair(hudKey, stats),
-            transitionSpec = { if (initialState.first != targetState.first) fadeIn(tween(150)) togetherWith fadeOut(tween(100)) else fadeIn(tween(0)) togetherWith fadeOut(tween(0)) },
+            transitionSpec = { if (initialState.first != targetState.first) fadeIn(tween(180)) togetherWith fadeOut(tween(120)) else fadeIn(tween(0)) togetherWith fadeOut(tween(0)) },
             label = "hud_stats_fade",
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 2.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) { (_, currentStats) ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -389,12 +396,12 @@ fun SlimOrbitalGaugeArc(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${currentStats.first}   |   ${currentStats.second}   |   ${currentStats.third}",
-                    color = Color(0xFFE2E8F0),
+                    text = "${currentStats.first} | ${currentStats.second} | ${currentStats.third}",
+                    color = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.55f),
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = 1.2.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -433,7 +440,7 @@ fun AutomotiveIntelCapsule(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(64.dp)
             .clip(CircleShape)
             .background(
                 Brush.linearGradient(
@@ -456,20 +463,20 @@ fun AutomotiveIntelCapsule(
             )
             .then(swipeModifier)
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 8.dp),
+            .padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = Icons.Default.AutoAwesome,
             contentDescription = null,
-            tint = CosmicTokens.AccentCyan,
-            modifier = Modifier.size(18.dp)
+            tint = CosmicTokens.AccentViolet,
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             text = label,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Normal,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Light,
             letterSpacing = 0.2.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -477,7 +484,7 @@ fun AutomotiveIntelCapsule(
         )
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(32.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onMicClick),
             contentAlignment = Alignment.Center
@@ -486,27 +493,24 @@ fun AutomotiveIntelCapsule(
                 imageVector = Icons.Default.Mic,
                 contentDescription = "Voice prompt",
                 tint = Color(0xFFCBD5E1),
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(38.dp)
                 .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(CosmicTokens.AccentCyan, CosmicTokens.AccentViolet)
-                    )
-                )
+                .background(Color(0xFF1A2230).copy(alpha = 0.92f))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Send,
                 contentDescription = "Ask ORION",
-                tint = Color(0xFF04070D),
-                modifier = Modifier.size(18.dp)
+                tint = Color(0xFFE2E8F0),
+                modifier = Modifier.size(19.dp)
             )
         }
     }
@@ -554,9 +558,7 @@ fun FloatingHero(asset: String, accent: Color, modifier: Modifier = Modifier, he
         }
     }
     val image = bmp
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(18.dp))) {
-        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.Transparent))))
+    Box(modifier.fillMaxWidth().height(height)) {
+        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
     }
 }
