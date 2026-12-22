@@ -96,7 +96,14 @@ class ConnectionForegroundService : Service() {
             disconnectAndStop()
             return START_NOT_STICKY
         }
-        val notification = notifications.buildConnectionNotification(stopActionIntent())
+        if (intent?.action == ACTION_PAUSE) {
+            // Pause background session only; adapter connection stays up.
+            suppressLostNotification = true
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val notification = notifications.buildConnectionNotification(stopActionIntent(), pauseActionIntent())
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 // API 34+: type must be stated and match the manifest
@@ -155,7 +162,13 @@ class ConnectionForegroundService : Service() {
         )
     }
 
+    private fun pauseActionIntent(): PendingIntent {
+        val intent = Intent(this, ConnectionForegroundService::class.java).apply { action = ACTION_PAUSE }
+        return PendingIntent.getService(this, REQUEST_PAUSE, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
     companion object {
+        private const val ACTION_PAUSE = "com.ais.vehiclediagnostics.action.PAUSE_CONNECTION_SERVICE"
+        private const val REQUEST_PAUSE = 2002
         private const val ACTION_STOP =
             "com.ais.vehiclediagnostics.action.STOP_CONNECTION_SERVICE"
         private const val REQUEST_STOP = 2001

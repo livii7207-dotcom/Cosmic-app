@@ -165,6 +165,13 @@ class LocalStore @Inject constructor(
         notificationsFlowState.value = enabled
     }
 
+    // Readiness nudge is opt-in only (default OFF).
+    fun readinessNudgeEnabled(): Boolean =
+        prefs.getBoolean("readiness_nudge_enabled", false)
+    fun setReadinessNudgeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("readiness_nudge_enabled", enabled).apply()
+    }
+
     fun backgroundConnectionEnabled(): Boolean =
         prefs.getBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, true)
 

@@ -85,6 +85,7 @@ fun AssistantScreen(
     embedded: Boolean = false,
     voiceStartSignal: Int = 0,
     onEmbeddedRoute: ((String) -> Unit)? = null,
+    contextChips: List<String> = emptyList(),
     viewModel: AssistantViewModel = hiltViewModel()
 ) {
     // A query handed over from the home ORION sheet is sent once.
@@ -319,6 +320,11 @@ fun AssistantScreen(
                 )
             ) {
                 OrionSearchingRow()
+            }
+            if (contextChips.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    contextChips.take(3).forEach { chip -> SuggestionChip(label=chip) { viewModel.sendMessage(chip) } }
+                }
             }
             if (isEmptyState) {
                 Row(

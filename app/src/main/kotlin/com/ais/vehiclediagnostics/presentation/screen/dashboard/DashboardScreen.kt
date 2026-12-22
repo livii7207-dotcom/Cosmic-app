@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +102,7 @@ import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionViewModel
+import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionUiState
 import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScreen
 import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
@@ -186,6 +188,19 @@ fun DashboardScreen(
     connectionViewModel: ConnectionViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val connScreen by connectionViewModel.screenState.collectAsStateWithLifecycle()
+    val adapterName = (connScreen.uiState as? ConnectionUiState.Connected)?.capability?.adapterName
+    val context = LocalContext.current
+    val voltsNow = uiState.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value
+    val rpmNow = uiState.liveValues[PID.ENGINE_RPM]?.value
+    val dtcNow = uiState.scanResult?.allDTCs.orEmpty()
+    var pairFlash by remember { mutableStateOf(false) }
+    var wasConnected by remember { mutableStateOf(uiState.isConnected) }
+    LaunchedEffect(uiState.isConnected) {
+        if (uiState.isConnected && !wasConnected) { pairFlash = true; kotlinx.coroutines.delay(1400); pairFlash = false }
+        wasConnected = uiState.isConnected
+    }
+
     val motionOn = motionEnabled()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -211,11 +226,43 @@ fun DashboardScreen(
     val snappedIndex by remember {
         derivedStateOf { snappedModuleIndex(carouselPos.value, count) }
     }
+    var firstSnap by remember { mutableStateOf(true) }
+    LaunchedEffect(snappedIndex) {
+        if (firstSnap) firstSnap = false else playTick(context)
+    }
+    var hadVin by remember { mutableStateOf(uiState.vehicleInfo.hasVin) }
+    LaunchedEffect(uiState.vehicleInfo.hasVin) {
+        if (uiState.vehicleInfo.hasVin && !hadVin) {
+            playVinChirp(context)
+            runCatching { com.ais.vehiclediagnostics.data.notifications.CosmicNotifications(context, com.ais.vehiclediagnostics.data.local.LocalStore(context)).vinDecoded(uiState.vehicleInfo.vin.takeLast(6)) }
+        }
+        hadVin = uiState.vehicleInfo.hasVin
+    }
+    // Real-event alerts only, on transition into the condition.
+    val coolantNow = uiState.liveValues[PID.COOLANT_TEMP]?.value
+    var alertedFault by remember { mutableStateOf(false) }
+    var alertedBattery by remember { mutableStateOf(false) }
+    var alertedCoolant by remember { mutableStateOf(false) }
+    LaunchedEffect(dtcNow.size, batteryLowState(voltsNow), coolantNow) {
+        val n = runCatching { com.ais.vehiclediagnostics.data.notifications.CosmicNotifications(context, com.ais.vehiclediagnostics.data.local.LocalStore(context)) }.getOrNull()
+        if (dtcNow.isNotEmpty() && !alertedFault) { n?.faultAlert(dtcNow.size, dtcNow.firstOrNull()?.code); alertedFault = true }
+        if (dtcNow.isEmpty()) alertedFault = false
+        val low = voltsNow != null && voltsNow > 0 && voltsNow < 11.8
+        if (low && !alertedBattery) { n?.batteryLow(voltsNow!!); alertedBattery = true }
+        if (!low) alertedBattery = false
+        val hot = coolantNow != null && coolantNow >= 110.0
+        if (hot && !alertedCoolant) { n?.coolantAlert(coolantNow!!); alertedCoolant = true }
+        if (!hot) alertedCoolant = false
+    }
     val activeHudModule = expandedModule ?: modules[snappedIndex]
-    val activeAccent = if (isOrionExpanded && expandedModule == null) {
-        CosmicTokens.AccentCyan
-    } else {
-        activeHudModule.accent
+    val faultPulse = dtcNow.isNotEmpty() || uiState.scanResult?.milOn == true
+    val batteryLow = voltsNow != null && voltsNow > 0 && voltsNow < 11.8
+    val activeAccent = when {
+        pairFlash -> Color(0xFF10B981)
+        batteryLow -> Color(0xFFEF4444)
+        faultPulse -> Color(0xFFF59E0B)
+        isOrionExpanded && expandedModule == null -> CosmicTokens.AccentCyan
+        else -> activeHudModule.accent
     }
     val activeStats = if (isOrionExpanded && expandedModule == null) {
         Triple("ORION: ACTIVE", if (uiState.isConnected) "LIVE VEHICLE" else "STANDBY", "READY")
@@ -263,6 +310,7 @@ fun DashboardScreen(
                 carouselProgress = carouselPos.value,
                 snappedIndex = if (isOrionExpanded && expandedModule == null) snappedIndex else modules.indexOf(activeHudModule),
                 moduleCount = count,
+                pulse = faultPulse || batteryLow || pairFlash,
                 modifier = Modifier.padding(top = 6.dp)
             )
 
@@ -319,7 +367,7 @@ fun DashboardScreen(
 
                         CoverCard(
                             module = module,
-                            compact = false, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
+                            compact = false, badge = badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow), titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
@@ -395,7 +443,7 @@ fun DashboardScreen(
 
                         CoverCard(
                             module = module,
-                            compact = true, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
+                            compact = true, badge = badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow), titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
@@ -446,6 +494,12 @@ fun DashboardScreen(
                         Box(Modifier.weight(1f)) {
                             AssistantScreen(
                                 navController=navController, embedded=true, voiceStartSignal=voiceStartSignal,
+                                contextChips = buildList {
+                                    dtcNow.take(3).forEach { add("Explain ${it.code}") }
+                                    if (dtcNow.isNotEmpty()) add("Can I drive with ${dtcNow.first().code}?")
+                                    if (batteryLow) add("Battery ${"%.1f".format(voltsNow)}V — what now?")
+                                    if (uiState.scanResult != null && dtcNow.isEmpty()) add("Scan is clear — what next?")
+                                },
                                 onEmbeddedRoute={ route ->
                                     val m=when {
                                         route.contains("connection",true)->HomeModule.CONNECT
@@ -465,6 +519,11 @@ fun DashboardScreen(
             }
         }
 
+        if (uiState.scanResult != null && expandedModule == null && !isOrionExpanded) {
+            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=86.dp, end=14.dp).size(48.dp).clip(CircleShape).background(Color.White.copy(alpha=0.10f)).border(1.dp, Color(0xFFF59E0B).copy(alpha=0.6f), CircleShape).clickable { shareHealthCard(context, uiState) }, contentAlignment=Alignment.Center) {
+                Text("⤴", color=Color.White, fontSize=20.sp)
+            }
+        }
         // Tap-outside dismiss scrim between dimmed carousel and spatial floating card
         if (expandedModule != null) {
             Box(
@@ -541,6 +600,7 @@ fun DashboardScreen(
 private fun CoverCard(
     module: HomeModule,
     compact: Boolean,
+    badge: String? = null,
     titleAlpha: () -> Float = { 1f },
     modifier: Modifier = Modifier
 ) {
@@ -636,6 +696,33 @@ private fun CoverCard(
                 )
             }
         }
+        if (!badge.isNullOrBlank()) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 6.dp else 14.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.72f)).border(1.dp, module.accent.copy(alpha=0.65f), CircleShape).padding(horizontal=10.dp, vertical=4.dp)) {
+                Text(badge, color=Color.White, fontSize=if (compact) 9.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
+            }
+        }
+    }
+}
+
+private fun batteryLowState(v: Double?) = v != null && v > 0 && v < 11.8
+private fun badgeFor(m: HomeModule, adapter: String?, dtc: Int, scanned: Boolean, rpm: Double?): String? = when (m) {
+    HomeModule.CONNECT -> adapter?.takeIf { it.isNotBlank() }
+    HomeModule.SCAN -> if (scanned) (if (dtc > 0) "$dtc DTC" else "No DTC") else null
+    HomeModule.LIVE_DATA -> rpm?.let { "${it.toInt()} RPM" }
+    else -> null
+}
+
+private fun playTick(context: android.content.Context) {
+    val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+    runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 28).startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 35) }
+}
+private fun playVinChirp(context: android.content.Context) {
+    val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+    runCatching {
+        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 45)
+        tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 120)
     }
 }
 
@@ -729,5 +816,35 @@ private fun MinimalMetallicFallbackArt(
                 }
             }
         }
+    }
+}
+
+private fun shareHealthCard(context: android.content.Context, s: DashboardUiState) {
+    runCatching {
+        val bmp = android.graphics.Bitmap.createBitmap(1080, 1350, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.drawColor(android.graphics.Color.BLACK)
+        val gold = android.graphics.Paint().apply { color = android.graphics.Color.rgb(245,158,11); textSize = 64f; isFakeBoldText = true; isAntiAlias = true }
+        val white = android.graphics.Paint().apply { color = android.graphics.Color.WHITE; textSize = 44f; isAntiAlias = true }
+        val grey = android.graphics.Paint().apply { color = android.graphics.Color.rgb(203,213,225); textSize = 38f; isAntiAlias = true }
+        c.drawText("COSMIC Health Card", 70f, 130f, gold)
+        val v = s.vehicleInfo
+        val vehicle = listOf(if (v.year > 0) v.year.toString() else "", v.make, v.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Vehicle" }
+        c.drawText(vehicle, 70f, 230f, white)
+        if (v.vin.isNotBlank()) c.drawText("VIN …${v.vin.takeLast(6)}", 70f, 300f, grey)
+        val dtcs = s.scanResult?.allDTCs.orEmpty()
+        c.drawText(if (dtcs.isEmpty()) "No DTCs found" else "${dtcs.size} DTC(s)", 70f, 420f, white)
+        dtcs.take(8).forEachIndexed { i, d -> c.drawText("${d.code}  ${d.description}", 70f, 500f + i * 62f, grey) }
+        val volts = s.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value
+        if (volts != null && volts > 0) c.drawText("Battery ${"%.1f".format(volts)}V", 70f, 1080f, white)
+        c.drawText(java.text.SimpleDateFormat("MMM d, yyyy h:mm a", java.util.Locale.US).format(java.util.Date()), 70f, 1180f, grey)
+        val file = java.io.File(context.cacheDir, "cosmic-health-card.png")
+        java.io.FileOutputStream(file).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "image/png"; putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(intent, "Share Health Card"))
     }
 }

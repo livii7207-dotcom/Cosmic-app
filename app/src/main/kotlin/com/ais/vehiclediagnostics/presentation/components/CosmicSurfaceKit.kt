@@ -231,8 +231,10 @@ fun SlimOrbitalGaugeArc(
     carouselProgress: Float = 0f,
     snappedIndex: Int = 0,
     moduleCount: Int = 6,
+    pulse: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val pulseAlpha by androidx.compose.animation.core.rememberInfiniteTransition(label="arc_pulse").animateFloat(0.55f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(650), androidx.compose.animation.core.RepeatMode.Reverse), label="arc_pulse_a")
     val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.82f, stiffness = 260f), label = "arc_accent")
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -259,8 +261,8 @@ fun SlimOrbitalGaugeArc(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        accent.copy(alpha = 0.22f),
-                        accent.copy(alpha = 0.45f),
+                        accent.copy(alpha = 0.22f * if (pulse) pulseAlpha else 1f),
+                        accent.copy(alpha = 0.45f * if (pulse) pulseAlpha else 1f),
                         accent.copy(alpha = 0.22f),
                         Color.Transparent
                     )
