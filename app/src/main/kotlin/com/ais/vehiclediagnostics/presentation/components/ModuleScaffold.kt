@@ -99,6 +99,7 @@ fun ModuleScaffold(
     onBack: () -> Unit,
     onAskOrion: () -> Unit,
     orionHint: String = "Automotive Intelligence",
+    showHeader: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val embedded = LocalEmbeddedModule.current
@@ -114,6 +115,7 @@ fun ModuleScaffold(
                 .then(if (embedded) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
                 .padding(horizontal = if (embedded) 14.dp else CosmicTokens.ScreenPadding)
         ) {
+            if (showHeader) {
             Spacer(Modifier.height(6.dp))
             // Title row sits clear of the floating back button
             // (overlaid below); content scrolls underneath both.
@@ -141,6 +143,7 @@ fun ModuleScaffold(
                         )
                     }
                 }
+            }
             }
             // Spring entrance: content rises + fades (shared-element
             // feel from the tapped cover-flow card). Reduce Motion

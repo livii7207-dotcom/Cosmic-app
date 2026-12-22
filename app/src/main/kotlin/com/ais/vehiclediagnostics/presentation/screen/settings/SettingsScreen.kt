@@ -6,6 +6,14 @@ import android.content.pm.PackageManager
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,7 +58,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.compose.ui.graphics.Color
-import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
@@ -88,15 +96,17 @@ fun SettingsScreen(
         ActivityResultContracts.RequestPermission()
     ) { /* granted or not, the toggle state already reflects the user's choice */ }
 
+    // No header, no gear hero: slab title already says Settings.
+    // 4 grouped sections, exact controls unchanged.
     ModuleScaffold(
         title = "Settings",
-        subtitle = "Adapter · Garage · Preferences",
+        subtitle = null,
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
-        orionHint = "Ask ORION anything…"
+        orionHint = "Automotive Intelligence",
+        showHeader = false
     ) {
-        FloatingHero("hero_settings", Color(0xFFCBD5E1), Modifier.staggerIn(0), 132.dp)
-        Spacer(Modifier.height(14.dp))
+        SettingsGroup("Vehicle & Adapter")
 
         // ── OBD-II Adapter ────────────────────────────────────────────
         SettingsRow(
@@ -187,6 +197,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(10.dp))
 
+        SettingsGroup("Alerts")
         // ── Notifications & Fault Alerts ──────────────────────────────
         SettingsRow(
             title = "Notifications & Fault Alerts",
@@ -275,6 +286,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(10.dp))
 
+        SettingsGroup("Appearance & Feel")
         // ── Appearance ────────────────────────────────────────────────
         SettingsRow(
             title = "Appearance",
@@ -316,6 +328,7 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(10.dp))
 
+        SettingsGroup("Legal & About")
         // ── Legal ─────────────────────────────────────────────────────
         SettingsRow(
             title = "Legal",
@@ -368,6 +381,16 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun SettingsGroup(label: String) {
+    Spacer(Modifier.height(14.dp))
+    Text(
+        label.uppercase(),
+        color = SettingsSilver, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+    )
+}
+
 /** One slim smoked-glass row; tap expands the real controls in place. */
 @Composable
 private fun SettingsRow(
@@ -379,15 +402,18 @@ private fun SettingsRow(
     onToggle: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val chevronTurn by animateFloatAsState(if (expanded) 90f else 0f, spring(dampingRatio = 0.85f, stiffness = 320f), label = "settings_chevron")
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.88f, stiffness = 300f))
             .clip(RoundedCornerShape(14.dp))
             .brushedMetalGlass(accentColor = SettingsSilver, cornerRadius = 14.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable(onClick = onToggle)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -417,10 +443,14 @@ private fun SettingsRow(
                 if (chevronRight) Icons.Default.ChevronRight else Icons.Default.ExpandMore,
                 contentDescription = if (expanded) "Collapse" else "Expand",
                 tint = SettingsSilver,
-                modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 90f else 0f }
+                modifier = Modifier.graphicsLayer { rotationZ = chevronTurn }
             )
         }
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(spring(dampingRatio = 0.88f, stiffness = 300f)) + fadeIn(),
+            exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = 340f)) + fadeOut()
+        ) {
             Column(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 content = content
@@ -437,7 +467,12 @@ private fun SettingsToggle(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -450,6 +485,7 @@ private fun SettingsToggle(
             Text(detail, color = CosmicTokens.TextSecondary, fontSize = 12.sp)
         }
         Spacer(Modifier.width(12.dp))
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -462,6 +498,7 @@ private fun SettingsToggle(
                 uncheckedBorderColor = CosmicTokens.CardBorder
             )
         )
+        }
     }
 }
 
@@ -472,7 +509,9 @@ private fun SettingsAction(
     onClick: () -> Unit
 ) {
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(50))
             .background(Color.Black)
             .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(50))
