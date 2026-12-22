@@ -65,8 +65,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -514,7 +517,10 @@ fun DashboardScreen(
                         CoverCard(
                             module = module,
                             compact = p > 0.5f,
-                            reflectionAlpha = (1f - p).coerceIn(0f, 1f),
+                            // Centre card ghost must not show through the expanded
+                            // slab: fade it (and its reflection) fully out as the
+                            // slab opens; side cards stay centred behind the edges.
+                            reflectionAlpha = (1f - p).coerceIn(0f, 1f) * if (module == lastExpandedModule) (1f - backdrop) else 1f,
                             badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
                             titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
@@ -528,7 +534,11 @@ fun DashboardScreen(
                                     translationY = (1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p)
                                     scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
-                                    alpha = (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival
+                                    // Expanded module's home card fades to zero behind
+                                    // its slab (no duplicate title/art ghost); the
+                                    // carousel stays centred, sides peek at edges.
+                                    val ghostFade = if (module == lastExpandedModule) (1f - backdrop) else 1f
+                                    alpha = (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade
                                     rotationY = (-offset * 28f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
                                 .clickable(
@@ -675,6 +685,7 @@ fun DashboardScreen(
                 onSwipeUp = { openOrion() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(30f) // AI pill always forward, never covered by slab
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 12.dp)
                     .graphicsLayer {
@@ -764,41 +775,32 @@ private fun CoverCard(
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
                 .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
         ) {
-        // Diagonal glass sheen over tall card (exact home image).
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
-        // IRL artwork fills lower two-thirds, fading into glass at top.
+        // IRL artwork fills the width and lower card, its own edges alpha-
+        // faded into the glass (top + sides) so no image rectangle/border
+        // shows. Title words sit directly on glass/faded art — no scrim
+        // box, divider, or border around the words.
         val bmp = artworkBitmap
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (compact) 0.68f else 0.74f)) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (compact) 0.80f else 0.86f)) {
         when {
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
                 contentDescription = module.title,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().fadeArtEdges()
             )
             bmp != null -> Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = module.title,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().fadeArtEdges()
             )
             else -> Box(Modifier.fillMaxSize())
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0A0D13), Color.Transparent), startY=0f, endY=260f)))
         }
-        // Top scrim so overlaid title stays readable over the artwork.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.42f)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
-                    )
-                )
-        )
+        // Diagonal glass sheen over the faded art (exact home image).
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.08f), Color.Transparent, module.accent.copy(alpha=0.08f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -811,7 +813,8 @@ private fun CoverCard(
                 style = CosmicCardTitleStyle.copy(
                     color = Color.White,
                     fontSize = if (compact) 16.sp else 24.sp,
-                    lineHeight = if (compact) 19.sp else 28.sp
+                    lineHeight = if (compact) 19.sp else 28.sp,
+                    shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
                 ),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -840,6 +843,37 @@ private fun CoverCard(
         }
     }
 }
+
+/**
+ * Alpha-fades artwork edges into the glass card: long fade at the top
+ * (under the title words) and short fades at both sides, so the image
+ * never shows a rectangular edge or border. Bottom stays solid to the
+ * card's rounded corner.
+ */
+private fun Modifier.fadeArtEdges(): Modifier = this
+    .graphicsLayer { alpha = 0.99f }
+    .drawWithContent {
+        drawContent()
+        // Top fade: transparent at the art's top edge -> solid by 42%.
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.42f to Color.Black,
+                1f to Color.Black
+            ),
+            blendMode = BlendMode.DstIn
+        )
+        // Side fades: transparent at both edges -> solid inside 7%.
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.07f to Color.Black,
+                0.93f to Color.Black,
+                1f to Color.Transparent
+            ),
+            blendMode = BlendMode.DstIn
+        )
+    }
 
 private fun batteryLowState(v: Double?) = v != null && v > 0 && v < 11.8
 private fun badgeFor(m: HomeModule, adapter: String?, dtc: Int, scanned: Boolean, rpm: Double?): String? = when (m) {
