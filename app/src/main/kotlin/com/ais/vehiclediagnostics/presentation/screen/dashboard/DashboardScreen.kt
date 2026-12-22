@@ -216,7 +216,7 @@ fun DashboardScreen(
     var isOrionExpanded by remember { mutableStateOf(false) }
     var voiceStartSignal by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.90f, stiffness=240f), label="dock_height")
+    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 196.dp, spring(dampingRatio=0.82f, stiffness=260f), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -231,12 +231,12 @@ fun DashboardScreen(
     }
     var firstSnap by remember { mutableStateOf(true) }
     LaunchedEffect(snappedIndex) {
-        if (firstSnap) firstSnap = false else com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.tick(context)
+        if (firstSnap) firstSnap = false else playTick(context)
     }
     var hadVin by remember { mutableStateOf(uiState.vehicleInfo.hasVin) }
     LaunchedEffect(uiState.vehicleInfo.hasVin) {
         if (uiState.vehicleInfo.hasVin && !hadVin) {
-            com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.chirp(context)
+            playVinChirp(context)
             runCatching { com.ais.vehiclediagnostics.data.notifications.CosmicNotifications(context, com.ais.vehiclediagnostics.data.local.LocalStore(context)).vinDecoded(uiState.vehicleInfo.vin.takeLast(6)) }
         }
         hadVin = uiState.vehicleInfo.hasVin
@@ -271,14 +271,14 @@ fun DashboardScreen(
         else -> activeHudModule.accent
     }
     val activeStats = if (isOrionExpanded && expandedModule == null) {
-        Triple("ORION: ACTIVE", "DTCs: ${if (uiState.scanResult?.dtcsRead == true) dtcNow.size.toString() else "—"}", if (uiState.isConnected) "LIVE" else "STANDBY")
+        Triple("ORION: ACTIVE", if (uiState.isConnected) "LIVE VEHICLE" else "STANDBY", "READY")
     } else {
         hudStatsFor(activeHudModule, uiState)
     }
 
     val backdropProgress by animateFloatAsState(
         targetValue = if (expandedModule != null) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.90f, stiffness = 220f),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
         label = "backdrop_depth"
     )
 
@@ -288,9 +288,9 @@ fun DashboardScreen(
         scope.launch {
             carouselPos.animateTo(
                 targetValue = carouselPos.value + delta,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f)
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f)
             )
-            com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.detent(context, heavy = true)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 
@@ -388,10 +388,10 @@ fun DashboardScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.detent(context, heavy = true)
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     // Bug #3 fix: rotate to center first; centered tap opens ACTUAL screen
                                     if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
-                                        lastExpandedModule = module; expandedModule = module
+                                        playTick(context); lastExpandedModule = module; expandedModule = module
                                     } else {
                                         centreOnModule(module)
                                     }
@@ -464,7 +464,7 @@ fun DashboardScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.detent(context, heavy = false)
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     isOrionExpanded = false
                                 }
                         )
@@ -474,7 +474,7 @@ fun DashboardScreen(
                 // Smoked brushed metal-glass ORION chat panel fills remaining space with ONLY ONE input bar
                 AnimatedVisibility(
                     visible = isOrionExpanded,
-                    enter = slideInVertically(spring(dampingRatio=0.88f, stiffness=220f)) { it / 4 } + scaleIn(spring(dampingRatio=0.90f, stiffness=220f), initialScale=0.96f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
+                    enter = slideInVertically(spring(dampingRatio=0.70f, stiffness=200f)) { it / 3 } + scaleIn(spring(dampingRatio=0.72f, stiffness=200f), initialScale=0.92f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
                     exit = slideOutVertically(spring(dampingRatio=0.86f, stiffness=320f)) { it / 3 } + scaleOut(spring(dampingRatio=0.86f, stiffness=320f), targetScale=0.96f) + fadeOut(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -482,9 +482,9 @@ fun DashboardScreen(
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Column(
-                        Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF0B0F16))
-                            .brushedMetalGlass(accentColor=CosmicTokens.AccentCyan, cornerRadius=14.dp)
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF0B0F16).copy(alpha=0.88f))
+                            .brushedMetalGlass(accentColor=CosmicTokens.AccentCyan, cornerRadius=22.dp)
                             .padding(top=6.dp)
                     ) {
                         Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha=0.30f)).clickable{isOrionExpanded=false})
@@ -542,8 +542,8 @@ fun DashboardScreen(
         // Bug #3 fix: Render ACTUAL live screen composable directly inside SpatialFloatingCard
         AnimatedVisibility(
             visible = expandedModule != null,
-            enter = fadeIn(spring(dampingRatio = 0.90f, stiffness = 260f)) + scaleIn(spring(dampingRatio = 0.90f, stiffness = 230f), initialScale = 0.94f) + slideInVertically(spring(dampingRatio = 0.88f, stiffness = 230f)) { it / 10 },
-            exit = fadeOut(spring(dampingRatio = 0.92f, stiffness = 320f)) + scaleOut(spring(dampingRatio = 0.90f, stiffness = 300f), targetScale = 0.94f) + slideOutVertically(spring(dampingRatio = 0.90f, stiffness = 300f)) { it / 10 },
+            enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 300f)) + scaleIn(spring(dampingRatio = 0.68f, stiffness = 220f), initialScale = 0.78f) + slideInVertically(spring(dampingRatio = 0.70f, stiffness = 220f)) { it / 7 },
+            exit = fadeOut(spring(dampingRatio = 0.90f, stiffness = 380f)) + scaleOut(spring(dampingRatio = 0.86f, stiffness = 340f), targetScale = 0.80f) + slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it / 7 },
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxSize()
@@ -571,7 +571,7 @@ fun DashboardScreen(
         }
 
         // Bug #4 fix: hide bottom capsule completely while isOrionExpanded == true
-        if (!isOrionExpanded && expandedModule == null) {
+        if (!isOrionExpanded) {
             AutomotiveIntelCapsule(
                 onClick = {
                     expandedModule = null
@@ -626,10 +626,10 @@ private fun CoverCard(
 
     Box(
         modifier = modifier
-            .floorReflection(accentColor = module.accent, cornerRadius = 14.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
-            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
+            .floorReflection(accentColor = module.accent, cornerRadius = 18.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 18.dp)
+            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(18.dp))
     ) {
         // Diagonal glass sheen over tall card (exact home image).
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
@@ -640,13 +640,13 @@ private fun CoverCard(
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
                 contentDescription = module.title,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             bmp != null -> Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = module.title,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             else -> Box(Modifier.fillMaxSize())
@@ -713,6 +713,19 @@ private fun badgeFor(m: HomeModule, adapter: String?, dtc: Int, scanned: Boolean
     else -> null
 }
 
+private fun playTick(context: android.content.Context) {
+    val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+    runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 28).startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 35) }
+}
+private fun playVinChirp(context: android.content.Context) {
+    val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+    runCatching {
+        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 45)
+        tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 120)
+    }
+}
 
 @Composable
 private fun MinimalMetallicFallbackArt(

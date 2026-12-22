@@ -1,5 +1,7 @@
 package com.ais.vehiclediagnostics.presentation.components
 
+import kotlinx.coroutines.launch
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -7,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -41,13 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,9 +103,9 @@ fun Modifier.brushedMetalGlass(
     val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
     val baseFill = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF141821),
-            Color(0xFF0A0D13),
-            Color(0xFF05070B)
+            Color(0xFF141821).copy(alpha = 0.82f),
+            Color(0xFF0A0D13).copy(alpha = 0.86f),
+            Color(0xFF05070B).copy(alpha = 0.90f)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)
@@ -196,26 +198,23 @@ fun SpatialFloatingCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // Finger-tracking grabber: slab follows the finger 1:1 (graphicsLayer
-    // only, no recompose), weighted damped spring back, dismiss past 96px.
     val dragY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 10.dp)
-            .graphicsLayer { translationY = dragY.value; alpha = 1f - (dragY.value / 900f).coerceIn(0f, 0.35f) }
+            .graphicsLayer { translationY = dragY.value.coerceAtLeast(0f) }
             .clip(RoundedCornerShape(14.dp))
             .brushedMetalGlass(accentColor = accentColor, cornerRadius = 14.dp)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
-                    onDragStart = { scope.launch { dragY.stop() } },
                     onDragEnd = {
                         if (dragY.value > 96f) onDismiss()
-                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 260f)) }
+                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 320f)) }
                     },
                     onDragCancel = {
-                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 260f)) }
+                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 320f)) }
                     }
                 ) { change, dragAmount ->
                     change.consume()
@@ -263,7 +262,7 @@ fun SlimOrbitalGaugeArc(
         ),
         label = "arc_pulse_a"
     )
-    val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.90f, stiffness = 240f), label = "arc_accent")
+    val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.82f, stiffness = 260f), label = "arc_accent")
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -512,7 +511,7 @@ fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {
 fun Modifier.staggerIn(index: Int): Modifier {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(index * 70L); shown = true }
-    val p by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.90f, stiffness = 260f), label = "stagger$index")
+    val p by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = 300f), label = "stagger$index")
     return this.graphicsLayer { alpha = p; translationY = (1f - p) * 42f; scaleX = 0.97f + 0.03f * p; scaleY = 0.97f + 0.03f * p }
 }
 
@@ -530,8 +529,9 @@ fun FloatingHero(asset: String, accent: Color, modifier: Modifier = Modifier, he
         }
     }
     val image = bmp
-    Box(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
-        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(18.dp))) {
+        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.Transparent))))
     }
 }
