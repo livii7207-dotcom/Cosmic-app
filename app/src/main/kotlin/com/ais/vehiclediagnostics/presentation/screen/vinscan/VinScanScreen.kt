@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -246,6 +247,7 @@ fun VinScanScreen(
     val bindGeneration = remember { intArrayOf(0) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
+    var useFrontCamera by remember { mutableStateOf(false) }
     var hasFlashUnit by remember { mutableStateOf(false) }
     var zoomRatio by remember { mutableFloatStateOf(1f) }
     var minZoom by remember { mutableFloatStateOf(1f) }
@@ -274,7 +276,7 @@ fun VinScanScreen(
     // Bind CameraX once permission is granted and the preview exists.
     // Re-runs on "Scan again" (scanNonce): the analyzer is reset and
     // CameraX is rebound, so scanning actually restarts.
-    LaunchedEffect(cameraPermission.status.isGranted, previewLaidOut, state.scanNonce) {
+    LaunchedEffect(cameraPermission.status.isGranted, previewLaidOut, state.scanNonce, useFrontCamera) {
         // Never bind before the PreviewView has a real size: binding a
         // 0x0 preview surface is the black-preview failure on Galaxy.
         if (!previewLaidOut || previewView.width == 0 || previewView.height == 0) {
@@ -335,7 +337,7 @@ fun VinScanScreen(
             try {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(
-                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
+                    lifecycleOwner, if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
                 )
                 camera?.let { bound ->
                     hasFlashUnit = bound.cameraInfo.hasFlashUnit()
@@ -427,7 +429,7 @@ fun VinScanScreen(
                     onScanAgain = { viewModel.scanAgain() },
                     onNicb = { openNicbVinCheck(context, state.scannedVin) },
                     // Existing route: SecurityScreen is "Program a Key".
-                    onKeyProgramming = { navController.navigate("security") },
+                    onKeyProgramming = { viewModel.confirmVin(); navController.navigate("security") },
                     onBack = { navController.popBackStack() },
                     onAskOrion = { navController.navigate("assistant") }
                 )
@@ -450,6 +452,7 @@ fun VinScanScreen(
                         torchOn = !torchOn
                         camera?.cameraControl?.enableTorch(torchOn)
                     },
+                    onFlipCamera = { torchOn = false; useFrontCamera = !useFrontCamera },
                     onBack = { navController.popBackStack() },
                     onAskOrion = { navController.navigate("assistant") },
                     onConfirmCandidate = { viewModel.confirmCandidate() },
@@ -466,7 +469,7 @@ fun VinScanScreen(
     ModuleScaffold(
         title = "VIN Search",
         // No camera permission yet: explain, then manual entry.
-        subtitle = "Point camera at windshield or door jamb",
+        subtitle = "Align the VIN barcode or plate inside the frame",
         onBack = { navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
         orionHint = "Ask ORION anything…"
@@ -550,6 +553,7 @@ private fun VinCameraScreen(
     onZoom: (Float) -> Unit,
     onFocus: (Offset) -> Unit,
     onToggleTorch: () -> Unit,
+    onFlipCamera: () -> Unit,
     onBack: () -> Unit,
     onAskOrion: () -> Unit,
     onConfirmCandidate: () -> Unit,
@@ -588,7 +592,7 @@ private fun VinCameraScreen(
         label = "vin_pill_lock"
     )
     val frameColor = if (locked) CosmicTokens.Green else VinTeal
-    val cardShape = RoundedCornerShape(28.dp)
+    val cardShape = RoundedCornerShape(14.dp)
 
     Column(
         modifier = Modifier
@@ -722,7 +726,7 @@ private fun VinCameraScreen(
 
             // Dim everything outside the small reticle, inside the card.
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val fw = size.width * 0.68f; val fh = fw / 2.3f
+                val fw = size.width * 0.78f; val fh = fw / 2.3f
                 val left = (size.width - fw) / 2f; val top = (size.height - fh) / 2f
                 val dim = Color.Black.copy(alpha = 0.45f)
                 drawRect(dim, Offset(0f, 0f), ComposeSize(size.width, top.coerceAtLeast(0f)))
@@ -745,8 +749,8 @@ private fun VinCameraScreen(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
-                    val corner = w * 0.10f
-                    val stroke = 3.5.dp.toPx()
+                    val corner = 22.dp.toPx()
+                    val stroke = 3.dp.toPx()
                     fun bracket(cx: Float, cy: Float, dx: Float, dy: Float) {
                         drawLine(
                             frameColor, Offset(cx, cy), Offset(cx + dx * corner, cy),
@@ -791,7 +795,7 @@ private fun VinCameraScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(14.dp)
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(
                             if (torchOn) VinTeal
@@ -810,6 +814,21 @@ private fun VinCameraScreen(
                         modifier = Modifier.size(21.dp)
                     )
                 }
+            }
+
+            // Flip camera (frosted), top corner opposite torch.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(1.dp, VinTeal.copy(alpha = 0.55f), CircleShape)
+                    .clickable(onClick = onFlipCamera),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Cameraswitch, contentDescription = "Flip camera", tint = Color.White, modifier = Modifier.size(21.dp))
             }
 
             // Lock pill — real state only.
@@ -1198,12 +1217,17 @@ private fun DecodedVinCard(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            if (state.checkDigitOk) "VIN read" else "Check this VIN",
+            if (state.checkDigitOk) "VIN VERIFIED" else "Check this VIN",
             color = CosmicTokens.TextPrimary,
             fontSize = 22.sp, fontWeight = FontWeight.SemiBold
         )
+        decoded?.let { d ->
+            val name = listOf(if (d.year > 0) d.year.toString() else "", d.make, d.model, d.trim)
+                .filter { it.isNotBlank() }.joinToString(" ")
+            if (name.isNotBlank()) Text(name, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
         Spacer(Modifier.height(10.dp))
-        // VIN plate, monospace.
+        // Recessed VIN plate, monospace.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1236,16 +1260,14 @@ private fun DecodedVinCard(
                         "${decoded.engineCylinders} cyl" else "",
                     decoded.fuelType
                 ).filter { it.isNotBlank() }.joinToString(" ")
+                // Exact 2x2 spec tiles.
                 val tiles = listOf(
-                    "Year" to if (decoded.year > 0) decoded.year.toString() else "",
-                    "Make" to decoded.make,
-                    "Model" to decoded.model,
-                    "Trim" to decoded.trim,
-                    "Engine" to engine,
-                    "Drivetrain" to decoded.driveType,
-                    "Body" to decoded.bodyClass
-                ).filter { it.second.isNotBlank() }
-                if (tiles.isEmpty()) {
+                    "Engine" to engine.ifBlank { "—" },
+                    "Drivetrain" to decoded.driveType.ifBlank { "—" },
+                    "Body" to decoded.bodyClass.ifBlank { "—" },
+                    "Trim" to decoded.trim.ifBlank { "—" }
+                )
+                if (decoded.make.isBlank() && decoded.model.isBlank() && engine.isBlank()) {
                     CheckRow(
                         RowState.WARN, "Couldn't decode",
                         "VIN kept as read — make: ${state.detectedOem.displayName}"
@@ -1317,21 +1339,24 @@ private fun DecodedVinCard(
         // No recalls hook/route exists in the app — Gemini had this
         // as Toast-only, so keep that instead of inventing recall data.
         ModuleStatusRow(
-            title = "Recalls",
-            detail = "Not checked in Cosmic",
+            title = "Open Safety Recalls",
+            detail = "NHTSA lookup — VIN copied for you",
             color = CosmicTokens.Amber,
             onClick = {
-                Toast.makeText(
-                    context, "Recalls aren't checked in Cosmic yet",
-                    Toast.LENGTH_SHORT
-                ).show()
+                runCatching {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("VIN", state.scannedVin))
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.nhtsa.gov/recalls?vin=" + state.scannedVin)))
+                }.onFailure {
+                    Toast.makeText(context, "Couldn't open NHTSA — VIN copied", Toast.LENGTH_SHORT).show()
+                }
             }
         )
         Spacer(Modifier.height(10.dp))
         // Existing key-programming route ("Program a Key").
         ModuleStatusRow(
-            title = "Key programming",
-            detail = "Program a key for this VIN",
+            title = "Key Programming",
+            detail = "This VIN preloaded — program a key",
             color = VinTeal,
             onClick = onKeyProgramming
         )
