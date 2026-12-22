@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.keyvault
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,7 +76,7 @@ fun KeyVaultScreen(
         AISTopBar(
             title = "My keys",
             subtitle = "Photos and notes, on this phone only",
-            onBackClick = { navController.popBackStack() }
+            onBackClick = { navController.cardBack() }
         )
 
         LazyColumn(

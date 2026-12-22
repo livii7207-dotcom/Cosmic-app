@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.livedata
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -124,9 +127,9 @@ fun LiveDataScreen(
 
     ModuleScaffold(
         title = "Live Data",
-        subtitle = if (state.isStreaming) "Streaming · OBD-II PIDs" else "Paused · OBD-II PIDs",
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        subtitle = when { !state.adapterConnected -> "Adapter disconnected · no live readings"; state.isStreaming -> "Streaming · OBD-II PIDs"; else -> "Paused · OBD-II PIDs" },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION anything…"
     ) {
         Spacer(Modifier.height(2.dp))

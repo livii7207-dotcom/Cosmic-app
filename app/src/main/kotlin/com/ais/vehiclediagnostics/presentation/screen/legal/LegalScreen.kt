@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.legal
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,7 +48,7 @@ fun LegalScreen(navController: NavController) {
         AISTopBar(
             title = "Legal",
             subtitle = "Terms, privacy and liability — in plain English",
-            onBackClick = { navController.popBackStack() }
+            onBackClick = { navController.cardBack() }
         )
 
         Column(

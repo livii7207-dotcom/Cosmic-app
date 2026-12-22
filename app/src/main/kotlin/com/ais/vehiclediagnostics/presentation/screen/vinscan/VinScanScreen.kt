@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.vinscan
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -254,6 +257,17 @@ fun VinScanScreen(
     var maxZoom by remember { mutableFloatStateOf(1f) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var permissionRequested by remember { mutableStateOf(false) }
+    // Liv continuous card: camera stays OFF while the card is centred,
+    // collapsed, or expanded. It turns on only when Liv taps Scan
+    // (or Scan again), and turns back off on a successful capture.
+    var cameraActive by remember { mutableStateOf(false) }
+    var scanRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(state.scannedVin) {
+        if (state.scannedVin.isNotBlank()) { cameraActive = false; scanRequested = false }
+    }
+    LaunchedEffect(cameraPermission.status.isGranted, scanRequested) {
+        if (scanRequested && cameraPermission.status.isGranted) cameraActive = true
+    }
 
     val analyzer = remember {
         VinAnalyzer(
@@ -276,7 +290,15 @@ fun VinScanScreen(
     // Bind CameraX once permission is granted and the preview exists.
     // Re-runs on "Scan again" (scanNonce): the analyzer is reset and
     // CameraX is rebound, so scanning actually restarts.
-    LaunchedEffect(cameraPermission.status.isGranted, previewLaidOut, state.scanNonce, useFrontCamera) {
+    LaunchedEffect(cameraActive, cameraPermission.status.isGranted, previewLaidOut, state.scanNonce, useFrontCamera) {
+        if (!cameraActive) {
+            // Camera off until Liv taps Scan; also unbind after a
+            // successful capture so the decoded card has no live camera.
+            bindGeneration[0]++
+            cameraProviderHolder[0]?.unbindAll()
+            camera = null
+            return@LaunchedEffect
+        }
         // Never bind before the PreviewView has a real size: binding a
         // 0x0 preview surface is the black-preview failure on Galaxy.
         if (!previewLaidOut || previewView.width == 0 || previewView.height == 0) {
@@ -408,7 +430,7 @@ fun VinScanScreen(
     // Manual entry from the no-permission state also lands here, so
     // the decoded card shows even without camera permission.
     val hasDecodedVin = state.scannedVin.isNotBlank()
-    if (cameraPermission.status.isGranted || hasDecodedVin) {
+    if (hasDecodedVin || (cameraActive && cameraPermission.status.isGranted)) {
         AnimatedContent(
             targetState = hasDecodedVin,
             transitionSpec = {
@@ -421,17 +443,16 @@ fun VinScanScreen(
                     state = state,
                     onUseVin = { viewModel.confirmVin() },
                     onContinue = {
-                        // Return to wherever the user came from.
-                        if (!navController.popBackStack()) navController.navigate("security") {
-                            popUpTo("vinscan") { inclusive = true }
-                        }
+                        // Inside the carousel this expands the Key
+                        // Programmer card; standalone it goes to Security.
+                        navController.cardNavigate("security")
                     },
-                    onScanAgain = { viewModel.scanAgain() },
+                    onScanAgain = { viewModel.scanAgain(); scanRequested = true; cameraActive = cameraPermission.status.isGranted },
                     onNicb = { openNicbVinCheck(context, state.scannedVin) },
                     // Existing route: SecurityScreen is "Program a Key".
-                    onKeyProgramming = { viewModel.confirmVin(); navController.navigate("security") },
-                    onBack = { navController.popBackStack() },
-                    onAskOrion = { navController.navigate("assistant") }
+                    onKeyProgramming = { viewModel.confirmVin(); navController.cardNavigate("security") },
+                    onBack = { navController.cardBack() },
+                    onAskOrion = { navController.cardNavigate("assistant") }
                 )
             } else {
                 VinCameraScreen(
@@ -453,8 +474,8 @@ fun VinScanScreen(
                         camera?.cameraControl?.enableTorch(torchOn)
                     },
                     onFlipCamera = { torchOn = false; useFrontCamera = !useFrontCamera },
-                    onBack = { navController.popBackStack() },
-                    onAskOrion = { navController.navigate("assistant") },
+                    onBack = { cameraActive = false; scanRequested = false },
+                    onAskOrion = { navController.cardNavigate("assistant") },
                     onConfirmCandidate = { viewModel.confirmCandidate() },
                     onDismissCandidate = { viewModel.dismissCandidate() },
                     showManualEntry = state.showManualEntry,
@@ -470,8 +491,8 @@ fun VinScanScreen(
         title = "VIN Search",
         // No camera permission yet: explain, then manual entry.
         subtitle = "Align the VIN barcode or plate inside the frame",
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION anything…"
     ) {
         Spacer(Modifier.height(16.dp))
@@ -491,7 +512,7 @@ fun VinScanScreen(
             Spacer(Modifier.height(12.dp))
             Text(
                 if (permanentlyDenied) "Camera is off for Cosmic"
-                else "Camera access needed",
+                else "Scan a VIN",
                 color = CosmicTokens.TextPrimary,
                 fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
@@ -501,7 +522,7 @@ fun VinScanScreen(
                 if (permanentlyDenied)
                     "Turn it back on in Settings — or type the VIN below."
                 else
-                    "The camera reads the VIN on the windshield or door jamb.",
+                    "Camera stays off until you tap Scan. It reads the VIN on the windshield or door jamb.",
                 color = CosmicTokens.TextSecondary,
                 fontSize = 13.sp, textAlign = TextAlign.Center
             )
@@ -516,9 +537,14 @@ fun VinScanScreen(
                     )
                 }
             } else {
-                PrimaryButton("Allow camera") {
-                    permissionRequested = true
-                    cameraPermission.launchPermissionRequest()
+                PrimaryButton("Scan VIN") {
+                    scanRequested = true
+                    if (cameraPermission.status.isGranted) {
+                        cameraActive = true
+                    } else {
+                        permissionRequested = true
+                        cameraPermission.launchPermissionRequest()
+                    }
                 }
             }
         }

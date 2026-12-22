@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.security
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -149,6 +152,7 @@ fun SecurityScreen(
 
     // Immobilizer handshake — short detail, semantic colour.
     val (handshakeDetail, handshakeColor) = when {
+        !state.adapterConnected -> "Adapter disconnected — connect to read" to CosmicTokens.Amber
         state.isLoading -> "Reading…" to SecurityViolet
         status == null -> "Not read yet" to CosmicTokens.TextTertiary
         !status.isSupported -> "Not supported on this car / adapter" to CosmicTokens.TextTertiary
@@ -177,8 +181,8 @@ fun SecurityScreen(
     ModuleScaffold(
         title = "Key Programmer",
         subtitle = subtitle,
-        onBack = { if (showHandshake) showHandshake = false else navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { if (showHandshake) showHandshake = false else navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = if (showHandshake) "Ask ORION about the handshake…" else "Ask ORION about keys…"
     ) {
         if (showHandshake) {
@@ -241,7 +245,7 @@ fun SecurityScreen(
                 )
             }
             IconButton(
-                onClick = { viewModel.loadSecurityStatus() },
+                onClick = { if (state.adapterConnected) viewModel.loadSecurityStatus() },
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
@@ -267,7 +271,7 @@ fun SecurityScreen(
             title = "Paired Keys",
             detail = pairedDetail,
             color = pairedColor,
-            onClick = { navController.navigate("keyvault") }
+            onClick = { navController.cardNavigate("keyvault") }
         )
         Spacer(Modifier.height(14.dp))
 
@@ -281,11 +285,15 @@ fun SecurityScreen(
                 .height(60.dp)
                 .then(rememberPressScaleModifier(pressSource))
                 .clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFF6366F1), Color(0xFF06B6D4))))
+                .background(
+                    if (state.adapterConnected)
+                        Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFF6366F1), Color(0xFF06B6D4)))
+                    else Brush.horizontalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B)))
+                )
                 .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                .clickable(interactionSource = pressSource, indication = null) {
+                .clickable(interactionSource = pressSource, indication = null, enabled = state.adapterConnected) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    navController.navigate("payperkey")
+                    navController.cardNavigate("payperkey")
                 },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -296,7 +304,8 @@ fun SecurityScreen(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Program a key · Free test",
+                if (state.adapterConnected) "Program a key · Free test"
+                else "Connect adapter to program a key",
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -312,7 +321,7 @@ fun SecurityScreen(
             title = "Add a Key Yourself",
             detail = "No adapter · GM · Ford · Chrysler · Mazda",
             color = CosmicTokens.Green,
-            onClick = { navController.navigate("onboardkey") }
+            onClick = { navController.cardNavigate("onboardkey") }
         )
         Spacer(Modifier.height(10.dp))
         Column(
@@ -350,7 +359,7 @@ fun SecurityScreen(
             else "Not scanned — tap to scan",
             color = if (state.scannedVin.isNotBlank()) CosmicTokens.Green
             else SecurityViolet,
-            onClick = { navController.navigate("vinscan") }
+            onClick = { navController.cardNavigate("vinscan") }
         )
 
         // ── Service actions (existing functions, same gates) ──────────
@@ -366,6 +375,7 @@ fun SecurityScreen(
 
         val faultResetDetail = when {
             state.isClearing -> "Working…"
+            !state.adapterConnected -> "Adapter disconnected — connect to run"
             state.debugBuild && !isFullTier -> "Tap to open — connect adapter to run"
             !isFullTier -> "Needs Full-tier adapter (e.g. OBDLink MX+)"
             else -> "Stored immobilizer faults"
@@ -375,7 +385,7 @@ fun SecurityScreen(
             detail = faultResetDetail,
             color = if (serviceUnlocked) CosmicTokens.Amber else CosmicTokens.TextTertiary,
             onClick = if (serviceUnlocked) {
-                { navController.navigate("clearimmofaults") }
+                { navController.cardNavigate("clearimmofaults") }
             } else null
         )
         state.clearImmoResult?.let { result ->
@@ -389,7 +399,7 @@ fun SecurityScreen(
                 .replace("Stored immobilizer faults", "Anti-theft reset routine"),
             color = if (serviceUnlocked) CosmicTokens.Amber else CosmicTokens.TextTertiary,
             onClick = if (serviceUnlocked) {
-                { navController.navigate("resetantitheft") }
+                { navController.cardNavigate("resetantitheft") }
             } else null
         )
         state.clearAntiTheftResult?.let { result ->
@@ -399,9 +409,13 @@ fun SecurityScreen(
         Spacer(Modifier.height(10.dp))
         ModuleStatusRow(
             title = "Check Module Alignment",
-            detail = if (state.isCheckingAlignment) "Checking…" else "Read-only check",
+            detail = when {
+                state.isCheckingAlignment -> "Checking…"
+                !state.adapterConnected -> "Connect adapter to check"
+                else -> "Read-only check"
+            },
             color = SecurityViolet,
-            onClick = if (!state.isCheckingAlignment) {
+            onClick = if (!state.isCheckingAlignment && state.adapterConnected) {
                 { viewModel.checkAlignment() }
             } else null
         )
@@ -418,7 +432,7 @@ fun SecurityScreen(
                 else -> "Read-only · UDS adapter"
             },
             color = SecurityViolet,
-            onClick = { navController.navigate("readkeycode") }
+            onClick = { navController.cardNavigate("readkeycode") }
         )
         Spacer(Modifier.height(20.dp))
         }

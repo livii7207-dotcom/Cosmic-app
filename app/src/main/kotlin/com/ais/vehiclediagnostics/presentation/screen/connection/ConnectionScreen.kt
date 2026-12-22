@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.connection
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
@@ -105,9 +108,12 @@ fun ConnectionScreen(
     val hasScanPermission = bluetoothPermissionsState.permissions
         .any { it.permission == Manifest.permission.BLUETOOTH_SCAN && it.status.isGranted }
 
-    LaunchedEffect(screenState.uiState) {
-        if (screenState.uiState is ConnectionUiState.Connected) {
-            navController.navigate("dashboard") {
+    val embeddedInCard = com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule.current
+    LaunchedEffect(screenState.uiState, embeddedInCard) {
+        // Continuous card: connecting updates this same card in place;
+        // never navigate away from the carousel.
+        if (!embeddedInCard && screenState.uiState is ConnectionUiState.Connected) {
+            navController.cardNavigate("dashboard") {
                 popUpTo("dashboard") { inclusive = false }
                 launchSingleTop = true
             }
@@ -173,7 +179,7 @@ fun ConnectionScreen(
                         ConnectedContent(
                             capability = uiState.capability,
                             onContinue = {
-                                navController.navigate("dashboard") {
+                                navController.cardNavigate("dashboard") {
                                     popUpTo("dashboard") { inclusive = false }
                                     launchSingleTop = true
                                 }
@@ -209,8 +215,8 @@ fun ConnectionScreen(
         }
         if (!LocalEmbeddedModule.current) FloatingBackButton(
             onBack = {
-                if (!navController.popBackStack()) {
-                    navController.navigate(Routes.DASHBOARD)
+                if (!navController.cardBack()) {
+                    navController.cardNavigate(Routes.DASHBOARD)
                 }
             },
             modifier = Modifier

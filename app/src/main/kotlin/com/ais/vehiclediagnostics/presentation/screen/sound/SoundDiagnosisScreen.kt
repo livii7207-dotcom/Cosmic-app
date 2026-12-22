@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.sound
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -440,8 +443,8 @@ fun SoundDiagnosisScreen(
     ModuleScaffold(
         title = "Diagnose by Sound",
         subtitle = "ORION listens, then shows the part",
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION anything…"
     ) {
         Spacer(Modifier.height(14.dp))

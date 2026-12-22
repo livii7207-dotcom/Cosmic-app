@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.onboardkey
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -83,10 +86,10 @@ fun OnboardKeyGuideScreen(
                 Phase.PICTURES -> viewModel.previous()
                 Phase.PREP, Phase.PICK, Phase.FOUND, Phase.LOCKSMITH,
                 Phase.FEEDBACK, Phase.DONE -> viewModel.backToStart()
-                else -> navController.popBackStack()
+                else -> navController.cardBack()
             }
         },
-        onAskOrion = { navController.navigate("assistant") },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION about keys…"
     ) {
         when (state.phase) {
@@ -209,7 +212,7 @@ fun OnboardKeyGuideScreen(
                             "and now you know it wasn't a step you missed.")
                 }
                 Spacer(Modifier.height(20.dp))
-                PrimaryButton("Done") { navController.popBackStack() }
+                PrimaryButton("Done") { navController.cardBack() }
             }
             Phase.LOCKSMITH -> {
                 BigPicture("🛠️", "This one needs a locksmith", state.message)

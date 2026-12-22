@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.security
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,8 +84,8 @@ fun ImmobilizerHandshakeScreen(
             status?.isSupported == true -> status.statusSummary
             else -> "Not read yet"
         },
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION about the handshake…"
     ) {
         Spacer(Modifier.height(10.dp))
@@ -117,7 +120,7 @@ fun ImmobilizerHandshakeScreen(
                         "vehicle are required to read the handshake."
                 )
                 Spacer(Modifier.height(12.dp))
-                ServiceButton("Connect adapter") { navController.navigate("connection") }
+                ServiceButton("Connect adapter") { navController.cardNavigate("connection") }
             }
             else -> {
                 ModuleStatusRow(
@@ -212,7 +215,7 @@ fun ImmobilizerHandshakeScreen(
                     color = if (status.immoDTCs.isEmpty()) CosmicTokens.Green
                     else CosmicTokens.Amber,
                     onClick = if (status.immoDTCs.isNotEmpty()) {
-                        { navController.navigate("clearimmofaults") }
+                        { navController.cardNavigate("clearimmofaults") }
                     } else null
                 )
                 if (state.aiExplanation.isNotBlank()) {
@@ -248,8 +251,8 @@ fun ClearImmobilizerFaultsScreen(
             state.debugBuild -> "Connect adapter to run for real"
             else -> "Stored immobilizer faults"
         },
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION about immobilizer faults…"
     ) {
         Spacer(Modifier.height(10.dp))
@@ -341,8 +344,8 @@ fun ResetAntiTheftScreen(
             state.debugBuild -> "Connect adapter to run for real"
             else -> "Anti-theft reset routine"
         },
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION about anti-theft reset…"
     ) {
         Spacer(Modifier.height(10.dp))
@@ -461,8 +464,8 @@ fun ReadKeyCodeScreen(
         title = "Read Key Code (PIN/SKC)",
         subtitle = if (!state.adapterConnected) "Connect adapter — no sample codes"
         else "Read-only · UDS adapter",
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Ask ORION about key codes…"
     ) {
         Spacer(Modifier.height(10.dp))

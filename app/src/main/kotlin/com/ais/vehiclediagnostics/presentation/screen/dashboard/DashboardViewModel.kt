@@ -106,9 +106,16 @@ class DashboardViewModel @Inject constructor(
                 // "No OBD adapter connected" on every launch and put
                 // a scan-failed banner on the home screen.
                 if (connected && !wasConnected) {
+                    // Vehicle identity/live values only. A vehicle scan
+                    // starts only when Liv taps Run scan in its card —
+                    // never automatically on connect/centre/expand.
                     fetchVehicleInfo()
-                    performFullScan()
                     readLiveValues()
+                }
+                if (!connected && wasConnected) {
+                    // Never show stale live values as if live. Saved
+                    // scan report stays, labelled saved in its card.
+                    _uiState.update { it.copy(liveValues = emptyMap()) }
                 }
                 wasConnected = connected
             }

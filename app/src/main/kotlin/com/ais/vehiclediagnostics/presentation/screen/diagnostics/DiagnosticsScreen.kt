@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.diagnostics
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -122,8 +125,8 @@ fun DiagnosticsScreen(
             // Scan Complete carries its own pill/title/subtitle (Liv's
             // image) — no duplicate "Vehicle Scan" header above it.
             showHeader = !scanDoneOuter,
-            onBack = { navController.popBackStack() },
-            onAskOrion = { navController.navigate("assistant") },
+            onBack = { navController.cardBack() },
+            onAskOrion = { navController.cardNavigate("assistant") },
             orionHint = firstCode?.let { "Ask ORION about $it…" }
                 ?: "Ask ORION anything…"
         ) {
@@ -162,6 +165,12 @@ fun DiagnosticsScreen(
                     ringTop = "Scanning"
                     ringBottom = "reading codes"
                     ringColors = listOf(CosmicTokens.AccentViolet, CosmicTokens.AccentCyan)
+                }
+                result == null && !state.adapterConnected -> {
+                    ringFraction = 0f
+                    ringTop = "—"
+                    ringBottom = "adapter needed"
+                    ringColors = listOf(CosmicTokens.Amber, CosmicTokens.Amber)
                 }
                 result == null -> {
                     ringFraction = 0f
@@ -207,7 +216,7 @@ fun DiagnosticsScreen(
 
             GradientPrimaryButton(
                 onClick = { viewModel.performScan() },
-                enabled = !state.isScanning,
+                enabled = !state.isScanning && state.adapterConnected,
                 modifier = Modifier.fillMaxWidth().height(60.dp)
             ) {
                 Icon(
@@ -219,6 +228,7 @@ fun DiagnosticsScreen(
                 Text(
                     when {
                         state.isScanning -> "Scanning…"
+                        !state.adapterConnected -> "Connect adapter to scan"
                         result == null -> "Run scan"
                         else -> "Scan again"
                     },
@@ -249,9 +259,18 @@ fun DiagnosticsScreen(
             if (result == null && !state.isScanning && state.error == null) {
                 Spacer(Modifier.height(CosmicTokens.CardGap))
                 ModuleStatusRow(
-                    title = "Ready",
-                    detail = "No scan yet",
-                    color = CosmicTokens.AccentCyan
+                    title = if (state.adapterConnected) "Ready" else "Adapter disconnected",
+                    detail = if (state.adapterConnected) "No scan yet — tap Run scan"
+                        else "Plug in the adapter, ignition on, connect it — then scan",
+                    color = if (state.adapterConnected) CosmicTokens.AccentCyan else CosmicTokens.Amber
+                )
+            }
+            if (result != null && !state.adapterConnected && !state.isScanning) {
+                Spacer(Modifier.height(CosmicTokens.CardGap))
+                ModuleStatusRow(
+                    title = "Saved report",
+                    detail = "Adapter disconnected — this is your last scan, not live",
+                    color = CosmicTokens.Amber
                 )
             }
 
@@ -262,7 +281,7 @@ fun DiagnosticsScreen(
                 title = "Diagnose by Sound",
                 detail = "Record the noise — ORION listens and shows the part",
                 color = CosmicTokens.Amber,
-                onClick = { navController.navigate("sounddiagnosis") }
+                onClick = { navController.cardNavigate("sounddiagnosis") }
             )
 
             }

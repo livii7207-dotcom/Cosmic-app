@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.payperkey
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.compose.foundation.background
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -94,7 +97,7 @@ fun PayPerKeyScreen(
         AISTopBar(
             title = "Program a Key",
             subtitle = "Free test mode — no charge, no credit",
-            onBackClick = { navController.popBackStack() }
+            onBackClick = { navController.cardBack() }
         )
 
         Column(
@@ -144,7 +147,7 @@ fun PayPerKeyScreen(
             // Legal, before any programming: terms, privacy and the
             // key-programming risks, in plain English.
             OutlinedButton(
-                onClick = { navController.navigate(Routes.LEGAL) },
+                onClick = { navController.cardNavigate(Routes.LEGAL) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -409,7 +412,7 @@ fun PayPerKeyScreen(
                                 shape = RoundedCornerShape(12.dp)
                             ) { Text("Retry", color = AISBlue) }
                             OutlinedButton(
-                                onClick = { navController.navigate(Routes.ASSISTANT) },
+                                onClick = { navController.cardNavigate(Routes.ASSISTANT) },
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) { Text("Ask ORION", color = AISBlue) }
@@ -444,7 +447,7 @@ fun PayPerKeyScreen(
         KeyReadyScreen(
             keyTypeLabel = if (state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START) "Smart Fob" else "Transponder Key",
             creditsLeft = state.keyCredits,
-            onDone = { viewModel.dismissKeyReady(); navController.popBackStack() },
+            onDone = { viewModel.dismissKeyReady(); navController.cardBack() },
             onAnother = { viewModel.dismissKeyReady() }
         )
     }

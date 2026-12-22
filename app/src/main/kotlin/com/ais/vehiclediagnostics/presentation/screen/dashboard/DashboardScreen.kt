@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -56,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.setValue
@@ -71,6 +73,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -113,6 +120,14 @@ import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
 import com.ais.vehiclediagnostics.presentation.screen.profile.ProfileScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
 import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
+import com.ais.vehiclediagnostics.presentation.screen.payperkey.PayPerKeyScreen
+import com.ais.vehiclediagnostics.presentation.screen.onboardkey.OnboardKeyGuideScreen
+import com.ais.vehiclediagnostics.presentation.screen.sound.SoundDiagnosisScreen
+import com.ais.vehiclediagnostics.presentation.screen.keyvault.KeyVaultScreen
+import com.ais.vehiclediagnostics.presentation.screen.legal.LegalScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.ClearImmobilizerFaultsScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.ResetAntiTheftScreen
+import com.ais.vehiclediagnostics.presentation.screen.security.ReadKeyCodeScreen
 import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlinx.coroutines.launch
@@ -219,8 +234,16 @@ fun DashboardScreen(
     val motionOn = motionEnabled()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val modules = remember { HomeModule.entries }
+    val allModules = remember { HomeModule.entries }
+    // Liv: once the adapter connects, the Connect Adapter card goes
+    // away from the carousel. It reappears on disconnect, same place.
+    // Its ViewModel/state live on, so nothing resets.
+    val modules = if (uiState.isConnected) allModules - HomeModule.CONNECT else allModules
     val count = modules.size
+    // Realtime reflection layers: each card records its live interface
+    // into its layer; the floor reflection draws that same layer
+    // mirrored, so the reflection matches the card content live.
+    val cardLayers = remember { mutableMapOf<HomeModule, GraphicsLayer>() }
 
     val carouselPos = remember { Animatable(0f) }
     // Notification tap lands on the payoff: scan/key/vin/live/connect extra.
@@ -251,8 +274,22 @@ fun DashboardScreen(
         }
     }
     // Bug #1 fix: drive top HUD strictly from snappedIndex (never raw float)
-    val snappedIndex by remember {
+    val snappedIndex by remember(count) {
         derivedStateOf { snappedModuleIndex(carouselPos.value, count) }
+    }
+    // Preserve carousel position when Connect leaves/returns: keep the
+    // same card centred (or its nearest neighbour if Connect was centred).
+    var prevModules by remember { mutableStateOf(modules) }
+    LaunchedEffect(modules) {
+        if (prevModules != modules) {
+            val centred = prevModules.getOrNull(snappedModuleIndex(carouselPos.value, prevModules.size))
+            val target = centred?.takeIf { it in modules }
+                ?: prevModules.dropWhile { it != centred }.firstOrNull { it in modules }
+                ?: modules.first()
+            carouselPos.snapTo(modules.indexOf(target).toFloat())
+            if (expandedModule == HomeModule.CONNECT && uiState.isConnected) expandedModule = null
+            prevModules = modules
+        }
     }
     var voiceStartSignal by remember { mutableStateOf(0) }
     var orionContextModule by remember { mutableStateOf<HomeModule?>(null) }
@@ -288,6 +325,72 @@ fun DashboardScreen(
         if (restore) returnModule?.let { lastExpandedModule = it; expandedModule = it }
         returnModule = null
     }
+    // Anything tapped inside any card stays inside that card: card
+    // screens receive this NavController, whose navigate() opens the
+    // feature as a sub-view inside the same expanded card (or expands
+    // the matching card), and whose popBackStack() returns to that
+    // card's main interface. It never reaches the legacy page graph.
+    var cardSubRoutes by remember { mutableStateOf<Map<HomeModule, String>>(emptyMap()) }
+    fun expandModule(m: HomeModule) {
+        if (m !in modules) return
+        isOrionExpanded = false
+        lastExpandedModule = m; expandedModule = m
+    }
+    fun handleCardRoute(route: String) {
+        val r = route.substringBefore("?").substringBefore("/")
+        when (r) {
+            "assistant" -> openOrion()
+            "dashboard" -> expandedModule = null
+            "vinscan" -> expandModule(HomeModule.VIN_SEARCH)
+            "security" -> expandModule(HomeModule.PROGRAM_KEY)
+            "connection" -> if (!uiState.isConnected) expandModule(HomeModule.CONNECT)
+            "diagnostics", "scan" -> expandModule(HomeModule.SCAN)
+            "livedata", "live" -> expandModule(HomeModule.LIVE_DATA)
+            "settings" -> expandModule(HomeModule.SETTINGS)
+            "profile" -> expandModule(HomeModule.PROFILE)
+            "keyvault", "payperkey", "onboardkey", "clearimmofaults",
+            "resetantitheft", "readkeycode", "handshake" -> {
+                expandModule(HomeModule.PROGRAM_KEY)
+                cardSubRoutes = cardSubRoutes + (HomeModule.PROGRAM_KEY to r)
+            }
+            "sounddiagnosis", "emissions" -> {
+                expandModule(HomeModule.SCAN)
+                cardSubRoutes = cardSubRoutes + (HomeModule.SCAN to r)
+            }
+            else -> {
+                // Legal and anything else: sub-view inside the card
+                // Liv is already in; never a separate old page.
+                val m = expandedModule ?: modules[snappedIndex]
+                expandModule(m)
+                cardSubRoutes = cardSubRoutes + (m to r)
+            }
+        }
+    }
+    fun handleCardBack() {
+        val m = expandedModule
+        if (m != null && cardSubRoutes.containsKey(m)) {
+            cardSubRoutes = cardSubRoutes - m
+        } else if (m != null) {
+            // Collapse staying centred on this exact card.
+            val idx = modules.indexOf(m)
+            if (idx >= 0) scope.launch {
+                carouselPos.snapTo(carouselPos.value + wrappedOffset(idx, carouselPos.value, count))
+            }
+            expandedModule = null
+        }
+    }
+    val cardRouteHandler = androidx.compose.runtime.rememberUpdatedState { route: String -> handleCardRoute(route) }
+    val cardBackHandler = androidx.compose.runtime.rememberUpdatedState { handleCardBack() }
+    DisposableEffect(Unit) {
+        com.ais.vehiclediagnostics.presentation.components.CardNavigationBridge.navigate =
+            { route -> cardRouteHandler.value(route) }
+        com.ais.vehiclediagnostics.presentation.components.CardNavigationBridge.back =
+            { cardBackHandler.value() }
+        onDispose {
+            com.ais.vehiclediagnostics.presentation.components.CardNavigationBridge.navigate = null
+            com.ais.vehiclediagnostics.presentation.components.CardNavigationBridge.back = null
+        }
+    }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val dockHeight by animateDpAsState(if (imeVisible) 100.dp else 132.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
 
@@ -298,9 +401,23 @@ fun DashboardScreen(
         if (!isOrionExpanded) { kotlinx.coroutines.delay(450); grabOffset.snapTo(0f) }
     }
 
+    LaunchedEffect(expandedModule) {
+        // The expanded card IS the carousel card grown in place, so the
+        // carousel centres on it; collapsing leaves it exactly there.
+        expandedModule?.let { m ->
+            if (m !in modules) return@let
+            val delta = wrappedOffset(modules.indexOf(m), carouselPos.value, count)
+            if (abs(delta) > 0.01f) {
+                carouselPos.animateTo(
+                    targetValue = carouselPos.value + delta,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f)
+                )
+            }
+        }
+    }
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
-            expandedModule != null -> expandedModule = null
+            expandedModule != null -> handleCardBack()
             isOrionExpanded -> closeOrion()
         }
     }
@@ -391,6 +508,7 @@ fun DashboardScreen(
 
     fun centreOnModule(module: HomeModule) {
         val targetIdx = modules.indexOf(module)
+        if (targetIdx < 0) return
         val delta = wrappedOffset(targetIdx, carouselPos.value, count)
         scope.launch {
             carouselPos.animateTo(
@@ -470,21 +588,10 @@ fun DashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(carouselH)
-                        .graphicsLayer {
-                            // Expanded: carousel shrinks only a little and
-                            // blurs, so the SIDE cards stay visible blurred
-                            // behind the slab edges (concept image).
-                            val sc = 1f - 0.12f * backdrop
-                            scaleX = sc; scaleY = sc
-                            alpha = 1f - 0.30f * backdrop
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop > 0.01f) {
-                                val r = 16f * backdrop
-                                renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                    r, r, android.graphics.Shader.TileMode.CLAMP
-                                ).asComposeRenderEffect()
-                            }
-                        }
-                        .pointerInput(count, isOrionExpanded) {
+                        .pointerInput(count, isOrionExpanded, expandedModule) {
+                            // While a card is expanded its live interface
+                            // owns touches; carousel drag resumes on collapse.
+                            if (expandedModule != null) return@pointerInput
                             val tracker = VelocityTracker()
                             detectHorizontalDragGestures(
                                 onDragStart = { tracker.resetTracking() },
@@ -529,6 +636,7 @@ fun DashboardScreen(
                         val reflAbs = abs(reflOffset)
                         CoverCardReflection(
                             module = module,
+                            layer = cardLayers[module],
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .offset(y = cardH / 2 + (-30.dp * (1f - p) - 8.dp * p) + 50.dp)
@@ -549,60 +657,135 @@ fun DashboardScreen(
                                 }
                         )
                     }
+                    // Liv continuous cards: every carousel card already
+                    // contains its actual live feature interface.
+                    // Expanding grows THAT card and reveals more of the
+                    // same interface — no separate expanded screen, no
+                    // duplicate UI, no navigation, no reset on collapse.
+                    val expandedW = (maxWidth - 52.dp).coerceAtLeast(homeCardW)
+                    val expandedH = (carouselH - 16.dp).coerceAtLeast(homeCardH)
                     for (idx in modules.indices) {
                         val module = modules[idx]
+                        key(module) {
+                        val freshLayer = rememberGraphicsLayer()
+                        val cardLayer = cardLayers.getOrPut(module) { freshLayer }
+                        val expandProgress by animateFloatAsState(
+                            targetValue = if (module == expandedModule) 1f else 0f,
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+                            label = "card_expand_${module.name}"
+                        )
+                        val ep = expandProgress.coerceIn(0f, 1f)
+                        val thisCardW = cardW + (expandedW - cardW) * ep
+                        val thisCardH = cardH + (expandedH - cardH) * ep
                         CoverCard(
                             module = module,
                             compact = p > 0.5f,
+                            expandProgress = ep,
+                            interactive = module == expandedModule,
+                            contentWidth = expandedW,
+                            contentHeight = expandedH,
                             badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
-                            titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
+                            onTapCard = {
+                                if (isOrionExpanded) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context)
+                                    if (module == (returnModule ?: orionContextModule)) {
+                                        closeOrion()
+                                    } else {
+                                        centreOnModule(module)
+                                        returnModule = null
+                                        isOrionExpanded = false
+                                        lastExpandedModule = module; expandedModule = module
+                                    }
+                                } else if (expandedModule != null) {
+                                    // Tap a peeking side card: collapse back
+                                    // to the carousel on the expanded card.
+                                    expandedModule?.let { centreOnModule(it) }
+                                    expandedModule = null
+                                } else {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
+                                        playTick(context); lastExpandedModule = module; expandedModule = module
+                                    } else {
+                                        centreOnModule(module)
+                                    }
+                                }
+                            },
+                            onDismissCard = {
+                                // Snap the carousel onto THIS card before
+                                // collapsing so swipe-down always lands
+                                // back on the same card.
+                                scope.launch {
+                                    carouselPos.snapTo(
+                                        carouselPos.value + wrappedOffset(idx, carouselPos.value, count)
+                                    )
+                                }
+                                expandedModule = null
+                            },
+                            reflectionLayer = cardLayer,
+                            recordReflection = abs(wrappedOffset(idx, carouselPos.value, count)) < 1.85f && p < 0.5f,
                             modifier = Modifier
-                                .width(cardW)
-                                .height(cardH)
-                                .zIndex(10f - abs(wrappedOffset(idx, carouselPos.value, count)))
+                                .width(thisCardW)
+                                .height(thisCardH)
+                                .zIndex(if (ep > 0.01f) 25f else 10f - abs(wrappedOffset(idx, carouselPos.value, count)))
                                 .graphicsLayer {
                                     clip = false
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    val sc = 1f // all home cards same size; smaller only as tap-expand backdrop
-                                    translationX = offset * stepPx
-                                    translationY = (1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p
-                                    scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
+                                    translationX = offset * stepPx * (1f - ep)
+                                    translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p) * (1f - ep)
+                                    val arrival = 0.94f + 0.06f * homeArrival
+                                    // Side cards shrink/blur behind the
+                                    // expanded card; the expanded card
+                                    // itself never blurs or fades.
+                                    val sideShrink = 1f - 0.12f * backdrop * (1f - ep)
+                                    scaleX = arrival * sideShrink; scaleY = arrival * sideShrink
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
-                                    // Expanded module's home card is GONE behind
-                                    // its slab: fades out fast (before the slab
-                                    // finishes expanding) so no unblurred centre
-                                    // ghost ever shows through. Side cards stay
-                                    // centred, blurred, peeking at the edges.
-                                    val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
-                                    alpha = (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade
-                                    rotationY = (-offset * 26f).coerceIn(-32f, 32f); cameraDistance = 16f * density; shadowElevation = 14f; ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
+                                    rotationY = (-offset * 26f).coerceIn(-32f, 32f) * (1f - ep); cameraDistance = 16f * density; shadowElevation = 14f; ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop > 0.01f && ep < 0.99f) {
+                                        val r = 16f * backdrop * (1f - ep)
+                                        if (r > 0.1f) renderEffect = android.graphics.RenderEffect.createBlurEffect(
+                                            r, r, android.graphics.Shader.TileMode.CLAMP
+                                        ).asComposeRenderEffect()
+                                    }
                                 }
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    if (isOrionExpanded) {
-                                        // Dock tap = one sweep: centre + close chat +
-                                        // open that card (or restore the same card).
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context)
-                                        if (module == (returnModule ?: orionContextModule)) {
-                                            closeOrion()
-                                        } else {
-                                            centreOnModule(module)
-                                            returnModule = null
-                                            isOrionExpanded = false
-                                            lastExpandedModule = module; expandedModule = module
-                                        }
-                                    } else {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
-                                            playTick(context); lastExpandedModule = module; expandedModule = module
-                                        } else {
-                                            centreOnModule(module)
+                        ) {
+                            CompositionLocalProvider(LocalEmbeddedModule provides true) {
+                                Box(Modifier.fillMaxSize()) {
+                                    when (module) {
+                                        HomeModule.SCAN -> DiagnosticsScreen(navController = navController)
+                                        HomeModule.CONNECT -> ConnectionScreen(navController = navController, viewModel = connectionViewModel)
+                                        HomeModule.PROGRAM_KEY -> SecurityScreen(navController = navController)
+                                        HomeModule.LIVE_DATA -> LiveDataScreen(navController = navController)
+                                        HomeModule.VIN_SEARCH -> VinScanScreen(navController = navController)
+                                        HomeModule.SETTINGS -> SettingsScreen(navController = navController)
+                                        HomeModule.PROFILE -> ProfileScreen()
+                                    }
+                                    // Sub-feature pulls up INSIDE the same
+                                    // card, over the main interface (which
+                                    // stays composed, state preserved).
+                                    val subRoute = cardSubRoutes[module]
+                                    if (subRoute != null) {
+                                        Box(
+                                            Modifier.fillMaxSize()
+                                                .background(Brush.verticalGradient(listOf(Color(0xFF12151C), Color(0xFF080A0E))))
+                                        ) {
+                                            when (subRoute) {
+                                                "keyvault" -> KeyVaultScreen(navController)
+                                                "payperkey" -> PayPerKeyScreen(navController)
+                                                "onboardkey" -> OnboardKeyGuideScreen(navController)
+                                                "clearimmofaults" -> ClearImmobilizerFaultsScreen(navController)
+                                                "resetantitheft" -> ResetAntiTheftScreen(navController)
+                                                "readkeycode" -> ReadKeyCodeScreen(navController)
+                                                "sounddiagnosis" -> SoundDiagnosisScreen(navController)
+                                                "legal" -> LegalScreen(navController)
+                                                else -> LegalScreen(navController)
+                                            }
                                         }
                                     }
                                 }
-                        )
+                            }
+                        }
+                        }
                     }
                 }
 
@@ -687,52 +870,9 @@ fun DashboardScreen(
             }
         }
 
-        // Tap-outside dismiss scrim between dimmed carousel and spatial floating card
-        if (expandedModule != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.04f * backdropProgress))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { expandedModule?.let { centreOnModule(it) }; expandedModule = null }
-                    )
-            )
-        }
-
-        // Bug #3 fix: Render ACTUAL live screen composable directly inside SpatialFloatingCard
-        AnimatedVisibility(
-            visible = expandedModule != null,
-            enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 300f)) + scaleIn(spring(dampingRatio = 0.68f, stiffness = 220f), initialScale = 0.78f) + slideInVertically(spring(dampingRatio = 0.70f, stiffness = 220f)) { it / 7 },
-            exit = fadeOut(spring(dampingRatio = 0.90f, stiffness = 380f)) + scaleOut(spring(dampingRatio = 0.86f, stiffness = 340f), targetScale = 0.80f) + slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it / 7 },
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                // 26dp sides: blurred side cards peek out from behind the slab edges.
-                .padding(start = 26.dp, end = 26.dp, top = 108.dp, bottom = 84.dp)
-        ) {
-            val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
-            SpatialFloatingCard(
-                accentColor = if (module == HomeModule.SCAN) activeAccent else module.accent,
-                onDismiss = { centreOnModule(module); expandedModule = null },
-                modifier = Modifier.fillMaxSize()
-            ) {
-                CompositionLocalProvider(LocalEmbeddedModule provides true) {
-                when (module) {
-                    HomeModule.SCAN -> DiagnosticsScreen(navController = navController)
-                    HomeModule.CONNECT -> ConnectionScreen(navController = navController, viewModel = connectionViewModel)
-                    HomeModule.PROGRAM_KEY -> SecurityScreen(navController = navController)
-                    HomeModule.LIVE_DATA -> LiveDataScreen(navController = navController)
-                    HomeModule.VIN_SEARCH -> VinScanScreen(navController = navController)
-                    HomeModule.SETTINGS -> SettingsScreen(navController = navController)
-                    HomeModule.PROFILE -> ProfileScreen()
-                }
-                }
-            }
-        }
+        // No separate expanded slab/scrim: the tapped carousel card
+        // itself grows in place above (same live interface), side
+        // cards peek blurred behind it, gauge/pill stay forward.
 
         // Top glowing curved gauge arc + non-overlapping AnimatedContent 3-stat strip
         SlimOrbitalGaugeArc(
@@ -804,7 +944,7 @@ private fun rememberCardArtwork(module: HomeModule): android.graphics.Bitmap? {
  * side cards reflect on the same floor and nothing pops while swiping.
  */
 @Composable
-private fun CoverCardReflection(module: HomeModule, modifier: Modifier = Modifier) {
+private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val resId = remember(module.drawableName) {
         resolveCardDrawableRes(context, module.drawableName)
@@ -812,7 +952,23 @@ private fun CoverCardReflection(module: HomeModule, modifier: Modifier = Modifie
     val artworkBitmap = rememberCardArtwork(module)
     Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, module.accent.copy(alpha = 0.18f), RoundedCornerShape(14.dp))) {
         val reflBmp = artworkBitmap
+        val liveLayer = layer?.takeIf { it.size.width > 0 && it.size.height > 0 }
+        if (liveLayer != null) {
+            // Mirrored live card content, updated every frame the card
+            // records. Bottom slice of the card reflects on the floor.
+            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 0.42f }) {
+                drawIntoCanvas { canvas ->
+                    canvas.save()
+                    canvas.translate(0f, liveLayer.size.height.toFloat())
+                    canvas.scale(1f, -1f)
+                    drawLayer(liveLayer)
+                    canvas.restore()
+                }
+            }
+        }
         when {
+            liveLayer != null -> Box(Modifier.fillMaxSize())
+
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
                 contentDescription = null,
@@ -837,26 +993,46 @@ private fun CoverCardReflection(module: HomeModule, modifier: Modifier = Modifie
 }
 
 /**
- * Bug #2 & #6 fix:
- * - Card title centered at TOP using CosmicCardTitleStyle (ExtraBold Italic 22.sp white)
- * - Accent-tinted subtitle centered right below
- * - 3D hero PNG (ContentScale.Fit, zero clipping) filling center/bottom cleanly
+ * Liv continuous card: the card contains its ACTUAL live feature
+ * interface at all times (no icon). Collapsed, the same interface is
+ * scaled down and clipped — expanding grows the card and reveals more
+ * of it until it is full-size and interactive. Same composition, same
+ * ViewModels, same scroll/camera/connection state; collapsing never
+ * resets the feature. Title words sit on the glass while collapsed
+ * and fade out as the card expands (no repeated title inside).
  */
 @Composable
 private fun CoverCard(
     module: HomeModule,
     compact: Boolean,
+    expandProgress: Float,
+    interactive: Boolean,
+    contentWidth: androidx.compose.ui.unit.Dp,
+    contentHeight: androidx.compose.ui.unit.Dp,
     badge: String? = null,
-    titleAlpha: () -> Float = { 1f },
-    modifier: Modifier = Modifier
+    onTapCard: () -> Unit,
+    onDismissCard: () -> Unit,
+    reflectionLayer: GraphicsLayer? = null,
+    recordReflection: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
-    val context = LocalContext.current
-    val resId = remember(module.drawableName) {
-        resolveCardDrawableRes(context, module.drawableName)
-    }
-    val artworkBitmap = rememberCardArtwork(module)
-
-    Box(modifier = modifier) {
+    val ep = expandProgress.coerceIn(0f, 1f)
+    val scope = rememberCoroutineScope()
+    val dragY = remember { Animatable(0f) }
+    Box(
+        modifier = modifier
+            .graphicsLayer { translationY = dragY.value.coerceAtLeast(0f) }
+            .then(
+                // Record the live card so its floor reflection matches
+                // the real content in real time (same composition,
+                // drawn mirrored below — never a duplicate interface).
+                if (recordReflection && reflectionLayer != null) Modifier.drawWithContent {
+                    reflectionLayer.record { this@drawWithContent.drawContent() }
+                    drawLayer(reflectionLayer)
+                } else Modifier
+            )
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -864,93 +1040,110 @@ private fun CoverCard(
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
                 .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
-        // Icon artwork sits WHOLE inside the card with breathing room on
-        // every side (Liv target): Fit, never Crop, so nothing is cut off
-        // at the card edges now the cards are shorter/wider. Its own edges
-        // alpha-fade into the glass so no image rectangle/border shows.
-        // Title words sit directly on glass — no scrim box, divider, or
-        // border around the words.
-        val bmp = artworkBitmap
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(if (compact) 0.78f else 0.80f)
-                .padding(
-                    // Liv: icons a bit bigger, still WHOLE inside the
-                    // card with breathing room, never cut off or
-                    // edge to edge.
-                    horizontal = if (compact) 10.dp else 20.dp,
-                    vertical = if (compact) 4.dp else 8.dp
-                )
-        ) {
-        when {
-            resId != 0 -> {
-                val painter = painterResource(id = resId)
-                val intrinsic = painter.intrinsicSize
-                val aspect = if (intrinsic.width > 0f && intrinsic.height > 0f &&
-                    intrinsic.width.isFinite() && intrinsic.height.isFinite()
-                ) intrinsic.width / intrinsic.height else null
-                Image(
-                    painter = painter,
-                    contentDescription = module.title,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize().fadeArtEdges(aspect)
-                )
+            // Live interface laid out ONCE at expanded size, scaled to
+            // the card's current width and clipped. As the card grows
+            // the scale rises to 1 and more of the interface reveals.
+            BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))) {
+                val scale = if (contentWidth.value > 0f) (maxWidth / contentWidth).coerceIn(0.05f, 1f) else 1f
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .requiredSize(contentWidth, contentHeight)
+                        .graphicsLayer {
+                            scaleX = scale; scaleY = scale
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            // Collapsed interface sits under the title
+                            // words; it rises into place as it expands.
+                            translationY = (if (compact) 34f else 64f) * (1f - ep)
+                        }
+                ) { content() }
             }
-            bmp != null -> Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = module.title,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-                    .fadeArtEdges(bmp.width.toFloat() / bmp.height.toFloat())
-            )
-            else -> Box(Modifier.fillMaxSize())
-        }
-        }
-        // Diagonal glass sheen over the faded art (exact home image).
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.08f), Color.Transparent, module.accent.copy(alpha=0.08f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                
-                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 9.dp else 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = module.title,
-                style = CosmicCardTitleStyle.copy(
-                    color = Color.White,
-                    fontSize = if (compact) 14.sp else 24.sp,
-                    lineHeight = if (compact) 17.sp else 28.sp,
-                    shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
-                ),
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (!compact) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = module.subtitle,
-                    color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+            // Diagonal glass sheen (exact home image), fades as the
+            // interface becomes fully interactive.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - ep }
+                .background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.08f), Color.Transparent, module.accent.copy(alpha=0.08f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
+            // Title words directly on glass, collapsed only.
+            if (ep < 0.98f) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = (1f - ep * 1.6f).coerceIn(0f, 1f) }
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                        .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 9.dp else 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = module.title,
+                        style = CosmicCardTitleStyle.copy(
+                            color = Color.White,
+                            fontSize = if (compact) 14.sp else 24.sp,
+                            lineHeight = if (compact) 17.sp else 28.sp,
+                            shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
+                        ),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!compact) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = module.subtitle,
+                            color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+            if (!badge.isNullOrBlank() && ep < 0.5f) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 6.dp else 14.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.72f)).border(1.dp, module.accent.copy(alpha=0.65f), CircleShape).padding(horizontal=10.dp, vertical=4.dp)) {
+                    Text(badge, color=Color.White, fontSize=if (compact) 10.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
+                }
+            }
+            // Collapsed/dock/side: one tap target over the live
+            // interface (centre it, expand it, or collapse back).
+            if (!interactive) {
+                Box(
+                    Modifier.fillMaxSize().clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onTapCard
+                    )
                 )
             }
-        }
-        if (!badge.isNullOrBlank()) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 6.dp else 14.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.72f)).border(1.dp, module.accent.copy(alpha=0.65f), CircleShape).padding(horizontal=10.dp, vertical=4.dp)) {
-                Text(badge, color=Color.White, fontSize=if (compact) 10.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
+            // Expanded: grabber swipe-down dismisses the same card back
+            // into the carousel, carousel left on this card.
+            if (ep > 0.5f) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(32.dp)
+                        .pointerInput(module) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragY.value > 150f) {
+                                        onDismissCard()
+                                        scope.launch { kotlinx.coroutines.delay(450); dragY.snapTo(0f) }
+                                    } else {
+                                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
+                                }
+                            ) { change, dragAmount ->
+                                change.consume()
+                                scope.launch { dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f)) }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.width(52.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))
+                }
             }
-        }
         }
     }
 }

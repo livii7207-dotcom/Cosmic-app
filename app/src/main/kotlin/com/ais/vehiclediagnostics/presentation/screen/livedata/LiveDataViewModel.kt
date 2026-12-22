@@ -3,6 +3,8 @@ package com.ais.vehiclediagnostics.presentation.screen.livedata
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,7 +19,8 @@ data class LiveDataUiState(
     val isStreaming: Boolean = false,
     val vehicleInfo: VehicleInfo = VehicleInfo(),
     val adapterCapability: AdapterCapability = AdapterCapability(),
-    val displayMode: LiveDataDisplayMode = LiveDataDisplayMode.GAUGES
+    val displayMode: LiveDataDisplayMode = LiveDataDisplayMode.GAUGES,
+    val adapterConnected: Boolean = false
 ) {
     companion object {
         val defaultPIDs = setOf(
@@ -36,7 +39,8 @@ enum class LiveDataDisplayMode { GAUGES, LIST, GRAPH }
 @HiltViewModel
 class LiveDataViewModel @Inject constructor(
     private val obdRepository: OBDRepository,
-    private val autonomousEngine: AutonomousAIEngine
+    private val autonomousEngine: AutonomousAIEngine,
+    private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LiveDataUiState())
@@ -47,10 +51,23 @@ class LiveDataViewModel @Inject constructor(
     private var streamJob: Job? = null
 
     init {
-        startStreaming()
+        viewModelScope.launch {
+            activeOBDManager.connectionState.collect { state ->
+                val connected = state is ConnectionState.Connected
+                _uiState.update {
+                    it.copy(
+                        adapterConnected = connected,
+                        activeParameters = if (connected) it.activeParameters else emptyMap(),
+                        isStreaming = if (connected) it.isStreaming else false
+                    )
+                }
+                if (connected) startStreaming() else { streamJob?.cancel(); streamJob = null }
+            }
+        }
     }
 
     fun startStreaming() {
+        if (!_uiState.value.adapterConnected) return
         if (streamJob?.isActive == true) return
         _uiState.update { it.copy(isStreaming = true) }
 

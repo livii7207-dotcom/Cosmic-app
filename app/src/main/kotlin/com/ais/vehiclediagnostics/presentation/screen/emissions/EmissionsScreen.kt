@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.emissions
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +40,7 @@ fun EmissionsScreen(
             AISTopBar(
                 title = "Emissions & Readiness",
                 subtitle = "OBD-II readiness monitors",
-                onBackClick = { navController.popBackStack() },
+                onBackClick = { navController.cardBack() },
                 actions = {
                     IconButton(onClick = { viewModel.loadEmissionsStatus() }) {
                         Icon(Icons.Default.Refresh, "Refresh", tint = AISBlue)

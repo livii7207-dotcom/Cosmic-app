@@ -60,6 +60,32 @@ import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
 val LocalEmbeddedModule = compositionLocalOf { false }
 
 /**
+ * Liv continuous cards: while the carousel is on screen, every tap
+ * inside any card must stay inside that card. Dashboard installs
+ * these handlers; card screens call cardNavigate/cardBack instead of
+ * navController.navigate/popBackStack, so no tap can ever escape to
+ * a legacy standalone page. Outside the carousel (standalone routes)
+ * the bridge is empty and real navigation happens.
+ */
+object CardNavigationBridge {
+    @Volatile var navigate: ((String) -> Unit)? = null
+    @Volatile var back: (() -> Unit)? = null
+}
+
+fun androidx.navigation.NavController.cardNavigate(
+    route: String,
+    builder: androidx.navigation.NavOptionsBuilder.() -> Unit = {}
+) {
+    val handler = CardNavigationBridge.navigate
+    if (handler != null) handler(route) else navigate(route, builder)
+}
+
+fun androidx.navigation.NavController.cardBack(): Boolean {
+    val handler = CardNavigationBridge.back
+    return if (handler != null) { handler(); true } else popBackStack()
+}
+
+/**
  * Floating back button — always visible above scrolling content,
  * top-left, safe-area aware via the caller's modifier. Liv asked for
  * this so she never has to scroll back up to go back. One shared

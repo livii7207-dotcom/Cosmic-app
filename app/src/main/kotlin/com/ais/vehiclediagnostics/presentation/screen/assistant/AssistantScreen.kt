@@ -251,7 +251,7 @@ fun AssistantScreen(
                     }) { Text("PDF / documents") }
                     androidx.compose.material3.TextButton(onClick = {
                         showAttachMenu = false
-                        navController?.navigate("sounddiagnosis")
+                        (onEmbeddedRoute?.invoke("sounddiagnosis") ?: runCatching { navController?.navigate("sounddiagnosis") })
                     }) { Text("Diagnose by Sound — record the noise") }
                     androidx.compose.material3.TextButton(onClick = { showAttachMenu=false; toggleLiveView() }) { Text("Live camera") }
                     androidx.compose.material3.TextButton(onClick = { showAttachMenu=false; viewModel.sendMessage("Create a labeled diagram card in chat for: " + state.inputText.ifBlank { "the part we are discussing" }) }) { Text("Create diagram") }
@@ -283,7 +283,7 @@ fun AssistantScreen(
     // a connection with a local toggle and a "Vehicle diagnostics ready"
     // notification while no adapter was connected at all.
     val onConnectClick: () -> Unit = {
-        navController?.navigate("connection")
+        (onEmbeddedRoute?.invoke("connection") ?: runCatching { navController?.navigate("connection") })
     }
 
     // Suggestion chips — PROGRAM KEY opens the pay-per-key screen,
@@ -291,7 +291,7 @@ fun AssistantScreen(
     val onSuggestionClick: (String) -> Unit = { suggestion ->
         when (suggestion) {
             "More detail" -> viewModel.moreDetail()
-            "PROGRAM KEY" -> navController?.navigate("payperkey")
+            "PROGRAM KEY" -> (onEmbeddedRoute?.invoke("payperkey") ?: runCatching { navController?.navigate("payperkey") })
             else -> if (contextChips.contains(suggestion)) viewModel.sendMessage(suggestion) else viewModel.selectFloatingSuggestion(suggestion)
         }
     }

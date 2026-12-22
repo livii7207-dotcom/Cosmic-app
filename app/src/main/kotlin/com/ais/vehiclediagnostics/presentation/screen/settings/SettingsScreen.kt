@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.presentation.screen.settings
 
+import com.ais.vehiclediagnostics.presentation.components.cardBack
+import com.ais.vehiclediagnostics.presentation.components.cardNavigate
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -109,8 +112,8 @@ fun SettingsScreen(
     ModuleScaffold(
         title = "Settings",
         subtitle = null,
-        onBack = { navController.popBackStack() },
-        onAskOrion = { navController.navigate("assistant") },
+        onBack = { navController.cardBack() },
+        onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = "Automotive Intelligence",
         showHeader = false
     ) {
@@ -160,7 +163,7 @@ fun SettingsScreen(
             onToggle = { toggle("adapter") }
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SettingsAction("Connect adapter") { navController.navigate("connection") }
+                SettingsAction("Connect adapter") { navController.cardNavigate("connection") }
                 if (state.isConnected) {
                     SettingsAction("Disconnect", SettingsSilver) {
                         viewModel.disconnect()
@@ -235,7 +238,7 @@ fun SettingsScreen(
                 color = CosmicTokens.TextSecondary, fontSize = 12.sp
             )
             Spacer(Modifier.height(10.dp))
-            SettingsAction("Scan VIN") { navController.navigate("vinscan") }
+            SettingsAction("Scan VIN") { navController.cardNavigate("vinscan") }
         }
         Spacer(Modifier.height(10.dp))
 
@@ -585,7 +588,7 @@ fun SettingsScreen(
             color = SettingsSilver,
             expanded = false,
             chevronRight = true,
-            onToggle = { navController.navigate(Routes.LEGAL) }
+            onToggle = { navController.cardNavigate(Routes.LEGAL) }
         ) {}
         Spacer(Modifier.height(10.dp))
 

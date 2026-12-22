@@ -8,6 +8,8 @@ import com.ais.vehiclediagnostics.data.local.SavedReport
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.data.ai.AutonomousAIEngine
 import com.ais.vehiclediagnostics.data.notifications.CosmicNotifications
+import com.ais.vehiclediagnostics.data.obd.ActiveOBDManager
+import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.power.CosmicWakeLock
 import com.ais.vehiclediagnostics.data.obd.VehicleDiscovery
@@ -32,7 +34,8 @@ data class DiagnosticsUiState(
     val isDiscovering: Boolean = false,
     val discoveryError: String? = null,
     val emissionsStatus: EmissionsStatus? = null,
-    val batteryVolts: Double? = null
+    val batteryVolts: Double? = null,
+    val adapterConnected: Boolean = false
 )
 
 enum class DTCTabType(val label: String) {
@@ -47,7 +50,8 @@ class DiagnosticsViewModel @Inject constructor(
     private val vehicleDiscovery: VehicleDiscovery,
     private val notifications: CosmicNotifications,
     private val wakeLock: CosmicWakeLock,
-    private val localStore: LocalStore
+    private val localStore: LocalStore,
+    private val activeOBDManager: ActiveOBDManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiagnosticsUiState())
@@ -56,8 +60,16 @@ class DiagnosticsViewModel @Inject constructor(
     val orbState = autonomousEngine.orbState
 
     init {
+        viewModelScope.launch {
+            activeOBDManager.connectionState.collect { state ->
+                _uiState.update { it.copy(adapterConnected = state is ConnectionState.Connected) }
+            }
+        }
         collectInsights()
-        performScan()
+        // Liv continuous cards: the Vehicle Scan interface now lives
+        // inside its carousel card at all times, so creating this
+        // ViewModel must NOT start a scan. Scanning starts only when
+        // Liv taps Run scan / Scan again in the card.
     }
 
     private fun collectInsights() {
@@ -71,6 +83,10 @@ class DiagnosticsViewModel @Inject constructor(
     }
 
     fun performScan(keepClearSuccess: Boolean = false) {
+        if (!_uiState.value.adapterConnected) {
+            _uiState.update { it.copy(error = "Connect an adapter and turn the ignition on, then run the scan.") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true, error = null,
                 clearSuccess = if (keepClearSuccess) it.clearSuccess else null) }

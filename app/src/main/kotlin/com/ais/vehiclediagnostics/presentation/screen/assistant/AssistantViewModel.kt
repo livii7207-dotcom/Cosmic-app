@@ -134,7 +134,7 @@ class AssistantViewModel @Inject constructor(
      */
     private var replyJob: kotlinx.coroutines.Job? = null
     fun stopThinking() {
-        engineRouter.cancelGeneration()
+        runCatching { engineRouter.cancelGeneration() }
         replyJob?.cancel(); replyJob = null
         _uiState.update { it.copy(isTyping = false, thinkingStatus = "") }
         _orbState.value = OrbState.IDLE
@@ -268,7 +268,7 @@ class AssistantViewModel @Inject constructor(
         // unconditionally, wiping a typed message that arrived via
         // the home sheet before this coroutine ran — leaving only the
         // greeting and endless thinking dots.
-        val threadKey = localStore.activeOrionThreadKey()
+        val threadKey = runCatching { localStore.activeOrionThreadKey() }.getOrDefault("GENERAL")
         refreshAutoFacts(threadKey)
         val restored = loadSavedChat(threadKey)
         _uiState.update { state ->
@@ -325,7 +325,7 @@ class AssistantViewModel @Inject constructor(
 
     /** Switch to the active car's thread when the VIN changes. */
     fun refreshThread() {
-        val key = localStore.activeOrionThreadKey()
+        val key = runCatching { localStore.activeOrionThreadKey() }.getOrNull() ?: return
         if (key == _uiState.value.threadKey) return
         refreshAutoFacts(key)
         val restored = loadSavedChat(key)
@@ -475,11 +475,11 @@ class AssistantViewModel @Inject constructor(
         if (text.startsWith("remember ", ignoreCase = true)) {
             val note = text.drop(9).trim().trimEnd('.')
             if (note.isNotBlank()) {
-                localStore.saveOrionFact(
+                runCatching { localStore.saveOrionFact(
                     com.ais.vehiclediagnostics.data.local.OrionMemoryFact(
                         id = "note-" + System.currentTimeMillis(),
                         threadKey = _uiState.value.threadKey,
-                        label = "Note", value = note))
+                        label = "Note", value = note)) }
                 _uiState.update { state -> state.copy(
                     inputText = "", isTyping = false,
                     messages = state.messages +
@@ -2080,14 +2080,14 @@ class AssistantViewModel @Inject constructor(
         _uiState.update {
             it.copy(voiceChatActive = true, isMuted = false, voiceCaption = "")
         }
-        voiceManager.startListening()
+        runCatching { voiceManager.startListening() }
     }
 
     /** Leave voice mode: cancel listening and speaking. */
     fun endVoiceChat() {
         _uiState.update { it.copy(voiceChatActive = false) }
-        voiceManager.cancelListening()
-        voiceManager.stopSpeaking()
+        runCatching { voiceManager.cancelListening() }
+        runCatching { voiceManager.stopSpeaking() }
     }
 
     /** Mic tap in chat: listening -> send what she said;
@@ -2095,11 +2095,11 @@ class AssistantViewModel @Inject constructor(
     fun micTap() {
         when {
             _uiState.value.voiceState.isSpeaking -> {
-                voiceManager.stopSpeaking()
+                runCatching { voiceManager.stopSpeaking() }
                 startVoiceChat()
             }
             _uiState.value.voiceState.inputState ==
-                VoiceInputState.LISTENING -> voiceManager.finishListening()
+                VoiceInputState.LISTENING -> runCatching { voiceManager.finishListening() }
             else -> startVoiceChat()
         }
     }
@@ -2109,12 +2109,12 @@ class AssistantViewModel @Inject constructor(
     fun voiceChatTap() {
         when {
             _uiState.value.voiceState.isSpeaking -> {
-                voiceManager.stopSpeaking()
-                voiceManager.startListening()
+                runCatching { voiceManager.stopSpeaking() }
+                runCatching { voiceManager.startListening() }
             }
             _uiState.value.voiceState.inputState == VoiceInputState.LISTENING ->
-                voiceManager.finishListening()
-            else -> voiceManager.startListening()
+                runCatching { voiceManager.finishListening() }
+            else -> runCatching { voiceManager.startListening() }
         }
     }
 
@@ -2123,7 +2123,7 @@ class AssistantViewModel @Inject constructor(
     }
 
     fun stopSpeaking() {
-        voiceManager.stopSpeaking()
+        runCatching { voiceManager.stopSpeaking() }
         _uiState.update { it.copy(speakingMessageId = null) }
     }
 
