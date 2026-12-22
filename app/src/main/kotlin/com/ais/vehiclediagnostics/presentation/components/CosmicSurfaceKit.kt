@@ -97,21 +97,24 @@ fun automotiveIntelligenceLabel(): AnnotatedString = buildAnnotatedString {
  */
 fun Modifier.brushedMetalGlass(
     accentColor: Color,
-    cornerRadius: Dp = 14.dp
+    cornerRadius: Dp = 14.dp,
+    // <1 = more transparent smoked glass (floating slab: carousel behind
+    // shows through, blurred). 1 = home-card density.
+    translucency: Float = 1f
 ): Modifier = this.drawWithCache {
     val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
     val baseFill = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF141821).copy(alpha = 0.82f),
-            Color(0xFF0A0D13).copy(alpha = 0.86f),
-            Color(0xFF05070B).copy(alpha = 0.90f)
+            Color(0xFF141821).copy(alpha = 0.72f * translucency),
+            Color(0xFF0A0D13).copy(alpha = 0.78f * translucency),
+            Color(0xFF05070B).copy(alpha = 0.84f * translucency)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)
     )
     val diagonalSheen = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.11f),
+            Color.White.copy(alpha = 0.15f),
             Color.Transparent,
             accentColor.copy(alpha = 0.08f),
             Color.Transparent
@@ -137,7 +140,7 @@ fun Modifier.brushedMetalGlass(
         var y = grainStep
         var idx = 0
         while (y < size.height) {
-            val alpha = if (idx % 3 == 0) 0.032f else 0.014f
+            val alpha = if (idx % 3 == 0) 0.045f else 0.02f
             drawLine(
                 color = Color.White.copy(alpha = alpha),
                 start = Offset(1f, y),
@@ -208,7 +211,7 @@ fun SpatialFloatingCard(
             .padding(horizontal = 0.dp, vertical = 6.dp)
             .graphicsLayer { translationY = dragY.value.coerceAtLeast(0f) }
             .clip(RoundedCornerShape(14.dp))
-            .brushedMetalGlass(accentColor = accentColor, cornerRadius = 14.dp)
+            .brushedMetalGlass(accentColor = accentColor, cornerRadius = 14.dp, translucency = 0.78f)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {

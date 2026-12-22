@@ -307,7 +307,7 @@ fun AssistantScreen(
             .fillMaxSize()
             .background(CosmicColors.background)
     ) {
-        if (!embedded) CosmicBackdrop(motionOn = true, modifier = Modifier.fillMaxSize())
+        if (!embedded) CosmicBackdrop(motionOn = motionEnabled(), modifier = Modifier.fillMaxSize())
             Column(modifier = Modifier.fillMaxSize()) {
             // No header/title — just the floating back button overlaid
             // below, always reachable while the chat scrolls.

@@ -468,7 +468,7 @@ fun DashboardScreen(
                         .graphicsLayer {
                             val sc = 1f - 0.20f * backdrop
                             scaleX = sc; scaleY = sc
-                            alpha = 1f - 0.55f * backdrop
+                            alpha = 1f - 0.38f * backdrop
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop > 0.01f) {
                                 val r = 14f * backdrop
                                 renderEffect = android.graphics.RenderEffect.createBlurEffect(
@@ -625,7 +625,7 @@ fun DashboardScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.12f * backdropProgress))
+                    .background(Color.Black.copy(alpha = 0.06f * backdropProgress))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
