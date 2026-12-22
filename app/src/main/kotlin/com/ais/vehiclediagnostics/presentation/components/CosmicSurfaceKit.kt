@@ -403,7 +403,7 @@ fun SlimOrbitalGaugeArc(
         // Deep gauge arc matching Liv's reference: peak ~5.5% from screen top,
         // ends ~17% down at the edges, dots inside the arc under the peak,
         // HUD strip directly below (~15.5%). 92dp canvas, not a flat 34dp line.
-        Box(modifier = Modifier.fillMaxWidth().height(108.dp + (62.dp - 108.dp) * slimF)) {
+        Box(modifier = Modifier.fillMaxWidth().height(76.dp + (50.dp - 76.dp) * slimF)) {
         Canvas(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -430,7 +430,7 @@ fun SlimOrbitalGaugeArc(
                         Color.Transparent
                     )
                 ),
-                style = Stroke(width = (22.dp + (12.dp - 22.dp) * slimF).toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = (16.dp + (10.dp - 16.dp) * slimF).toPx(), cap = StrokeCap.Round)
             )
 
             // Crisp metallic glowing curved hairline
@@ -459,7 +459,7 @@ fun SlimOrbitalGaugeArc(
                 val y = inv * inv * startY + 2f * inv * t * controlY + t * t * startY
                 val major = i % 5 == 0
                 val nearNeedle = abs(t - needleT) < 0.035f
-                val tickLen = (if (nearNeedle) 22.dp else if (major) 17.dp else 11.dp).toPx() * (1f - 0.38f * slimF)
+                val tickLen = (if (nearNeedle) 16.dp else if (major) 13.dp else 8.dp).toPx() * (1f - 0.38f * slimF)
                 val edgeFade = (1f - abs(t - 0.5f) * 1.65f).coerceIn(0.12f, 1f)
                 drawLine(
                     color = (if (major || nearNeedle) accent else Color.White)
@@ -504,7 +504,7 @@ fun SlimOrbitalGaugeArc(
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 54.dp + (28.dp - 54.dp) * slimF)
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 34.dp + (22.dp - 34.dp) * slimF)
         ) {
             repeat(3) { i -> val activeDot = ((snappedIndex % moduleCount) + moduleCount) % moduleCount % 3; Box(Modifier.size(if (i == activeDot) 8.dp else 7.dp).clip(CircleShape).background(if (i == activeDot) accent else Color.White.copy(alpha = 0.35f))) }
         }

@@ -410,26 +410,10 @@ fun DashboardScreen(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Top glowing curved gauge arc + non-overlapping AnimatedContent 3-stat strip
-            SlimOrbitalGaugeArc(
-                hudKey = if (isOrionExpanded && expandedModule == null) "ORION" else activeHudModule,
-                accentColor = activeAccent,
-                stats = activeStats,
-                carouselProgress = carouselPos.value,
-                snappedIndex = if (isOrionExpanded && expandedModule == null) snappedIndex else modules.indexOf(activeHudModule),
-                moduleCount = count,
-                pulse = faultPulse || batteryLow || pairFlash || connError != null,
-                sweepFraction = when {
-                    rpmNow != null -> (rpmNow / 7000.0).toFloat()
-                    voltsNow != null && voltsNow > 0 -> ((voltsNow - 9.0) / 7.0).toFloat()
-                    else -> null
-                },
-                alertDot = dtcNow.isNotEmpty(),
-                breathe = uiState.isConnected && !faultPulse,
-                onTap = if (errorText != null) ({ connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }) else null,
-                slim = orionProgress.coerceIn(0f, 1f),
-                modifier = Modifier.padding(top = 6.dp)
-            )
+            // Gauge+HUD render in the forward overlay below (above the
+            // expanded slab); this spacer reserves its exact layout height
+            // so carousel/chat positions do not move.
+            Spacer(Modifier.height(104.dp + (78.dp - 104.dp) * orionProgress.coerceIn(0f, 1f)))
             if (errorText != null && expandedModule == null) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(48.dp)
@@ -463,13 +447,13 @@ fun DashboardScreen(
                 // with mirrored reflection space below. Docked cards are
                 // sized directly with NO extra 0.72 shrink, so docked
                 // titles/art stay readable.
-                val homeCardW = (maxWidth * 0.55f).coerceIn(205.dp, 300.dp)
+                val homeCardW = (maxWidth * 0.58f).coerceIn(215.dp, 320.dp)
                 // maxHeight == carouselH at rest; using it keeps homeCardH stable
                 // while the dock animation shrinks carouselH (no mid-flight squash).
-                val homeCardH = (maxHeight * 0.60f).coerceIn(320.dp, 560.dp)
+                val homeCardH = (maxHeight * 0.68f).coerceIn(340.dp, 600.dp)
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = maxWidth * 0.44f
+                val homeStep = maxWidth * 0.50f
                 val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -698,7 +682,7 @@ fun DashboardScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 // 26dp sides: blurred side cards peek out from behind the slab edges.
-                .padding(start = 26.dp, end = 26.dp, top = 116.dp, bottom = 88.dp)
+                .padding(start = 26.dp, end = 26.dp, top = 108.dp, bottom = 84.dp)
         ) {
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
@@ -719,6 +703,27 @@ fun DashboardScreen(
                 }
             }
         }
+
+        // Top glowing curved gauge arc + non-overlapping AnimatedContent 3-stat strip
+        SlimOrbitalGaugeArc(
+            hudKey = if (isOrionExpanded && expandedModule == null) "ORION" else activeHudModule,
+            accentColor = activeAccent,
+            stats = activeStats,
+            carouselProgress = carouselPos.value,
+            snappedIndex = if (isOrionExpanded && expandedModule == null) snappedIndex else modules.indexOf(activeHudModule),
+            moduleCount = count,
+            pulse = faultPulse || batteryLow || pairFlash || connError != null,
+            sweepFraction = when {
+                rpmNow != null -> (rpmNow / 7000.0).toFloat()
+                voltsNow != null && voltsNow > 0 -> ((voltsNow - 9.0) / 7.0).toFloat()
+                else -> null
+            },
+            alertDot = dtcNow.isNotEmpty(),
+            breathe = uiState.isConnected && !faultPulse,
+            onTap = if (errorText != null) ({ connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }) else null,
+            slim = orionProgress.coerceIn(0f, 1f),
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(40f).statusBarsPadding().padding(top = 6.dp) // gauge+HUD forward, above slab
+        )
 
         // Home pill fades out in the first third of the sweep, before the
         // chat slab's input bar fades in: never two bars, never a flicker.
@@ -783,9 +788,9 @@ private fun CoverCard(
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = 66.dp)
+                    .offset(y = 82.dp)
                     .fillMaxWidth(0.96f)
-                    .height(64.dp)
+                    .height(80.dp)
                     .graphicsLayer { alpha = reflectionAlpha }
                     .clip(RoundedCornerShape(14.dp))
             ) {
@@ -796,20 +801,20 @@ private fun CoverCard(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         alignment = Alignment.BottomCenter,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.32f }
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.55f }
                     )
                     reflBmp != null -> Image(
                         bitmap = reflBmp.asImageBitmap(),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         alignment = Alignment.BottomCenter,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.32f }
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.55f }
                     )
                     else -> Box(Modifier.fillMaxSize())
                 }
                 // Accent sheen + fade to pure black floor.
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.10f), Color.Transparent))))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.82f), Color.Black))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.55f), Color.Black))))
             }
         }
         Box(
