@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +17,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +43,7 @@ import com.ais.vehiclediagnostics.presentation.theme.*
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val BubbleViolet = Color(0xFF7C6CFF)
@@ -51,7 +57,9 @@ fun ChatHistory(
     onOrionAction: (String) -> Unit = {},
     speakingMessageId: String? = null,
     isSpeaking: Boolean = false,
-    onListen: (ChatMessage) -> Unit = {}
+    onListen: (ChatMessage) -> Unit = {},
+    onSave: (ChatMessage) -> Unit = {},
+    onRetry: () -> Unit = {}
 ) {
     if (messages.isEmpty()) {
         Box(
@@ -72,8 +80,12 @@ fun ChatHistory(
         val streamingTimestamp = newestAssistant
             ?.takeIf { initialNewest == null || it.timestamp > initialNewest }
             ?.timestamp
+        val listState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 16.dp),
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 16.dp),
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -95,6 +107,8 @@ fun ChatHistory(
                     onOrionAction = onOrionAction,
                     isSpeakingThis = isSpeaking && speakingMessageId == message.id,
                     onListen = { onListen(message) },
+                    onSave = { onSave(message) },
+                    onRetry = onRetry,
                     streamText = message.timestamp == streamingTimestamp,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(280, easing = EaseOutCubic),
@@ -102,6 +116,17 @@ fun ChatHistory(
                     )
                 )
             }
+        }
+        // Scroll-to-bottom arrow when scrolled up into history.
+        if (listState.firstVisibleItemIndex > 2) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(14.dp).size(48.dp).clip(CircleShape)
+                    .background(CosmicColors.cardElevated.copy(alpha = 0.95f))
+                    .border(1.dp, BubbleCyan.copy(alpha = 0.55f), CircleShape)
+                    .clickable { scope.launch { listState.animateScrollToItem(0) } },
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Default.KeyboardArrowDown, "Scroll to latest", tint = BubbleCyan) }
+        }
         }
     }
 }
@@ -113,7 +138,9 @@ fun ChatBubble(
     streamText: Boolean = false,
     onOrionAction: (String) -> Unit = {},
     isSpeakingThis: Boolean = false,
-    onListen: () -> Unit = {}
+    onListen: () -> Unit = {},
+    onSave: () -> Unit = {},
+    onRetry: () -> Unit = {}
 ) {
     val isUser = message.role == MessageRole.USER
     val shape = RoundedCornerShape(
@@ -221,27 +248,25 @@ fun ChatBubble(
                     }
                     if (message.content.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onListen() }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isSpeakingThis) Icons.Default.Stop
-                                    else Icons.Default.VolumeUp,
-                                contentDescription = if (isSpeakingThis)
-                                    "Stop listening" else "Listen to this message",
-                                tint = BubbleCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (isSpeakingThis) "Stop" else "Listen",
-                                color = BubbleCyan,
-                                fontSize = 12.sp
-                            )
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                        var saved by remember(message.id) { mutableStateOf(false) }
+                        var copied by remember(message.id) { mutableStateOf(false) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(
+                                Triple(if (isSpeakingThis) Icons.Default.Stop else Icons.Default.VolumeUp, if (isSpeakingThis) "Stop" else "Listen") { onListen() },
+                                Triple(Icons.Default.ContentCopy, if (copied) "Copied" else "Copy") { clipboard.setText(androidx.compose.ui.text.AnnotatedString(message.content)); copied = true },
+                                Triple(Icons.Default.BookmarkBorder, if (saved) "Saved" else "Save") { onSave(); saved = true },
+                                Triple(Icons.Default.Refresh, "Retry") { onRetry() }
+                            ).forEach { (icon, label, act) ->
+                                Row(
+                                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).clickable { act() }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(icon, contentDescription = label, tint = BubbleCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(label, color = BubbleCyan, fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
                 }

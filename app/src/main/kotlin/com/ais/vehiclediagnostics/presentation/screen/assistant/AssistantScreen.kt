@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -308,6 +309,7 @@ fun AssistantScreen(
     // the rest go to the ViewModel. Used by the empty state below.
     val onSuggestionClick: (String) -> Unit = { suggestion ->
         when (suggestion) {
+            "More detail" -> viewModel.moreDetail()
             "PROGRAM KEY" -> navController?.navigate("payperkey")
             else -> if (contextChips.contains(suggestion)) viewModel.sendMessage(suggestion) else viewModel.selectFloatingSuggestion(suggestion)
         }
@@ -342,14 +344,16 @@ fun AssistantScreen(
                 onOrionAction = { viewModel.onOrionAction(it) },
                 speakingMessageId = state.speakingMessageId,
                 isSpeaking = state.voiceState.isSpeaking,
-                onListen = { viewModel.toggleListen(it) }
+                onListen = { viewModel.toggleListen(it) },
+                onSave = { viewModel.saveMessageToGarage(it.content) },
+                onRetry = { viewModel.retryLast() }
             )
             if (isEmptyState || contextChips.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions).take(3).forEachIndexed { chipIndex, suggestion ->
+                    (listOf("More detail") + (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions)).forEachIndexed { chipIndex, suggestion ->
                         // Quick pills rise gently: short fade + upward drift, staggered.
                         var chipShown by remember(suggestion) { mutableStateOf(false) }
                         LaunchedEffect(suggestion) { delay(chipIndex * 70L); chipShown = true }
@@ -406,6 +410,21 @@ fun AssistantScreen(
                 }
             }
 
+            // Thinking pill: short status + Stop, above the input.
+            if (state.isTyping) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(50)).background(Color(0xFF171A2E).copy(alpha = 0.92f))
+                        .border(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(state.thinkingStatus.ifBlank { "ORION is thinking…" }, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                    Box(Modifier.height(48.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.10f)).clickable { viewModel.stopThinking() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text("Stop", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             // Inline voice state — same chat, no other screen.
             val voice = state.voiceState
             if (voice.inputState == VoiceInputState.LISTENING ||

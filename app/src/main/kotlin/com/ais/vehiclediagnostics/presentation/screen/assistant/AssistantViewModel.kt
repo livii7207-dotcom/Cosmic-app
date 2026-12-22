@@ -68,6 +68,9 @@ data class AssistantUiState(
     val messages: List<ChatMessage> = emptyList(),
     val inputText: String = "",
     val isTyping: Boolean = false,
+    /** Short live status for the thinking pill. */
+    val thinkingStatus: String = "",
+    val lastUserText: String = "",
     val isMuted: Boolean = false,
     val floatingSuggestions: List<String> = listOf("HEALTH SCAN", "PROGRAM KEY", "LIVE DATA"),
     val liveMetrics: Map<String, String> = emptyMap(),
@@ -126,8 +129,20 @@ class AssistantViewModel @Inject constructor(
      * Exception) so Errors are caught too; cancellation still
      * propagates normally.
      */
-    private fun launchGuarded(block: suspend () -> Unit) {
-        viewModelScope.launch {
+    private var replyJob: kotlinx.coroutines.Job? = null
+    fun stopThinking() {
+        replyJob?.cancel(); replyJob = null
+        _uiState.update { it.copy(isTyping = false, thinkingStatus = "") }
+        _orbState.value = OrbState.IDLE
+    }
+    fun retryLast() { val t = _uiState.value.lastUserText; if (t.isNotBlank() && !_uiState.value.isTyping) sendMessage(t) }
+    fun moreDetail() { if (!_uiState.value.isTyping) sendMessage("More detail on that — short version first, then the detail.") }
+    fun saveMessageToGarage(text: String) {
+        if (text.isBlank()) return
+        runCatching { localStore.addReport(com.ais.vehiclediagnostics.data.local.SavedReport(id = java.util.UUID.randomUUID().toString(), createdAt = System.currentTimeMillis(), summary = text, codesRead = false)) }
+    }
+    private fun launchGuarded(block: suspend () -> Unit): kotlinx.coroutines.Job {
+        val job = viewModelScope.launch {
             try {
                 block()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -150,6 +165,8 @@ class AssistantViewModel @Inject constructor(
                 }
             }
         }
+        replyJob = job
+        return job
     }
 
     private val _orbState = MutableStateFlow(OrbState.IDLE)
@@ -395,6 +412,8 @@ class AssistantViewModel @Inject constructor(
             state.copy(
                 inputText = "",
                 isTyping = true,
+                thinkingStatus = "ORION is thinking…",
+                lastUserText = text,
                 voiceCaption = text,
                 messages = state.messages + ChatMessage(MessageRole.USER, text)
             )
@@ -407,7 +426,9 @@ class AssistantViewModel @Inject constructor(
             // (Bluetooth, WiFi, USB) — the AI is only for answers.
             // INSIDE the guard: this used to run before the try, so
             // any throw here crashed the app on send.
+            _uiState.update { it.copy(thinkingStatus = "Checking your car…") }
             if (handleLocalIntent(text, userAlreadyPosted = true)) return@launchGuarded
+            _uiState.update { it.copy(thinkingStatus = if (text.contains("search", true) || text.contains("recall", true) || text.contains("price", true)) "Searching…" else "ORION is thinking…") }
             val metrics = _uiState.value.liveMetrics
             val voicePrefix = if (voiceTurn) {
                 "[Voice turn: Liv spoke this aloud. First briefly " +
