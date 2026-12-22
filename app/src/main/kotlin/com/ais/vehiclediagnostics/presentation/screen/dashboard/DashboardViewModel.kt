@@ -199,9 +199,17 @@ class DashboardViewModel @Inject constructor(
         if (!scanResult.dtcsRead) return
         val vin = _uiState.value.vehicleInfo.vin
         val codes = scanResult.allDTCs.map { it.code }
+        val volts = _uiState.value.liveValues[PID.CONTROL_MODULE_VOLTAGE]?.value
+            ?.takeIf { it.isFinite() && it > 0.0 }
         val latest = localStore.getReports().firstOrNull()
         val now = System.currentTimeMillis()
-        if (latest != null && latest.vin == vin && latest.codes == codes &&
+        // Same codes + same volts inside 6h is a duplicate; a real
+        // volts change is a new history point, so it still saves.
+        val latestVolts = latest?.batteryVolts
+        val sameVolts = (latestVolts == null && volts == null) ||
+            (latestVolts != null && volts != null &&
+                kotlin.math.abs(latestVolts - volts) < 0.05)
+        if (latest != null && latest.vin == vin && latest.codes == codes && sameVolts &&
             now - latest.createdAt < 6 * 60 * 60 * 1000L
         ) return
         val label = _uiState.value.vehicleInfo.displayName
@@ -214,7 +222,8 @@ class DashboardViewModel @Inject constructor(
                 codes = codes,
                 codesRead = true,
                 summary = if (codes.isEmpty()) "No fault codes found"
-                else codes.joinToString(", ")
+                else codes.joinToString(", "),
+                batteryVolts = volts
             )
         )
         _uiState.update { it.copy(reports = localStore.getReports()) }

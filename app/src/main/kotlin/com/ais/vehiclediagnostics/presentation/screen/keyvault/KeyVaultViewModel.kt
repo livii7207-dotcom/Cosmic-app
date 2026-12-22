@@ -26,7 +26,9 @@ data class KeyVaultUiState(
     val keyType: String = "Regular key",
     val cutCode: String = "",
     /** File name of the photo picked for the key being added, if any. */
-    val photoFileName: String? = null
+    val photoFileName: String? = null,
+    /** Notes typed for the key being added. */
+    val notes: String = ""
 )
 
 private val KEY_TYPES = listOf("Regular key", "Key fob", "Push-to-start / smart key", "Not sure")
@@ -65,13 +67,16 @@ class KeyVaultViewModel @Inject constructor(
                 vin = vehicleIdentity.scannedVin.value,
                 keyType = KEY_TYPES[0],
                 cutCode = "",
-                photoFileName = null
+                photoFileName = null,
+                notes = ""
             )
         }
     }
 
     fun hideAddForm() {
-        _uiState.update { it.copy(showAddForm = false) }
+        // Don't leave an orphaned encrypted photo for a cancelled key.
+        _uiState.value.photoFileName?.let { deletePhotoFile(it) }
+        _uiState.update { it.copy(showAddForm = false, photoFileName = null) }
     }
 
     fun updateNickname(text: String) = _uiState.update { it.copy(nickname = text) }
@@ -81,8 +86,23 @@ class KeyVaultViewModel @Inject constructor(
     }
     fun updateKeyType(type: String) = _uiState.update { it.copy(keyType = type) }
     fun updateCutCode(text: String) = _uiState.update { it.copy(cutCode = text.trim()) }
+    fun updateNotes(text: String) = _uiState.update { it.copy(notes = text) }
+
+    /** Edit the notes on an already-saved key; stored locally with the key. */
+    fun updateKeyNotes(keyId: String, notes: String) {
+        val key = localStore.getSavedKeys().firstOrNull { it.id == keyId } ?: return
+        localStore.saveKey(key.copy(notes = notes.trim()))
+        _uiState.update { it.copy(keys = localStore.getSavedKeys()) }
+    }
 
     private var pendingPhotoFileName: String? = null
+    // Which saved key the next camera/gallery photo belongs to;
+    // null = the add-key form. Set by the screen before launching.
+    private var photoTargetKeyId: String? = null
+
+    fun setPhotoTarget(keyId: String?) {
+        photoTargetKeyId = keyId
+    }
 
     /** A fresh app-private file for a camera photo; the screen passes its Uri to TakePicture. */
     fun newPhotoFile(): Pair<File, Uri> {
@@ -101,21 +121,67 @@ class KeyVaultViewModel @Inject constructor(
             com.ais.vehiclediagnostics.data.local.VaultCrypto
                 .encryptFileInPlace(File(File(context.filesDir, "keyvault"), name))
         }
-        _uiState.update { it.copy(photoFileName = name) }
+        val targetKeyId = photoTargetKeyId
+        photoTargetKeyId = null
+        if (targetKeyId != null) {
+            attachPhotoToKey(targetKeyId, name)
+        } else {
+            // Replacing the add-form photo: drop the previous pick.
+            _uiState.value.photoFileName
+                ?.takeIf { it != name }?.let { deletePhotoFile(it) }
+            _uiState.update { it.copy(photoFileName = name) }
+        }
     }
 
-    /** A gallery photo is copied into app-private storage; the shared Uri is never kept. */
+    /** Point a saved key at its new photo file; the old photo is deleted. */
+    private fun attachPhotoToKey(keyId: String, photoFileName: String) {
+        val key = localStore.getSavedKeys().firstOrNull { it.id == keyId }
+        if (key == null) {
+            deletePhotoFile(photoFileName)
+            return
+        }
+        key.photoFileName?.takeIf { it != photoFileName }
+            ?.let { deletePhotoFile(it) }
+        localStore.saveKey(key.copy(photoFileName = photoFileName))
+        _uiState.update { it.copy(keys = localStore.getSavedKeys()) }
+    }
+
+    private fun deletePhotoFile(fileName: String) {
+        try {
+            File(File(context.filesDir, "keyvault"), fileName).delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * A picked photo (system photo picker / gallery) is copied into
+     * app-private storage and encrypted at rest; the shared Uri is
+     * never kept, so the photo survives the original being deleted.
+     */
     fun onGalleryPhotoPicked(uri: Uri?) {
+        val targetKeyId = photoTargetKeyId
+        photoTargetKeyId = null
         if (uri == null) return
         try {
             val dir = File(context.filesDir, "keyvault").apply { mkdirs() }
             val file = File(dir, "${UUID.randomUUID()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input ->
+            val copied = context.contentResolver.openInputStream(uri)?.use { input ->
                 file.outputStream().use { output -> input.copyTo(output) }
+                true
+            } ?: false
+            if (!copied) {
+                file.delete()
+                return
             }
             com.ais.vehiclediagnostics.data.local.VaultCrypto
                 .encryptFileInPlace(file)
-            _uiState.update { it.copy(photoFileName = file.name) }
+            if (targetKeyId != null) {
+                attachPhotoToKey(targetKeyId, file.name)
+            } else {
+                _uiState.value.photoFileName
+                    ?.takeIf { it != file.name }?.let { deletePhotoFile(it) }
+                _uiState.update { it.copy(photoFileName = file.name) }
+            }
         } catch (_: Exception) {
             // Photo could not be read — the key can still be saved without one.
         }
@@ -141,7 +207,8 @@ class KeyVaultViewModel @Inject constructor(
                 vin = state.vin.trim(),
                 keyType = state.keyType,
                 cutCode = state.cutCode.trim(),
-                photoFileName = state.photoFileName
+                photoFileName = state.photoFileName,
+                notes = state.notes.trim()
             )
         )
         _uiState.update {
@@ -150,12 +217,7 @@ class KeyVaultViewModel @Inject constructor(
     }
 
     fun deleteKey(key: SavedKey) {
-        key.photoFileName?.let { name ->
-            try {
-                File(File(context.filesDir, "keyvault"), name).delete()
-            } catch (_: Exception) {
-            }
-        }
+        key.photoFileName?.let { deletePhotoFile(it) }
         localStore.deleteKey(key.id)
         _uiState.update { it.copy(keys = localStore.getSavedKeys()) }
     }

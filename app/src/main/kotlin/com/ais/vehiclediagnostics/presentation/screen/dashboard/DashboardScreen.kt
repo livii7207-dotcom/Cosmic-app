@@ -252,9 +252,13 @@ fun DashboardScreen(
     val cardLayers = remember { mutableMapOf<HomeModule, GraphicsLayer>() }
 
     val carouselPos = remember { Animatable(0f) }
-    // Notification tap lands on the payoff: scan/key/vin/live/connect extra.
+    // Notification tap / launcher shortcut lands on the payoff:
+    // scan/key/vin/live/connect card, or "orion" for ORION chat.
+    val initialPayoff = remember {
+        (context as? android.app.Activity)?.intent?.getStringExtra("payoff")
+    }
     val payoffModule = remember {
-        when ((context as? android.app.Activity)?.intent?.getStringExtra("payoff")) {
+        when (initialPayoff) {
             "scan" -> HomeModule.SCAN; "key" -> HomeModule.PROGRAM_KEY
             "vin" -> HomeModule.VIN_SEARCH; "live" -> HomeModule.LIVE_DATA
             "connect" -> HomeModule.CONNECT; else -> null
@@ -262,10 +266,17 @@ fun DashboardScreen(
     }
     var expandedModule by remember { mutableStateOf(payoffModule) }
     var lastExpandedModule by remember { mutableStateOf(payoffModule) }
-    var isOrionExpanded by remember { mutableStateOf(false) }
+    var isOrionExpanded by remember { mutableStateOf(initialPayoff == "orion") }
     // Warm deep link (notification tap while app already open).
     val deepLink by com.ais.vehiclediagnostics.MainActivity.deepLink.collectAsStateWithLifecycle()
     LaunchedEffect(deepLink) {
+        if (deepLink == "orion") {
+            // ORION shortcut while the app is already open.
+            expandedModule = null
+            isOrionExpanded = true
+            com.ais.vehiclediagnostics.MainActivity.consumeDeepLink()
+            return@LaunchedEffect
+        }
         val m = when (deepLink) {
             "scan" -> HomeModule.SCAN; "key" -> HomeModule.PROGRAM_KEY
             "vin" -> HomeModule.VIN_SEARCH; "live" -> HomeModule.LIVE_DATA
@@ -721,7 +732,10 @@ fun DashboardScreen(
                     val expandedW = (maxWidth - 52.dp - hingeWidthDp)
                         .coerceAtMost(if (isWide) 780.dp else maxWidth)
                         .coerceAtLeast(homeCardW)
-                    val expandedH = (carouselH - 16.dp).coerceAtLeast(homeCardH)
+                    // Liv: expanded card border stops just above the
+                    // AI pill (68dp pill + 12dp bottom padding + 10dp
+                    // gap), never behind it — all cards.
+                    val expandedH = (carouselH - 16.dp - 90.dp).coerceAtLeast(homeCardH)
                     for (idx in modules.indices) {
                         val module = modules[idx]
                         key(module) {
@@ -790,7 +804,7 @@ fun DashboardScreen(
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     translationX = offset * stepPx * (1f - ep) +
                                         predictiveBack * ep * 90.dp.toPx()
-                                    translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p) * (1f - ep)
+                                    translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p) * (1f - ep) - 45.dp.toPx() * ep
                                     val arrival = 0.94f + 0.06f * homeArrival
                                     // Side cards shrink/blur behind the
                                     // expanded card; the expanded card

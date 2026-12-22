@@ -24,7 +24,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -92,14 +94,267 @@ class ConnectionViewModel @Inject constructor(
     private var autoConnectAttempted = false
     private var autoConnecting = false
 
+    // ── Drop recovery ───────────────────────────────────────────
+    // Entry auto-connect above only covers opening the card. If a
+    // live connection drops (adapter power-cycled, walked out of
+    // range, car turned off and back on), reconnectJob retries
+    // the same adapter with backoff. It never runs after her own
+    // disconnect (ActiveOBDManager.userDisconnectRequested, set by
+    // every disconnect path) and stops the moment she turns the
+    // Settings auto-connect toggle off.
+    private var reconnectJob: Job? = null
+    /** Adapter that most recently reached Connected in this session. */
+    private var lastConnectedAdapter: LastAdapter? = null
+
     init {
         observeBluetoothState()
         observeBleState()
         observeWifiState()
         observeUsbState()
         refreshUsbDevices()
+        watchAutoConnectToggle()
+        watchLinkLiveness()
         autoConnectLastAdapter()
     }
+
+    /** Turning auto-connect off in Settings stops a retry loop
+     *  already running, not just future ones. */
+    private fun watchAutoConnectToggle() {
+        viewModelScope.launch {
+            localStore.autoConnectFlow().collect { enabled ->
+                if (!enabled) cancelReconnect()
+            }
+        }
+    }
+
+    /**
+     * No transport manager reports an unexpected drop on its own —
+     * connectionState would sit on Connected forever. The link
+     * flags do move for BLE (GATT disconnect) and for a closed
+     * classic/WiFi socket, so poll the active one while Connected
+     * and normalize a dead link through the manager's disconnect,
+     * which produces the Connected -> Disconnected edge the
+     * reconnect loop keys on. Two dead polls in a row, so one
+     * transient flag flip does not tear down a live session.
+     * (A classic/WiFi socket whose far end vanished silently can
+     * still report connected; that drop surfaces on the next
+     * state change instead — commands are never injected here,
+     * they would fight live-data/key-programming traffic.)
+     */
+    private fun watchLinkLiveness() {
+        viewModelScope.launch {
+            var deadPolls = 0
+            while (isActive) {
+                delay(3_000)
+                val connected =
+                    _screenState.value.connectionState is ConnectionState.Connected
+                if (!connected || reconnectJob?.isActive == true ||
+                    activeOBDManager.userDisconnectRequested
+                ) {
+                    deadPolls = 0
+                    continue
+                }
+                val alive = when (currentSource) {
+                    ActiveOBDManager.ConnectionType.BLUETOOTH ->
+                        bluetoothOBDManager.isConnected
+                    ActiveOBDManager.ConnectionType.BLE -> bleOBDManager.isConnected
+                    ActiveOBDManager.ConnectionType.WIFI -> wifiOBDManager.isConnected
+                    ActiveOBDManager.ConnectionType.USB -> usbOBDManager.isConnected
+                    ActiveOBDManager.ConnectionType.NONE -> true
+                }
+                if (alive) {
+                    deadPolls = 0
+                } else if (++deadPolls >= 2) {
+                    deadPolls = 0
+                    disconnectTransport(currentSource)
+                }
+            }
+        }
+    }
+
+    private fun disconnectTransport(source: ActiveOBDManager.ConnectionType) {
+        try {
+            when (source) {
+                ActiveOBDManager.ConnectionType.BLUETOOTH ->
+                    bluetoothOBDManager.disconnect()
+                ActiveOBDManager.ConnectionType.BLE -> bleOBDManager.disconnect()
+                ActiveOBDManager.ConnectionType.WIFI -> wifiOBDManager.disconnect()
+                ActiveOBDManager.ConnectionType.USB -> usbOBDManager.disconnect()
+                ActiveOBDManager.ConnectionType.NONE -> Unit
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun cancelReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        activeOBDManager.reconnectInProgress = false
+    }
+
+    /**
+     * Unexpected drop of a live connection: retry the same
+     * adapter with backoff (2s, 5s, 10s, 20s, then 30s) for up
+     * to ~5 minutes — long enough to walk back to the car or
+     * power-cycle the adapter, bounded so it never retries
+     * forever. Success lands through the normal Connected edge
+     * (foreground service restarts, status clears). Giving up
+     * posts the one "connection lost" notification and leaves a
+     * plain status message; manual connect works throughout and
+     * cancels the loop.
+     */
+    private fun startReconnect(source: ActiveOBDManager.ConnectionType) {
+        if (reconnectJob?.isActive == true) return
+        if (activeOBDManager.userDisconnectRequested) return
+        if (!localStore.autoConnectEnabled()) return
+        val adapter = lastConnectedAdapter ?: localStore.getLastAdapter() ?: return
+        val label = adapter.name.ifBlank { "your adapter" }
+        activeOBDManager.reconnectInProgress = true
+        reconnectJob = viewModelScope.launch {
+            val startedAt = System.currentTimeMillis()
+            var attempt = 0
+            var recovered = false
+            while (isActive &&
+                System.currentTimeMillis() - startedAt < RECONNECT_BUDGET_MS
+            ) {
+                if (activeOBDManager.userDisconnectRequested ||
+                    !localStore.autoConnectEnabled()
+                ) break
+                attempt++
+                _screenState.update {
+                    it.copy(
+                        uiState = ConnectionUiState.Idle,
+                        statusMessage = "Connection lost — reconnecting to " +
+                            "$label… (try $attempt)"
+                    )
+                }
+                delay(RECONNECT_BACKOFF_MS[(attempt - 1)
+                    .coerceAtMost(RECONNECT_BACKOFF_MS.lastIndex)])
+                if (!isActive || activeOBDManager.userDisconnectRequested ||
+                    !localStore.autoConnectEnabled()
+                ) break
+                if (_screenState.value.connectionState
+                    is ConnectionState.Connected
+                ) { recovered = true; break }
+                pendingAdapter = adapter
+                currentSource = source
+                val ok = try {
+                    attemptConnect(adapter)
+                } catch (_: kotlinx.coroutines.CancellationException) {
+                    // Cancelled because the Connected edge (or her
+                    // manual connect/disconnect) beat this attempt.
+                    // Never tear down a connection that just came
+                    // up as a side effect of that cancellation.
+                    if (_screenState.value.connectionState
+                        is ConnectionState.Connected
+                    ) recovered = true
+                    break
+                }
+                if (ok || _screenState.value.connectionState
+                    is ConnectionState.Connected
+                ) { recovered = true; break }
+                // Close any half-open socket/GATT before the next try.
+                disconnectTransport(source)
+            }
+            // Only the current loop clears the shared flags; a
+            // superseded loop unwinding must not clear a newer
+            // loop's in-progress marker.
+            if (reconnectJob === coroutineContext[Job]) {
+                activeOBDManager.reconnectInProgress = false
+                reconnectJob = null
+            }
+            if (!recovered && isActive &&
+                !activeOBDManager.userDisconnectRequested &&
+                _screenState.value.connectionState !is ConnectionState.Connected
+            ) {
+                // The one lost-connection report for this drop: the
+                // Connected -> Disconnected edge deliberately did
+                // not post it while recovery was running (and the
+                // foreground service waits on reconnectInProgress).
+                ConnectionForegroundService.stop(context)
+                notifications.connectionLost()
+                currentSource = ActiveOBDManager.ConnectionType.NONE
+                _screenState.update {
+                    it.copy(
+                        uiState = ConnectionUiState.Idle,
+                        statusMessage = "Couldn't reconnect to $label. " +
+                            "Tap Scan for adapters to pick one."
+                    )
+                }
+            }
+        }
+    }
+
+    /** One time-boxed connect attempt to a known adapter. */
+    private suspend fun attemptConnect(adapter: LastAdapter): Boolean =
+        when (adapter.type) {
+            "CLASSIC", "BLE" -> {
+                if (!bluetoothOBDManager.hasConnectPermission() ||
+                    !bluetoothOBDManager.isBluetoothEnabled()
+                ) false
+                else {
+                    val device = bluetoothOBDManager.remoteDevice(adapter.address)
+                    if (device == null) false
+                    else withTimeoutOrNull(15_000) {
+                        try {
+                            if (adapter.type == "BLE") bleOBDManager.connect(device)
+                            else bluetoothOBDManager.connect(device)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }?.isSuccess == true
+                }
+            }
+            "WIFI" -> {
+                if (adapter.host.isBlank()) false
+                else withTimeoutOrNull(10_000) {
+                    try {
+                        wifiOBDManager.connect(
+                            adapter.host,
+                            if (adapter.port > 0) adapter.port
+                            else WifiOBDManager.DEFAULT_PORT
+                        )
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }?.isSuccess == true
+            }
+            "USB" -> {
+                refreshUsbDevices()
+                val device = _screenState.value.usbDevices.firstOrNull {
+                    it.vendorId == adapter.usbVendorId &&
+                        it.productId == adapter.usbProductId
+                }
+                // Only when permission is already granted — never
+                // pop a USB permission dialog from a background
+                // retry. The connect itself is callback-driven, so
+                // success is the state reaching Connected.
+                if (device == null || !usbOBDManager.hasPermission(device)) false
+                else if (!try {
+                        usbOBDManager.requestPermissionAndConnect(device)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                ) false
+                else {
+                    var waited = 0L
+                    var ok = false
+                    while (waited < 10_000) {
+                        if (_screenState.value.connectionState
+                            is ConnectionState.Connected
+                        ) { ok = true; break }
+                        delay(250)
+                        waited += 250
+                    }
+                    ok
+                }
+            }
+            else -> false
+        }
 
     /**
      * One auto-reconnect attempt to the last adapter that worked.
@@ -112,6 +367,8 @@ class ConnectionViewModel @Inject constructor(
         autoConnectAttempted = true
         if (!localStore.autoConnectEnabled()) return
         val last = localStore.getLastAdapter() ?: return
+        // Opening the card is her asking to connect again.
+        activeOBDManager.userDisconnectRequested = false
         if (_screenState.value.connectionState is ConnectionState.Connected) return
         if (activeOBDManager.connectionState.value is ConnectionState.Connected) return
         val label = last.name.ifBlank { "your adapter" }
@@ -323,7 +580,8 @@ class ConnectionViewModel @Inject constructor(
                 // Auto-connect failure is not an error screen: fall
                 // back to the manual list (message set by the
                 // auto-connect job / below).
-                if (autoConnecting) ConnectionUiState.Idle
+                if (autoConnecting || reconnectJob?.isActive == true)
+                    ConnectionUiState.Idle
                 else ConnectionUiState.Error(state.message)
         }
 
@@ -340,15 +598,35 @@ class ConnectionViewModel @Inject constructor(
         val wasConnected = previousState is ConnectionState.Connected
         val isConnected = state is ConnectionState.Connected
         if (isConnected && !wasConnected) {
-            // Remember what worked, for auto-connect next time.
-            pendingAdapter?.let { localStore.saveLastAdapter(it) }
+            // Remember what worked, for auto-connect next time and
+            // for drop recovery in this session.
+            pendingAdapter?.let {
+                localStore.saveLastAdapter(it)
+                lastConnectedAdapter = it
+            }
             autoConnecting = false
+            // Recovered (or freshly connected): retry loop done.
+            cancelReconnect()
             ConnectionForegroundService.start(context, localStore)
         } else if (wasConnected &&
-            (state is ConnectionState.Disconnected || state is ConnectionState.Error) &&
-            !localStore.backgroundConnectionEnabled()
+            (state is ConnectionState.Disconnected || state is ConnectionState.Error)
         ) {
-            notifications.connectionLost()
+            // A live connection just dropped. If it was not her
+            // disconnect and auto-connect is on, recovery starts
+            // now and the "connection lost" report waits until it
+            // succeeds or gives up (startReconnect posts it then;
+            // the foreground service waits on reconnectInProgress).
+            // Otherwise keep the old behavior exactly.
+            val willReconnect = !activeOBDManager.userDisconnectRequested &&
+                localStore.autoConnectEnabled() &&
+                (lastConnectedAdapter ?: localStore.getLastAdapter()) != null
+            if (willReconnect) {
+                startReconnect(source)
+            } else if (!activeOBDManager.userDisconnectRequested &&
+                !localStore.backgroundConnectionEnabled()
+            ) {
+                notifications.connectionLost()
+            }
         }
         previousState = state
 
@@ -509,6 +787,9 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun connectToDevice(device: BluetoothDevice) {
+        // Manual connect wins over any retry loop.
+        cancelReconnect()
+        activeOBDManager.userDisconnectRequested = false
         pendingAdapter = LastAdapter(
             type = "CLASSIC",
             name = BluetoothPermissions.safeName(device) ?: "",
@@ -582,6 +863,9 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun connectToBleDevice(device: BluetoothDevice) {
+        // Manual connect wins over any retry loop.
+        cancelReconnect()
+        activeOBDManager.userDisconnectRequested = false
         pendingAdapter = LastAdapter(
             type = "BLE",
             name = BluetoothPermissions.safeName(device) ?: "",
@@ -606,6 +890,9 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun connectToWifi() {
+        // Manual connect wins over any retry loop.
+        cancelReconnect()
+        activeOBDManager.userDisconnectRequested = false
         val host = _screenState.value.wifiHost.trim()
         val port = _screenState.value.wifiPort.toIntOrNull()
             ?: WifiOBDManager.DEFAULT_PORT
@@ -634,6 +921,9 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun connectToUsbDevice(device: UsbDevice) {
+        // Manual connect wins over any retry loop.
+        cancelReconnect()
+        activeOBDManager.userDisconnectRequested = false
         pendingAdapter = LastAdapter(
             type = "USB",
             name = device.productName ?: "USB OBD Adapter",
@@ -650,7 +940,10 @@ class ConnectionViewModel @Inject constructor(
 
     fun disconnect() {
         // User-initiated: stop the service first so this is not
-        // reported as a lost connection.
+        // reported as a lost connection, and make sure
+        // auto-reconnect never undoes her tap.
+        activeOBDManager.userDisconnectRequested = true
+        cancelReconnect()
         ConnectionForegroundService.stop(context)
         previousState = ConnectionState.Disconnected
         disconnectAllSafely()
@@ -678,6 +971,9 @@ class ConnectionViewModel @Inject constructor(
     }
 
     fun clearError() {
+        // Dismissing the error is her call: no background retries.
+        activeOBDManager.userDisconnectRequested = true
+        cancelReconnect()
         if (_screenState.value.connectionState is ConnectionState.Error) {
             ConnectionForegroundService.stop(context)
             previousState = ConnectionState.Disconnected
@@ -685,5 +981,12 @@ class ConnectionViewModel @Inject constructor(
         }
         currentSource = ActiveOBDManager.ConnectionType.NONE
         _screenState.update { it.copy(uiState = ConnectionUiState.Idle) }
+    }
+
+    private companion object {
+        /** Backoff before each reconnect try; last value repeats. */
+        val RECONNECT_BACKOFF_MS = longArrayOf(2_000, 5_000, 10_000, 20_000, 30_000)
+        /** Total drop-recovery budget before giving up. */
+        const val RECONNECT_BUDGET_MS = 5 * 60_000L
     }
 }

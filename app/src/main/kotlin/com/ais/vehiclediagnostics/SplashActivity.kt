@@ -18,8 +18,18 @@ class SplashActivity : ComponentActivity() {
         
         super.onCreate(savedInstanceState)
         
-        // Transition directly to MainActivity
-        startActivity(Intent(this, MainActivity::class.java))
+        // Transition directly to MainActivity, forwarding the payoff
+        // extra (launcher shortcut / notification) so Dashboard can
+        // open the matching card. CLEAR_TOP + SINGLE_TOP (with
+        // MainActivity singleTop) routes a warm tap through
+        // onNewIntent instead of stacking a second MainActivity.
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            intent?.getStringExtra(MainActivity.EXTRA_PAYOFF)?.let { payoff ->
+                putExtra(MainActivity.EXTRA_PAYOFF, payoff)
+            }
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        })
         finish()
     }
 }

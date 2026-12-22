@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -61,6 +62,10 @@ import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
 import com.ais.vehiclediagnostics.data.cloud.SupabaseClient
 import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.data.local.SavedReport
+import com.ais.vehiclediagnostics.data.local.VehicleProfile
+import com.ais.vehiclediagnostics.data.report.ShareHelper
+import com.ais.vehiclediagnostics.presentation.components.ScanHistoryChart
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
@@ -83,7 +88,10 @@ data class ProfileUiState(
     val savedVinCount: Int = 0,
     val receiptCount: Int = 0,
     val savedVins: List<String> = emptyList(),
-    val receipts: List<String> = emptyList()
+    val receipts: List<String> = emptyList(),
+    /** Real saved garage data, read on-device — usable offline. */
+    val profiles: List<VehicleProfile> = emptyList(),
+    val reports: List<SavedReport> = emptyList()
 )
 
 @HiltViewModel
@@ -121,7 +129,9 @@ class ProfileViewModel @Inject constructor(
                     val codes = if (!r.codesRead) "codes not read"
                     else if (r.codes.isEmpty()) "no DTCs" else "${r.codes.size} DTC(s)"
                     "$label · $codes"
-                }
+                },
+                profiles = profiles,
+                reports = reports
             )
         }
     }
@@ -160,6 +170,9 @@ fun ProfileScreen(
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudSession by remember { mutableStateOf(viewModel.supabase.currentSession()) }
     var savedOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
+    var selectedSavedId by remember { mutableStateOf<String?>(null) }
+    val online = rememberOnline()
     var note by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var googleBusy by remember { mutableStateOf(false) }
@@ -182,9 +195,17 @@ fun ProfileScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(Icons.Default.CheckCircle, null, tint = ProfileAccent, modifier = Modifier.size(16.dp))
+            Icon(
+                Icons.Default.CheckCircle, null,
+                tint = if (online) ProfileAccent else Color(0xFFF59E0B),
+                modifier = Modifier.size(16.dp)
+            )
             Text(
-                if (cloudSession != null) "CLOUD GARAGE" else "LOCAL GARAGE",
+                when {
+                    !online -> "OFFLINE · LOCAL GARAGE"
+                    cloudSession != null -> "CLOUD GARAGE"
+                    else -> "LOCAL GARAGE"
+                },
                 color = ProfileSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
             )
         }
@@ -196,12 +217,22 @@ fun ProfileScreen(
         )
         Text(
             when {
+                !online && cloudSession != null -> "${cloudSession!!.email.ifBlank { localEmail }} · Offline, sync paused"
                 cloudSession != null -> "${cloudSession!!.email.ifBlank { localEmail }} · Cloud sync on"
                 signedInLocal && localEmail.isNotBlank() -> "$localEmail · Sync off"
                 signedInLocal -> "Local profile · Sync off"
                 else -> "Not signed in · Tap to sync"
             },
             color = ProfileMuted, fontSize = 15.sp, textAlign = TextAlign.Center
+        )
+        Text(
+            if (online)
+                "Saved vehicles and reports are on this phone and work offline too."
+            else
+                "Offline — saved vehicles and reports below still open on this phone. Cloud sync waits until you're back online.",
+            color = if (online) ProfileMuted else Color(0xFFF59E0B),
+            fontSize = 13.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
         Spacer(Modifier.height(10.dp))
 
@@ -225,11 +256,14 @@ fun ProfileScreen(
                 icon = { Icon(Icons.Default.Cloud, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
                 text = when {
                     cloudBusy -> "Cloud Garage Sync · Syncing…"
+                    !online -> "Cloud Garage Sync · Offline — garage still works"
                     cloudSession != null -> "Cloud Garage Sync · On — tap to sync now"
                     else -> "Cloud Garage Sync · Sign in to turn on"
                 },
                 onClick = {
-                    if (cloudSession == null) {
+                    if (!online) {
+                        note = "You're offline. Saved vehicles and reports below are on this phone and still open; cloud sync will run when you're back online."
+                    } else if (cloudSession == null) {
                         note = "Sign in with Google or email below and your profile, garage vehicles and scan reports sync to your Cosmic account. Until then everything stays on this phone only."
                     } else if (!cloudBusy) {
                         cloudBusy = true; note = null
@@ -263,19 +297,163 @@ fun ProfileScreen(
                 onClick = { viewModel.refreshLocal(); savedOpen = !savedOpen }
             )
             if (savedOpen) {
-                val lines = state.savedVins + state.receipts
-                if (lines.isEmpty()) {
+                // Fully usable offline: these rows read only what is
+                // saved on this phone. Tap one to open its detail
+                // right here in the Profile card.
+                if (state.profiles.isEmpty() && state.reports.isEmpty()) {
                     Text(
                         "Nothing saved yet. Scan a VIN and tap Save to Garage, or run a scan to save a receipt.",
                         color = ProfileMuted, fontSize = 14.sp,
                         modifier = Modifier.padding(vertical = 10.dp)
                     )
                 } else {
-                    lines.take(12).forEach { line ->
-                        Text(line, color = ProfileSilver, fontSize = 14.sp,
-                            modifier = Modifier.padding(vertical = 5.dp))
+                    state.profiles.forEach { profile ->
+                        val rowId = "vehicle:" + profile.id
+                        val label = listOf(profile.year, profile.carDescription)
+                            .filter { it.isNotBlank() }.joinToString(" ")
+                            .ifBlank { profile.nickname.ifBlank { "Saved vehicle" } }
+                        SavedGarageRow(
+                            title = label,
+                            subtitle = listOfNotNull(
+                                profile.vin.takeIf { it.isNotBlank() }
+                                    ?.let { "VIN …" + it.takeLast(6) },
+                                profile.alertText
+                            ).joinToString(" · "),
+                            expanded = selectedSavedId == rowId,
+                            onClick = {
+                                selectedSavedId =
+                                    if (selectedSavedId == rowId) null else rowId
+                            }
+                        )
+                        if (selectedSavedId == rowId) {
+                            SavedDetailText(
+                                listOfNotNull(
+                                    profile.nickname.takeIf { it.isNotBlank() }
+                                        ?.let { "Nickname: $it" },
+                                    profile.vin.takeIf { it.isNotBlank() }
+                                        ?.let { "VIN: $it" },
+                                    "Status: ${profile.alertText}",
+                                    if (profile.lastDtcCount >= 0)
+                                        "Last scan: ${profile.lastDtcCount} fault code(s)"
+                                    else "Last scan: not scanned yet",
+                                    profile.lastBatteryVolts?.let {
+                                        "Battery at last scan: ${"%.1f".format(it)} V"
+                                    },
+                                    if (profile.lastIncompleteReadiness > 0)
+                                        "Emissions checks not finished: ${profile.lastIncompleteReadiness}"
+                                    else null,
+                                    if (profile.lastCheckedAt > 0L)
+                                        "Last checked: ${savedDate(profile.lastCheckedAt)}"
+                                    else null
+                                ).joinToString("\n")
+                            )
+                        }
+                    }
+                    state.reports.take(20).forEach { report ->
+                        val rowId = "report:" + report.id
+                        val codesText = when {
+                            !report.codesRead -> "codes not read"
+                            report.codes.isEmpty() -> "no DTCs"
+                            else -> "${report.codes.size} DTC(s)"
+                        }
+                        SavedGarageRow(
+                            title = report.vehicleLabel.ifBlank { "Scan report" },
+                            subtitle = "${savedDate(report.createdAt)} · $codesText" +
+                                (report.batteryVolts?.let {
+                                    " · ${"%.1f".format(it)} V"
+                                } ?: ""),
+                            expanded = selectedSavedId == rowId,
+                            onClick = {
+                                selectedSavedId =
+                                    if (selectedSavedId == rowId) null else rowId
+                            }
+                        )
+                        if (selectedSavedId == rowId) {
+                            SavedDetailText(
+                                listOfNotNull(
+                                    report.vin.takeIf { it.isNotBlank() }
+                                        ?.let { "VIN: $it" },
+                                    when {
+                                        !report.codesRead ->
+                                            "Fault codes: not read in this report"
+                                        report.codes.isEmpty() ->
+                                            "Fault codes: none found"
+                                        else -> "Fault codes: " +
+                                            report.codes.joinToString(", ")
+                                    },
+                                    report.batteryVolts?.let {
+                                        "Battery: ${"%.1f".format(it)} V"
+                                    } ?: "Battery: not saved in this report",
+                                    report.summary.takeIf { it.isNotBlank() }
+                                        ?.let { "Summary: $it" }
+                                ).joinToString("\n")
+                            )
+                            Text(
+                                "Share this report as PDF",
+                                color = ProfileAccent, fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        if (!ShareHelper.shareReportPdf(context, report)) {
+                                            note = "Couldn't open the share sheet for that report PDF."
+                                        }
+                                    }
+                                    .padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                    if (state.reports.size > 20) {
+                        Text(
+                            "+ ${state.reports.size - 20} older report(s) saved on this phone.",
+                            color = ProfileMuted, fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            ProfileRow(
+                icon = { Icon(Icons.Default.Description, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
+                text = "Scan History & Share Report",
+                onClick = { viewModel.refreshLocal(); historyOpen = !historyOpen }
+            )
+            if (historyOpen) {
+                // Graphs + PDF share stay inside this card and read
+                // only saved reports, so both work offline.
+                ScanHistoryChart(reports = state.reports)
+                val latestReport = state.reports.filter { it.codesRead }
+                    .maxByOrNull { it.createdAt }
+                    ?: state.reports.maxByOrNull { it.createdAt }
+                if (latestReport == null) {
+                    Text(
+                        "No saved scan report to share yet. Run a Vehicle Scan first.",
+                        color = ProfileMuted, fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(CircleShape)
+                            .background(ProfileAccent.copy(alpha = 0.14f))
+                            .border(1.dp, ProfileAccent.copy(alpha = 0.65f), CircleShape)
+                            .clickable {
+                                if (!ShareHelper.shareReportPdf(context, latestReport)) {
+                                    note = "Couldn't open the share sheet for the latest report PDF."
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Share latest report PDF",
+                            color = Color.White, fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
@@ -542,6 +720,89 @@ fun ProfileScreen(
         }
         Spacer(Modifier.height(8.dp))
     }
+}
+
+
+/**
+ * Live online/offline state for the garage label. Saved vehicles
+ * and reports are on-device either way; this only labels the
+ * state and gates cloud sync, never the garage itself.
+ */
+@Composable
+private fun rememberOnline(): Boolean {
+    val context = LocalContext.current
+    var online by remember { mutableStateOf(isOnlineNow(context)) }
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                online = isOnlineNow(context)
+            }
+            override fun onLost(network: android.net.Network) {
+                online = isOnlineNow(context)
+            }
+            override fun onCapabilitiesChanged(
+                network: android.net.Network,
+                capabilities: android.net.NetworkCapabilities
+            ) {
+                online = capabilities.hasCapability(
+                    android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET
+                )
+            }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+    return online
+}
+
+private fun isOnlineNow(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+        as? android.net.ConnectivityManager ?: return false
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false)
+        ?: return false
+    return caps.hasCapability(
+        android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET
+    )
+}
+
+private fun savedDate(at: Long): String =
+    if (at > 0L) java.text.SimpleDateFormat(
+        "MMM d, yyyy", java.util.Locale.US
+    ).format(java.util.Date(at)) else "Date not saved"
+
+@Composable
+private fun SavedGarageRow(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable { onClick() }
+            .padding(vertical = 8.dp)
+    ) {
+        Text(
+            (if (expanded) "▾ " else "▸ ") + title,
+            color = ProfileSilver, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (subtitle.isNotBlank()) {
+            Text(subtitle, color = ProfileMuted, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun SavedDetailText(text: String) {
+    Text(
+        text, color = ProfileSilver, fontSize = 14.sp,
+        modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 6.dp)
+    )
 }
 
 @Composable

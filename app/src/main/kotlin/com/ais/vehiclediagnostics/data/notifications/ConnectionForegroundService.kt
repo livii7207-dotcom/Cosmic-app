@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -54,6 +56,7 @@ class ConnectionForegroundService : Service() {
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var sawConnected = false
+    private var reconnectWaitJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,9 +73,39 @@ class ConnectionForegroundService : Service() {
         scope.launch {
             activeOBDManager.connectionState.collect { state ->
                 when (state) {
-                    is ConnectionState.Connected -> sawConnected = true
+                    is ConnectionState.Connected -> {
+                        sawConnected = true
+                        reconnectWaitJob?.cancel()
+                        reconnectWaitJob = null
+                    }
                     is ConnectionState.Disconnected,
                     is ConnectionState.Error -> {
+                        if (sawConnected && !suppressLostNotification &&
+                            activeOBDManager.reconnectInProgress &&
+                            !activeOBDManager.userDisconnectRequested
+                        ) {
+                            // A drop ConnectionViewModel is already
+                            // retrying with backoff: stay up (the
+                            // process priority is what lets the
+                            // retry run in the background) and only
+                            // report "lost" if recovery does not
+                            // land inside the window. The ViewModel
+                            // also stops this service itself when it
+                            // gives up.
+                            if (reconnectWaitJob?.isActive != true) {
+                                reconnectWaitJob = scope.launch {
+                                    delay(RECONNECT_WAIT_MS)
+                                    if (activeOBDManager.connectionState.value
+                                        !is ConnectionState.Connected &&
+                                        !suppressLostNotification
+                                    ) {
+                                        notifications.connectionLost()
+                                        stopSelf()
+                                    }
+                                }
+                            }
+                            return@collect
+                        }
                         if (sawConnected && !suppressLostNotification) {
                             notifications.connectionLost()
                         }
@@ -137,6 +170,9 @@ class ConnectionForegroundService : Service() {
     /** Stop action: user asked to end it — disconnect, no "lost" notification. */
     private fun disconnectAndStop() {
         suppressLostNotification = true
+        // Her tap wins over auto-reconnect (see ActiveOBDManager).
+        activeOBDManager.userDisconnectRequested = true
+        reconnectWaitJob?.cancel()
         try {
             activeOBDManager.bluetooth.disconnect()
             activeOBDManager.ble.disconnect()
@@ -172,6 +208,8 @@ class ConnectionForegroundService : Service() {
         private const val ACTION_STOP =
             "com.ais.vehiclediagnostics.action.STOP_CONNECTION_SERVICE"
         private const val REQUEST_STOP = 2001
+        /** Longer than ConnectionViewModel's whole backoff budget. */
+        private const val RECONNECT_WAIT_MS = 6 * 60_000L
 
         /**
          * Set before any user-initiated teardown (Stop action, in-app

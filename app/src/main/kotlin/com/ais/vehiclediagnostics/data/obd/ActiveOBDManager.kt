@@ -29,6 +29,25 @@ class ActiveOBDManager @Inject constructor(
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
+    /**
+     * True after the user explicitly disconnects (Connect card,
+     * Settings, or the background notification's Stop). Shared
+     * here because those three places bypass each other: without
+     * it, auto-reconnect would undo her disconnect tap. Cleared
+     * by any manual connect and by entry auto-connect.
+     */
+    @Volatile
+    var userDisconnectRequested: Boolean = false
+
+    /**
+     * True while ConnectionViewModel is retrying a dropped
+     * adapter with backoff. The foreground service reads it so a
+     * drop that is being recovered does not post "connection
+     * lost" and stop itself mid-recovery.
+     */
+    @Volatile
+    var reconnectInProgress: Boolean = false
+
     private val _adapterCapability = MutableStateFlow(AdapterCapability())
     val adapterCapability: StateFlow<AdapterCapability> = _adapterCapability.asStateFlow()
 

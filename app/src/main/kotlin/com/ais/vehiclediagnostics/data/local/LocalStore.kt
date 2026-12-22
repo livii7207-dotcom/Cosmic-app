@@ -70,7 +70,9 @@ data class SavedKey(
     /** Only ever what the user typed — never filled in by the app. */
     val cutCode: String = "",
     /** File name (in the app-private keyvault folder) of the key photo, if any. */
-    val photoFileName: String? = null
+    val photoFileName: String? = null,
+    /** User's own notes for this key/vehicle (fob type, battery, where the spare lives…). */
+    val notes: String = ""
 )
 
 /** A saved scan/VIN snapshot for the garage drawer. Real data only. */
@@ -82,7 +84,13 @@ data class SavedReport(
     /** Fault codes found; empty only when codes were actually read. */
     val codes: List<String> = emptyList(),
     val codesRead: Boolean = true,
-    val summary: String = ""
+    val summary: String = "",
+    /**
+     * Battery volts read at scan time; null when not read (and in
+     * reports saved before this field existed — never backfilled
+     * with a guessed value, so history graphs stay honest).
+     */
+    val batteryVolts: Double? = null
 )
 
 /** Last adapter that connected successfully, for auto-connect. */
@@ -131,8 +139,11 @@ class LocalStore @Inject constructor(
         private const val KEY_BACKGROUND_CONNECTION_ENABLED = "background_connection_enabled"
         private const val KEY_VIN_DECODE_PREFIX = "vin_decode_"
         private const val KEY_AUTO_CONNECT_ENABLED = "auto_connect_enabled"
+        private const val KEY_OUTDOOR_AUTO_ENABLED = "outdoor_auto_enabled"
         private const val KEY_LAST_ADAPTER = "last_adapter"
         private const val KEY_REPORTS = "saved_reports"
+        private const val KEY_RECALL_PREFIX = "recall_cache_"
+        private const val KEY_RECALL_NOTIFIED_PREFIX = "recall_notified_"
         private const val KEY_ORION_CHAT = "orion_chat_json"
         private const val KEY_ORION_CHAT_PREFIX = "orion_chat_thread_"
         private const val KEY_ORION_FACTS_PREFIX = "orion_facts_"
@@ -240,6 +251,26 @@ class LocalStore @Inject constructor(
     fun setAutoConnectEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_CONNECT_ENABLED, enabled).apply()
         autoConnectFlowState.value = enabled
+    }
+
+    // ── Outdoor mode auto (default ON) ──
+    // Bright sunlight (light sensor) boosts window brightness and
+    // switches to the high-contrast light appearance until the
+    // light drops again; her chosen theme/brightness are restored
+    // exactly. The flow lets MainActivity react the moment she
+    // flips the Settings toggle, including turning it off while
+    // outdoor mode is active.
+
+    private val outdoorAutoFlowState = MutableStateFlow(outdoorAutoEnabled())
+
+    fun outdoorAutoEnabled(): Boolean =
+        prefs.getBoolean(KEY_OUTDOOR_AUTO_ENABLED, true)
+
+    fun outdoorAutoFlow(): StateFlow<Boolean> = outdoorAutoFlowState.asStateFlow()
+
+    fun setOutdoorAutoEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OUTDOOR_AUTO_ENABLED, enabled).apply()
+        outdoorAutoFlowState.value = enabled
     }
 
     fun getLastAdapter(): LastAdapter? {
@@ -352,6 +383,26 @@ class LocalStore @Inject constructor(
             getOrionThreadKeys().filter { it != key })
     }
 
+    // ── Recall cache (NHTSA answer per year/make/model, offline) ──
+    // Raw JSON written by RecallRepository; key is already sanitized
+    // to [a-z0-9_] there. A saved answer keeps recall results readable
+    // with no signal, labelled with the date it was fetched.
+
+    fun getCachedRecallJson(cacheKey: String): String? =
+        prefs.getString(KEY_RECALL_PREFIX + cacheKey, null)
+
+    fun putCachedRecallJson(cacheKey: String, json: String) {
+        prefs.edit().putString(KEY_RECALL_PREFIX + cacheKey, json).apply()
+    }
+
+    /** Campaign set last notified for this vehicle, so re-checks don't re-alert. */
+    fun getLastNotifiedRecallSet(cacheKey: String): String? =
+        prefs.getString(KEY_RECALL_NOTIFIED_PREFIX + cacheKey, null)
+
+    fun putLastNotifiedRecallSet(cacheKey: String, campaignSet: String) {
+        prefs.edit().putString(KEY_RECALL_NOTIFIED_PREFIX + cacheKey, campaignSet).apply()
+    }
+
     fun getCachedVinDecode(vin: String): String? =
         prefs.getString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), null)
 
@@ -460,7 +511,9 @@ class LocalStore @Inject constructor(
                     carDescription = key.carDescription ?: "",
                     vin = key.vin ?: "",
                     keyType = key.keyType ?: "",
-                    cutCode = key.cutCode ?: ""
+                    cutCode = key.cutCode ?: "",
+                    // Keys saved before notes existed read back null here.
+                    notes = key.notes ?: ""
                 )
             } ?: emptyList()
         } catch (_: Exception) {
@@ -499,7 +552,9 @@ class LocalStore @Inject constructor(
                     vehicleLabel = report.vehicleLabel ?: "",
                     codes = (report.codes as List<String?>?)
                         ?.filterNotNull() ?: emptyList(),
-                    summary = report.summary ?: ""
+                    summary = report.summary ?: "",
+                    batteryVolts = report.batteryVolts
+                        ?.takeIf { it.isFinite() && it > 0.0 }
                 )
             }
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ORION shortcut: sparkle on dark glass. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#0B0E14"
+        android:pathData="M4,0h16a4,4 0,0 1,4 4v16a4,4 0,0 1,-4 4H4a4,4 0,0 1,-4 -4V4a4,4 0,0 1,4 -4Z" />
+    <path android:fillColor="#22D3EE"
+        android:pathData="M12,3l1.8,7.2L21,12l-7.2,1.8L12,21l-1.8,-7.2L3,12l7.2,-1.8z" />
+    <path android:fillColor="#0B0E14"
+        android:pathData="M12,10.4a1.6,1.6 0,1 0,0.01 0z" />
+</vector>

@@ -98,7 +98,17 @@ fun KeyVaultScreen(
                 SavedKeyCard(
                     key = key,
                     viewModel = viewModel,
-                    onDelete = { viewModel.deleteKey(key) }
+                    onDelete = { viewModel.deleteKey(key) },
+                    onTakePhoto = {
+                        viewModel.setPhotoTarget(key.id)
+                        val (_, uri) = viewModel.newPhotoFile()
+                        pendingPhotoUri = uri
+                        cameraLauncher.launch(uri)
+                    },
+                    onPickPhoto = {
+                        viewModel.setPhotoTarget(key.id)
+                        galleryLauncher.launch("image/*")
+                    }
                 )
             }
 
@@ -108,11 +118,15 @@ fun KeyVaultScreen(
                         state = state,
                         viewModel = viewModel,
                         onTakePhoto = {
+                            viewModel.setPhotoTarget(null)
                             val (_, uri) = viewModel.newPhotoFile()
                             pendingPhotoUri = uri
                             cameraLauncher.launch(uri)
                         },
-                        onPickPhoto = { galleryLauncher.launch("image/*") }
+                        onPickPhoto = {
+                            viewModel.setPhotoTarget(null)
+                            galleryLauncher.launch("image/*")
+                        }
                     )
                 }
             }
@@ -144,9 +158,13 @@ fun KeyVaultScreen(
 private fun SavedKeyCard(
     key: SavedKey,
     viewModel: KeyVaultViewModel,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onPickPhoto: () -> Unit
 ) {
     var showLocksmithInfo by remember { mutableStateOf(false) }
+    var editingNotes by remember(key.id) { mutableStateOf(false) }
+    var notesDraft by remember(key.id, key.notes) { mutableStateOf(key.notes) }
     val bitmap = remember(key.photoFileName) {
         viewModel.photoBytes(key.photoFileName)?.let { bytes ->
             val options = BitmapFactory.Options().apply { inSampleSize = 4 }
@@ -208,6 +226,82 @@ private fun SavedKeyCard(
                 "Cut code",
                 key.cutCode.ifBlank { "Not saved — a locksmith can cut by VIN or from the original key" }
             )
+        }
+
+        // Fob photo + notes for this saved key/vehicle. Both stay on
+        // this phone (photo encrypted at rest, notes with the key).
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = onPickPhoto,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.PhotoLibrary, null, tint = AISBlue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (key.photoFileName == null) "Pick fob photo" else "Change photo",
+                    color = AISBlue
+                )
+            }
+            OutlinedButton(
+                onClick = onTakePhoto,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.CameraAlt, null, tint = AISBlue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Take photo", color = AISBlue)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        if (editingNotes) {
+            KeyField(
+                "Notes", notesDraft,
+                "e.g. Fob battery CR2032 · spare in kitchen drawer",
+                { notesDraft = it },
+                singleLine = false
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        viewModel.updateKeyNotes(key.id, notesDraft)
+                        editingNotes = false
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AISBlue,
+                        contentColor = Color(0xFF0B0E14)
+                    )
+                ) {
+                    Text("Save notes", fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = {
+                    notesDraft = key.notes
+                    editingNotes = false
+                }) {
+                    Text("Cancel", color = CosmicColors.textSecondary)
+                }
+            }
+        } else {
+            if (key.notes.isNotBlank()) {
+                Text(
+                    key.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CosmicColors.textPrimary
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+            TextButton(
+                onClick = { editingNotes = true },
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text(
+                    if (key.notes.isBlank()) "Add notes" else "Edit notes",
+                    color = AISBlue
+                )
+            }
         }
     }
 }
@@ -301,6 +395,12 @@ private fun AddKeyForm(
 
         Spacer(Modifier.height(12.dp))
         KeyField("Cut code (optional)", state.cutCode, "Only if you know it — leave blank if not", viewModel::updateCutCode)
+        KeyField(
+            "Notes (optional)", state.notes,
+            "e.g. Fob battery CR2032 · spare in kitchen drawer",
+            viewModel::updateNotes,
+            singleLine = false
+        )
 
         Spacer(Modifier.height(16.dp))
         Button(
@@ -331,14 +431,16 @@ private fun KeyField(
     label: String,
     value: String,
     placeholder: String,
-    onChange: (String) -> Unit
+    onChange: (String) -> Unit,
+    singleLine: Boolean = true
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         placeholder = { Text(placeholder) },
-        singleLine = true,
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else 2,
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = CosmicColors.textPrimary,

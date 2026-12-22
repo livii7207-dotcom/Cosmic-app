@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Static launcher shortcuts (long-press the Cosmic icon).
+    Each one opens SplashActivity — the exported launcher activity —
+    with the same "payoff" extra notification taps already use.
+    SplashActivity forwards it to MainActivity, and Dashboard expands
+    the matching card (or ORION chat) in place. MainActivity itself
+    stays exported=false.
+    targetPackage is the applicationId; targetClass is the namespace
+    class name — they intentionally differ in this app.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="vehicle_scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_vehicle_scan_short"
+        android:shortcutLongLabel="@string/shortcut_vehicle_scan_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.orion.vehiclediagnostics"
+            android:targetClass="com.ais.vehiclediagnostics.SplashActivity">
+            <extra android:name="payoff" android:value="scan" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="vin_scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_vin"
+        android:shortcutShortLabel="@string/shortcut_vin_scan_short"
+        android:shortcutLongLabel="@string/shortcut_vin_scan_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.orion.vehiclediagnostics"
+            android:targetClass="com.ais.vehiclediagnostics.SplashActivity">
+            <extra android:name="payoff" android:value="vin" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="key_programmer"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_key"
+        android:shortcutShortLabel="@string/shortcut_key_programmer_short"
+        android:shortcutLongLabel="@string/shortcut_key_programmer_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.orion.vehiclediagnostics"
+            android:targetClass="com.ais.vehiclediagnostics.SplashActivity">
+            <extra android:name="payoff" android:value="key" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="orion"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_orion"
+        android:shortcutShortLabel="@string/shortcut_orion_short"
+        android:shortcutLongLabel="@string/shortcut_orion_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.orion.vehiclediagnostics"
+            android:targetClass="com.ais.vehiclediagnostics.SplashActivity">
+            <extra android:name="payoff" android:value="orion" />
+        </intent>
+    </shortcut>
+
+</shortcuts>

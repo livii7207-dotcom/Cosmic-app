@@ -120,9 +120,15 @@ class DiagnosticsViewModel @Inject constructor(
                 if (result.dtcsRead) {
                     val codes = result.allDTCs.map { it.code }.distinct()
                     val vin = vehicle?.vin ?: ""
+                    val savedVolts = volts?.takeIf { it.isFinite() && it > 0.0 }
                     val latest = localStore.getReports().firstOrNull()
                     val now = System.currentTimeMillis()
+                    val latestVolts = latest?.batteryVolts
+                    val sameVolts = (latestVolts == null && savedVolts == null) ||
+                        (latestVolts != null && savedVolts != null &&
+                            kotlin.math.abs(latestVolts - savedVolts) < 0.05)
                     if (latest == null || latest.vin != vin || latest.codes != codes ||
+                        !sameVolts ||
                         now - latest.createdAt >= 6 * 60 * 60 * 1000L
                     ) {
                         localStore.addReport(SavedReport(
@@ -130,7 +136,8 @@ class DiagnosticsViewModel @Inject constructor(
                             vehicleLabel = vehicle?.displayName ?: "Vehicle",
                             codes = codes, codesRead = true,
                             summary = if (codes.isEmpty()) "No fault codes found"
-                                else codes.joinToString(", ")
+                                else codes.joinToString(", "),
+                            batteryVolts = savedVolts
                         ))
                     }
                 }

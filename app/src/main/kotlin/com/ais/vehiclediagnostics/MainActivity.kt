@@ -13,12 +13,14 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ais.vehiclediagnostics.data.display.OutdoorMode
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.presentation.components.SplashLogo
 import com.ais.vehiclediagnostics.presentation.navigation.AppNavigation
@@ -33,6 +35,50 @@ import kotlinx.coroutines.flow.asStateFlow
 class MainActivity : ComponentActivity() {
     @Inject
     lateinit var localStore: LocalStore
+
+    // Outdoor mode auto (light sensor -> brightness + high-contrast
+    // light appearance in bright sun, restored after). Sensor runs
+    // only while Cosmic is in front (onResume/onPause).
+    private val outdoorMode by lazy { OutdoorMode(this) }
+    /** Window brightness before the outdoor boost, restored exactly. */
+    private var savedBrightness: Float? = null
+
+    override fun onResume() {
+        super.onResume()
+        outdoorMode.enabled = localStore.outdoorAutoEnabled()
+        outdoorMode.start()
+    }
+
+    override fun onPause() {
+        // stop() flips active=false; restore here too so brightness
+        // is back even if composition is already gone.
+        outdoorMode.stop()
+        restoreBrightness()
+        super.onPause()
+    }
+
+    private fun applyOutdoorBrightness(active: Boolean) {
+        if (active) {
+            if (savedBrightness == null) {
+                savedBrightness = window.attributes.screenBrightness
+            }
+            window.attributes = window.attributes.apply {
+                screenBrightness = 1.0f
+            }
+        } else {
+            restoreBrightness()
+        }
+    }
+
+    private fun restoreBrightness() {
+        val saved = savedBrightness ?: return
+        savedBrightness = null
+        window.attributes = window.attributes.apply {
+            // saved is usually BRIGHTNESS_OVERRIDE_NONE (-1): back
+            // to following the system brightness, exactly as before.
+            screenBrightness = saved
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -57,7 +103,16 @@ class MainActivity : ComponentActivity() {
             // The theme follows Settings → Appearance (dark by default).
             // The flow recomposes the whole app when the user flips it.
             val darkTheme by localStore.themeFlow().collectAsStateWithLifecycle()
-            AISTheme(darkTheme = darkTheme) {
+            // Outdoor mode: bright sun flips to the existing
+            // high-contrast Light appearance and full brightness;
+            // her chosen theme returns untouched when light drops
+            // or she turns the Settings toggle off.
+            val outdoorEnabled by localStore.outdoorAutoFlow()
+                .collectAsStateWithLifecycle()
+            val outdoorActive by outdoorMode.active.collectAsStateWithLifecycle()
+            LaunchedEffect(outdoorEnabled) { outdoorMode.enabled = outdoorEnabled }
+            LaunchedEffect(outdoorActive) { applyOutdoorBrightness(outdoorActive) }
+            AISTheme(darkTheme = darkTheme && !outdoorActive) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         // App composes underneath the splash so the

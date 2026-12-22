@@ -56,6 +56,7 @@ class CosmicNotifications @Inject constructor(
         const val ID_GARAGE = 1010
         const val ID_LIVE_SCAN = 1011
         const val ID_LIVE_KEY = 1012
+        const val ID_RECALL = 1013
     }
 
     /**
@@ -190,6 +191,26 @@ class CosmicNotifications @Inject constructor(
         if (!localStore.readinessNudgeEnabled() || incomplete <= 0) return
         post(ID_READINESS, CHANNEL_GARAGE, "Garage Reminder", "Readiness | $incomplete check(s) incomplete", publicBody = "Garage Reminder")
     }
+    /**
+     * Recalls found by a check the user triggered (VIN save or the
+     * manual check in the VIN card) — a task result like "VIN
+     * decoded", so it rides the Task Complete channel and the normal
+     * notifications toggle/permission, not the opt-in garage
+     * reminders. RecallRepository posts this once per distinct
+     * campaign set per vehicle. Tap opens the VIN card.
+     * Wording stays model-level: the NHTSA list is year/make/model,
+     * not proof this exact car is affected.
+     */
+    fun recallAlert(vehicleLabel: String, count: Int, firstComponent: String?) {
+        if (count <= 0) return
+        val body = "$count safety recall${if (count > 1) "s" else ""} listed for " +
+            vehicleLabel.ifBlank { "this vehicle" } +
+            (firstComponent?.takeIf { it.isNotBlank() }?.let { " | $it" } ?: "") +
+            " — tap to see the list"
+        post(ID_RECALL, CHANNEL_TASK_COMPLETE, "Safety recalls found", body,
+            publicBody = "Safety recalls found")
+    }
+
     fun connectionLost() {
         post(
             ID_CONNECTION_LOST,
@@ -261,7 +282,7 @@ class CosmicNotifications @Inject constructor(
             putExtra("payoff", when (requestCode) {
                 ID_SCAN_COMPLETE, ID_FAULT, ID_LIVE_SCAN -> "scan"
                 ID_KEY_RESULT, ID_LIVE_KEY -> "key"
-                ID_VIN -> "vin"
+                ID_VIN, ID_RECALL -> "vin"
                 ID_COOLANT -> "live"
                 ID_CONNECTION_LOST, ID_BATTERY -> "connect"
                 ID_READINESS, ID_GARAGE -> "garage"

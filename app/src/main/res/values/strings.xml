@@ -5,4 +5,12 @@
     <string name="ai_agent_name">ORION</string>
     <string name="ai_agent_tagline">Your intelligent vehicle companion</string>
     <string name="widget_description">Saved battery voltage and DTC count at a glance</string>
+    <string name="shortcut_vehicle_scan_short">Vehicle Scan</string>
+    <string name="shortcut_vehicle_scan_long">Open Vehicle Scan</string>
+    <string name="shortcut_vin_scan_short">VIN Scan</string>
+    <string name="shortcut_vin_scan_long">Open VIN Scan</string>
+    <string name="shortcut_key_programmer_short">Key Programmer</string>
+    <string name="shortcut_key_programmer_long">Open Key Programmer</string>
+    <string name="shortcut_orion_short">ORION</string>
+    <string name="shortcut_orion_long">Ask ORION</string>
 </resources>

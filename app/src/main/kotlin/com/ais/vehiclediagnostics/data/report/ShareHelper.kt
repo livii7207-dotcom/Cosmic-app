@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.ais.vehiclediagnostics.data.local.SavedReport
+import java.io.File
+import java.io.FileOutputStream
 import com.ais.vehiclediagnostics.domain.model.DtcGuide
 import com.ais.vehiclediagnostics.domain.model.EmissionsStatus
 import com.ais.vehiclediagnostics.domain.model.ScanResult
@@ -13,9 +17,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Share helpers. Everything here builds plain text and hands it to the
- * Android share sheet (or opens Maps) — nothing is ever sent to a shop,
- * a server or anyone else by the app itself.
+ * Share helpers. Everything here builds plain text (or a PDF of a
+ * saved report) and hands it to the Android share sheet (or opens
+ * Maps) — nothing is ever sent to a shop, a server or anyone else
+ * by the app itself. The user picks the destination.
  */
 object ShareHelper {
 
@@ -170,5 +175,150 @@ object ShareHelper {
         out.appendLine()
         out.appendLine("This report only shows what the car's computer reported at scan time. It is not a full mechanical inspection — have a mechanic look at the car before you buy it.")
         return out.toString().trimEnd()
+    }
+
+    /**
+     * Share one saved scan report as a real PDF (PdfDocument),
+     * written to app cache and handed out through FileProvider so
+     * no storage permission is needed. Works fully offline: the
+     * report is already saved on this phone. Returns false when
+     * there is nothing to share or the PDF/share sheet couldn't
+     * open, so the caller can say so plainly instead of crashing.
+     */
+    fun shareReportPdf(context: Context, report: SavedReport?): Boolean {
+        if (report == null) return false
+        return runCatching {
+            val file = writeReportPdf(context, report)
+            val uri = FileProvider.getUriForFile(
+                context, context.packageName + ".fileprovider", file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(
+                    Intent.EXTRA_SUBJECT,
+                    "Cosmic scan report — " +
+                        report.vehicleLabel.ifBlank { "Saved vehicle" }
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, "Share report PDF").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            ContextCompat.startActivity(context, chooser, null)
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Plain lines for the PDF — only what the saved report holds. */
+    private fun reportPdfLines(report: SavedReport): List<String> {
+        val lines = mutableListOf<String>()
+        lines += "Cosmic scan report"
+        lines += "Saved: " + SimpleDateFormat(
+            "MMM d, yyyy h:mm a", Locale.US
+        ).format(Date(report.createdAt))
+        if (report.vehicleLabel.isNotBlank()) {
+            lines += "Vehicle: ${report.vehicleLabel}"
+        }
+        if (report.vin.isNotBlank()) lines += "VIN: ${report.vin}"
+        lines += ""
+        if (!report.codesRead) {
+            lines += "Fault codes: not read in this saved report."
+        } else if (report.codes.isEmpty()) {
+            lines += "Fault codes: none found on this scan."
+        } else {
+            lines += "Fault codes (${report.codes.size}):"
+            report.codes.forEach { code ->
+                val guide = runCatching {
+                    DtcGuide.explain(
+                        com.ais.vehiclediagnostics.domain.model.DTC(code = code)
+                    )
+                }.getOrNull()
+                lines += if (guide != null) "- $code: ${guide.plainEnglish}"
+                    else "- $code"
+            }
+        }
+        lines += ""
+        lines += "Battery: " + (report.batteryVolts
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?.let { "%.1f V".format(it) } ?: "not saved in this report")
+        if (report.summary.isNotBlank()) {
+            lines += ""
+            lines += "Summary: ${report.summary}"
+        }
+        lines += ""
+        lines += "This PDF only shows what was saved from the scan on " +
+            "this phone. It is not a full mechanical inspection."
+        lines += "Cosmic by Liv, built with Mimi."
+        return lines
+    }
+
+    private fun writeReportPdf(context: Context, report: SavedReport): File {
+        val dir = File(context.cacheDir, "shared_reports").apply { mkdirs() }
+        val safeId = report.id.filter { it.isLetterOrDigit() || it == '-' }
+            .ifBlank { report.createdAt.toString() }
+        val file = File(dir, "cosmic-scan-report-$safeId.pdf")
+
+        val pageWidth = 595   // A4 at 72dpi
+        val pageHeight = 842
+        val margin = 48f
+        val textWidth = (pageWidth - margin * 2).toInt()
+        val titlePaint = android.graphics.Paint().apply {
+            color = android.graphics.Color.BLACK
+            textSize = 22f
+            isFakeBoldText = true
+        }
+        val bodyPaint = android.text.TextPaint().apply {
+            color = android.graphics.Color.BLACK
+            textSize = 13f
+        }
+        val lines = reportPdfLines(report)
+        val document = android.graphics.pdf.PdfDocument()
+        try {
+            var pageNumber = 1
+            var page = document.startPage(
+                android.graphics.pdf.PdfDocument.PageInfo
+                    .Builder(pageWidth, pageHeight, pageNumber).create()
+            )
+            var y = margin + 22f
+            lines.forEachIndexed { index, line ->
+                val isTitle = index == 0
+                val layout = android.text.StaticLayout.Builder
+                    .obtain(line, 0, line.length, bodyPaint, textWidth)
+                    .setLineSpacing(0f, 1.25f)
+                    .build()
+                val needed = if (isTitle) 34f
+                    else layout.height.toFloat() + 4f
+                if (y + needed > pageHeight - margin) {
+                    document.finishPage(page)
+                    pageNumber++
+                    page = document.startPage(
+                        android.graphics.pdf.PdfDocument.PageInfo
+                            .Builder(pageWidth, pageHeight, pageNumber).create()
+                    )
+                    y = margin
+                }
+                if (isTitle) {
+                    page.canvas.drawText(line, margin, y, titlePaint)
+                    y += needed
+                } else if (line.isBlank()) {
+                    y += 10f
+                } else {
+                    page.canvas.save()
+                    page.canvas.translate(margin, y)
+                    layout.draw(page.canvas)
+                    page.canvas.restore()
+                    y += needed
+                }
+            }
+            document.finishPage(page)
+            FileOutputStream(file).use { document.writeTo(it) }
+        } finally {
+            document.close()
+        }
+        return file
     }
 }

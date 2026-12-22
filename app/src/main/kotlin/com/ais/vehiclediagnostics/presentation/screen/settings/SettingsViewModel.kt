@@ -34,8 +34,12 @@ data class SettingsUiState(
     val notificationsEnabled: Boolean = true,
     /** Foreground service keeps the adapter connection alive in the background. */
     val backgroundConnectionEnabled: Boolean = true,
-    /** Auto-reconnect to the last adapter on Connection screen entry. */
+    /** Auto-reconnect to the last adapter on entry and after a drop. */
     val autoConnectEnabled: Boolean = true,
+    /** Bright sun auto-boosts brightness + high-contrast appearance. */
+    val outdoorAutoEnabled: Boolean = true,
+    /** False on phones with no ambient light sensor (toggle inert). */
+    val hasLightSensor: Boolean = true,
     /** Last recorded crash (CrashCapture), null if none. */
     val lastCrash: String? = null,
     val orionEngineMode: String = "AUTO",
@@ -74,6 +78,10 @@ class SettingsViewModel @Inject constructor(
             notificationsEnabled = localStore.notificationsEnabled(),
             backgroundConnectionEnabled = localStore.backgroundConnectionEnabled(),
             autoConnectEnabled = localStore.autoConnectEnabled(),
+            outdoorAutoEnabled = localStore.outdoorAutoEnabled(),
+            hasLightSensor =
+                com.ais.vehiclediagnostics.data.display.OutdoorMode
+                    .hasLightSensor(context),
             orionEngineMode = localStore.orionEngineMode(),
             localRamOk = localModelManager.deviceMeetsRamGate(),
             localPartialBytes = localModelManager.partialBytes(),
@@ -101,6 +109,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             localStore.autoConnectFlow().collect { enabled ->
                 _uiState.update { it.copy(autoConnectEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            localStore.outdoorAutoFlow().collect { enabled ->
+                _uiState.update { it.copy(outdoorAutoEnabled = enabled) }
             }
         }
         viewModelScope.launch {
@@ -171,6 +184,13 @@ class SettingsViewModel @Inject constructor(
         _uiState.update { it.copy(autoConnectEnabled = enabled) }
     }
 
+    fun setOutdoorAutoEnabled(enabled: Boolean) {
+        // MainActivity observes the flow: turning this off while
+        // outdoor mode is active restores brightness/theme at once.
+        localStore.setOutdoorAutoEnabled(enabled)
+        _uiState.update { it.copy(outdoorAutoEnabled = enabled) }
+    }
+
     fun setBackgroundConnectionEnabled(enabled: Boolean) {
         localStore.setBackgroundConnectionEnabled(enabled)
         _uiState.update { it.copy(backgroundConnectionEnabled = enabled) }
@@ -201,6 +221,8 @@ class SettingsViewModel @Inject constructor(
         // Stop the service first so this user-initiated disconnect is
         // not reported as a lost connection.
         ConnectionForegroundService.stop(context)
+        // Her tap wins over auto-reconnect (see ActiveOBDManager).
+        activeOBDManager.userDisconnectRequested = true
         bluetoothOBDManager.disconnect()
         bleOBDManager.disconnect()
         wifiOBDManager.disconnect()

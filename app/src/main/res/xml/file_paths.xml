@@ -4,4 +4,6 @@
     <files-path name="key_photos" path="keyvault/" />
     <!-- ORION chat attachments copied into app storage. -->
     <files-path name="orion_attachments" path="orion_attachments/" />
+    <!-- Shared scan-report PDFs generated in app cache. -->
+    <cache-path name="shared_reports" path="shared_reports/" />
 </paths>

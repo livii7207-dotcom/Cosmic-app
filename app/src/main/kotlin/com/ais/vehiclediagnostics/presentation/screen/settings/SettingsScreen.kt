@@ -174,7 +174,10 @@ fun SettingsScreen(
             SettingsToggle(
                 title = "Auto-connect to last adapter",
                 detail = "Reconnects to the adapter that worked last time — " +
-                    "Bluetooth, WiFi or USB. If it can't, you pick manually.",
+                    "Bluetooth, WiFi or USB — when you open Connect, and " +
+                    "retries on its own if a live connection drops. " +
+                    "Disconnecting yourself always wins. If it can't " +
+                    "reconnect, you pick manually.",
                 checked = state.autoConnectEnabled,
                 onCheckedChange = { viewModel.setAutoConnectEnabled(it) }
             )
@@ -353,6 +356,20 @@ fun SettingsScreen(
                     viewModel.setDarkTheme(false)
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            SettingsToggle(
+                title = "Outdoor mode (auto)",
+                detail = if (state.hasLightSensor)
+                    "In bright sunlight Cosmic boosts screen brightness " +
+                        "and switches to the high-contrast light look so " +
+                        "you can read it outside. Your normal theme and " +
+                        "brightness come back on their own in the shade."
+                else
+                    "This phone has no light sensor, so outdoor mode " +
+                        "can't tell when you're in bright sunlight.",
+                checked = state.outdoorAutoEnabled,
+                onCheckedChange = { viewModel.setOutdoorAutoEnabled(it) }
+            )
             Spacer(Modifier.height(16.dp))
             val feedbackStore = remember { com.ais.vehiclediagnostics.data.local.LocalStore(context) }
             var uiSounds by remember { mutableStateOf(feedbackStore.uiSoundsEnabled()) }

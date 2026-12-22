@@ -2,6 +2,8 @@ package com.ais.vehiclediagnostics.presentation.screen.vinscan
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.recalls.RecallRepository
+import com.ais.vehiclediagnostics.data.recalls.RecallResult
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.data.vin.VehicleIdentityRepository
@@ -47,7 +49,11 @@ data class VinScanUiState(
      * shows it when its VIN matches [scannedVin], so a previous car's
      * decode can never appear under a new scan.
      */
-    val decodedInfo: VehicleInfo = VehicleInfo()
+    val decodedInfo: VehicleInfo = VehicleInfo(),
+    /** NHTSA recall check for the scanned car's year/make/model. */
+    val recallChecking: Boolean = false,
+    /** Null = not checked yet for this VIN (never shown as "none"). */
+    val recallResult: RecallResult? = null
 )
 
 /**
@@ -59,7 +65,7 @@ data class VinCheckResult(
     val maskedVin: String,
     val checkDigitOk: Boolean,
     val oemName: String,
-    val titleStatus: String = "VIN profile only — title, odometer & recalls not checked"
+    val titleStatus: String = "VIN profile only — title & odometer not checked"
 )
 
 /**
@@ -78,7 +84,8 @@ data class VinCheckResult(
  */
 @HiltViewModel
 class VinScanViewModel @Inject constructor(
-    private val vehicleIdentity: VehicleIdentityRepository
+    private val vehicleIdentity: VehicleIdentityRepository,
+    private val recallRepository: RecallRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(VinScanUiState())
@@ -129,9 +136,19 @@ class VinScanViewModel @Inject constructor(
                         checkResult = buildVinCheckResult(result.vin, result.checkDigitOk),
                         error = null,
                         saved = shouldSave,
-                        autoSaved = shouldSave && autoSaved
+                        autoSaved = shouldSave && autoSaved,
+                        // A new VIN means the old car's recall answer
+                        // must never show under it.
+                        recallChecking = false,
+                        recallResult = null
                     )
                 }
+                // Saved (auto-capture or confirmed candidate): check
+                // recalls now so the result is on this card, not just
+                // in a notification. VehicleIdentityRepository checks
+                // too; RecallRepository serializes + caches, so this
+                // is one fetch and at most one notification.
+                if (shouldSave) checkRecalls(forceRefresh = false)
             }
             is VinValidator.Validation.Invalid -> _uiState.update { it.copy(error = result.reason) }
         }
@@ -232,6 +249,29 @@ class VinScanViewModel @Inject constructor(
                 checkResult = buildVinCheckResult(vin, it.checkDigitOk)
             )
         }
+        checkRecalls(forceRefresh = false)
+    }
+
+    /**
+     * Manual recall check ("Check recalls" / "Check again" in the VIN
+     * card): always asks NHTSA, falls back to the saved answer
+     * offline, and says so honestly when there is no answer at all.
+     */
+    fun checkRecalls(forceRefresh: Boolean = true) {
+        val vin = _uiState.value.scannedVin
+        if (vin.isBlank() || _uiState.value.recallChecking) return
+        _uiState.update { it.copy(recallChecking = true) }
+        viewModelScope.launch {
+            val result = recallRepository.checkByVin(vin, forceRefresh)
+            _uiState.update { state ->
+                // Drop the answer if the user already scanned another car.
+                if (state.scannedVin.equals(vin, ignoreCase = true)) {
+                    state.copy(recallChecking = false, recallResult = result)
+                } else {
+                    state.copy(recallChecking = false)
+                }
+            }
+        }
     }
 
     fun scanAgain() {
@@ -250,6 +290,8 @@ class VinScanViewModel @Inject constructor(
                 error = null,
                 saved = false,
                 autoSaved = false,
+                recallChecking = false,
+                recallResult = null,
                 lastSeenText = "",
                 liveHint = "Point at the VIN barcode or printed VIN",
                 scanNonce = it.scanNonce + 1

@@ -6,7 +6,11 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,13 +20,28 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.util.ArrayDeque
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
 
 enum class VoiceInputState {
     IDLE, LISTENING, PROCESSING, ERROR
@@ -58,7 +77,29 @@ class VoiceManager @Inject constructor(
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     private var ttsInitializing = false
-    private var pendingSpeech: String? = null
+    // ── Speech output pipeline ──────────────────────────────────
+    // One queue, one processor: utterances play in order, FLUSH /
+    // stopSpeaking cancels only the current utterance. Cloud
+    // (Gemini TTS) is tried first when online and not in Local
+    // mode; any failure falls back to the on-device system voice
+    // for the not-yet-spoken remainder, so ORION is never silent
+    // because the network hiccuped.
+    private val speechScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val geminiTts = GeminiTtsClient()
+    private val speechQueue = ArrayDeque<String>()
+    private var processorJob: Job? = null
+    private var currentUtteranceJob: Job? = null
+    @Volatile private var currentTrack: AudioTrack? = null
+    /** After a cloud failure, skip cloud this long (offline, quota…). */
+    @Volatile private var cloudRetryAfterMs = 0L
+    private var suppressCompleteCallback = false
+    // System-TTS utterance bookkeeping: onSpeakingComplete must
+    // fire once, after the LAST chunk — firing per chunk opened
+    // the mic mid-reply on long answers.
+    private val activeUtteranceIds = mutableSetOf<String>()
+    private var systemContinuation: kotlinx.coroutines.CancellableContinuation<Unit>? = null
+    private var pendingSystemSpeech:
+        Pair<String, kotlinx.coroutines.CancellableContinuation<Unit>>? = null
     @Volatile private var intentionalStop = false
     // Patient listening: a session stays open through pauses.
     // Recognizer silence/no-match errors restart it seamlessly;
@@ -140,6 +181,17 @@ class VoiceManager @Inject constructor(
     private fun onTtsInit(status: Int) {
         run {
             ttsInitializing = false
+            if (status != TextToSpeech.SUCCESS) {
+                // Release anything waiting on system TTS so the
+                // speech queue (and voice chat) never wedges.
+                pendingSystemSpeech?.let { (_, cont) ->
+                    pendingSystemSpeech = null
+                    if (cont.isActive) cont.resume(Unit)
+                }
+                _voiceState.value = _voiceState.value.copy(
+                    errorMessage = "ORION voice isn't available on this phone — replies still show as text."
+                )
+            }
             if (status == TextToSpeech.SUCCESS) {
                 textToSpeech?.let { tts ->
                     val langResult = tts.setLanguage(Locale.US)
@@ -186,14 +238,15 @@ class VoiceManager @Inject constructor(
                     selectedVoice?.let { tts.voice = it }
                     runCatching { tts.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()) }
                     tts.setPitch(1.0f)
-                    tts.setSpeechRate(1.0f)
+                    // A touch under 1.0 reads less robotic.
+                    tts.setSpeechRate(0.98f)
 
                     ttsReady = true
                     _voiceState.value = _voiceState.value.copy(isAvailable = true)
 
-                    pendingSpeech?.let { queued ->
-                        pendingSpeech = null
-                        mainHandler.post { speak(queued) }
+                    pendingSystemSpeech?.let { (queued, cont) ->
+                        pendingSystemSpeech = null
+                        mainHandler.post { speakSystemNow(queued, cont) }
                     }
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String) {
@@ -201,17 +254,12 @@ class VoiceManager @Inject constructor(
                         }
                         override fun onDone(utteranceId: String) {
                             // Callback arrives off the main thread;
-                            // onSpeakingComplete starts the recognizer,
-                            // which must run on main or it fails silently.
-                            mainHandler.post {
-                                _voiceState.value = _voiceState.value.copy(isSpeaking = false)
-                                audioManager?.abandonAudioFocusRequest(audioFocusRequest)
-                                onSpeakingComplete?.invoke()
-                            }
+                            // completion starts the recognizer, which
+                            // must run on main or it fails silently.
+                            mainHandler.post { onUtteranceFinished(utteranceId) }
                         }
                         override fun onError(utteranceId: String) {
-                            _voiceState.value = _voiceState.value.copy(isSpeaking = false)
-                            audioManager?.abandonAudioFocusRequest(audioFocusRequest)
+                            mainHandler.post { onUtteranceFinished(utteranceId) }
                         }
                     })
                 }
@@ -498,6 +546,12 @@ class VoiceManager @Inject constructor(
         )
     }
 
+    /**
+     * Speak [text]. Cloud voice (Gemini TTS, natural) when online
+     * and the ORION engine is not Local; on-device system voice
+     * otherwise and as fallback. Local mode NEVER sends speech
+     * text off the phone.
+     */
     fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { speak(text, queueMode) }
@@ -505,52 +559,317 @@ class VoiceManager @Inject constructor(
         }
         val spoken = text.toSpeakable()
         if (spoken.isBlank()) {
-            onSpeakingComplete?.invoke()
+            // Nothing to say: complete immediately (voice chat
+            // reopens the mic) unless speech is already running.
+            if (processorJob?.isActive != true) onSpeakingComplete?.invoke()
             return
         }
-        if (!ttsReady) {
-            // Queue it and (re)try init instead of silently
-            // dropping ORION's voice. Spoken as soon as TTS is up.
-            pendingSpeech = spoken
-            initTTS()
-            return
+        suppressCompleteCallback = false
+        if (queueMode == TextToSpeech.QUEUE_FLUSH) {
+            speechQueue.clear()
+            cancelCurrentUtterance()
         }
-        runCatching { audioManager?.requestAudioFocus(audioFocusRequest) }
-        // Chunk long replies at sentence boundaries so nothing
-        // past the old 400-char cut is lost.
-        val chunks = spoken.chunkedSentences()
-        var result: Int? = TextToSpeech.SUCCESS
-        chunks.forEachIndexed { index, chunk ->
-            val mode = if (index == 0) queueMode else TextToSpeech.QUEUE_ADD
-            val r = runCatching {
-                textToSpeech?.speak(chunk, mode, null, UUID.randomUUID().toString())
-            }.getOrNull()
-            if (r != TextToSpeech.SUCCESS) result = r
-        }
-        if (result != TextToSpeech.SUCCESS) {
-            ttsReady = false
-            pendingSpeech = spoken
-            initTTS()
-            _voiceState.value = _voiceState.value.copy(
-                isSpeaking = false,
-                errorMessage = "ORION voice hiccup — retrying. Reply is in the chat as text."
-            )
+        speechQueue.addLast(spoken)
+        ensureSpeechProcessor()
+    }
+
+    private fun ensureSpeechProcessor() {
+        if (processorJob?.isActive == true) return
+        processorJob = speechScope.launch {
+            while (true) {
+                val text = speechQueue.pollFirst() ?: break
+                _voiceState.value = _voiceState.value.copy(isSpeaking = true)
+                runCatching { audioManager?.requestAudioFocus(audioFocusRequest) }
+                val job = async { speakOne(text) }
+                currentUtteranceJob = job
+                try {
+                    job.await()
+                } catch (_: CancellationException) {
+                    // FLUSH / stopSpeaking cancelled this utterance;
+                    // the queue (maybe refilled by the flush) decides
+                    // what happens next. Processor itself only dies
+                    // in destroy().
+                    if (!isActive) throw CancellationException()
+                } finally {
+                    if (currentUtteranceJob === job) currentUtteranceJob = null
+                }
+            }
+            _voiceState.value = _voiceState.value.copy(isSpeaking = false)
+            runCatching { audioManager?.abandonAudioFocusRequest(audioFocusRequest) }
+            if (!suppressCompleteCallback) onSpeakingComplete?.invoke()
+            suppressCompleteCallback = false
         }
     }
 
-    private fun String.chunkedSentences(maxLen: Int = 350): List<String> {
-        if (length <= maxLen) return listOf(this)
+    private suspend fun speakOne(text: String) {
+        if (cloudVoiceEligible()) {
+            speakCloud(text)
+        } else {
+            speakSystem(text)
+        }
+    }
+
+    /**
+     * Cloud only when: engine mode is not Local (Local = on-device
+     * only, no exceptions), a key is configured, the default
+     * network is validated internet (joined to a WiFi OBD adapter
+     * with no internet does not count — that must not stall ORION
+     * into a timeout), and the last cloud failure is not fresh.
+     */
+    private fun cloudVoiceEligible(): Boolean {
+        if (preferOffline()) return false
+        if (!geminiTts.isConfigured) return false
+        if (System.currentTimeMillis() < cloudRetryAfterMs) return false
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    /**
+     * Sentence-chunked cloud speech: a short first chunk so ORION
+     * starts talking fast, the next chunk synthesizes while the
+     * current one plays. Any failure (network, quota, timeout,
+     * bad audio) hands the unspoken remainder to the system voice
+     * and pauses cloud attempts for a few minutes.
+     */
+    private suspend fun speakCloud(text: String) = coroutineScope {
+        val chunks = chunkForCloud(text)
+        var next = async { geminiTts.synthesize(chunks.first()) }
+        for (index in chunks.indices) {
+            val audio = try {
+                // First chunk gets a short leash: silence while
+                // waiting on the cloud is worse than the system
+                // voice. Later chunks hide behind playback.
+                withTimeout(if (index == 0) 6_000 else 15_000) { next.await() }
+            } catch (e: CancellationException) {
+                next.cancel()
+                // withTimeout's TimeoutCancellationException is a
+                // CancellationException too: only rethrow when this
+                // utterance was really cancelled (flush/stop). A
+                // plain timeout falls back to the system voice.
+                if (!isActive) throw e
+                cloudRetryAfterMs = System.currentTimeMillis() + CLOUD_RETRY_PAUSE_MS
+                speakSystem(chunks.drop(index).joinToString(" "))
+                return@coroutineScope
+            } catch (_: Exception) {
+                next.cancel()
+                cloudRetryAfterMs = System.currentTimeMillis() + CLOUD_RETRY_PAUSE_MS
+                speakSystem(chunks.drop(index).joinToString(" "))
+                return@coroutineScope
+            }
+            if (index + 1 < chunks.size) {
+                val upcoming = chunks[index + 1]
+                next = async { geminiTts.synthesize(upcoming) }
+            }
+            try {
+                playPcm(audio)
+            } catch (e: CancellationException) {
+                next.cancel()
+                throw e
+            } catch (_: Exception) {
+                next.cancel()
+                cloudRetryAfterMs = System.currentTimeMillis() + CLOUD_RETRY_PAUSE_MS
+                if (index + 1 < chunks.size) {
+                    speakSystem(chunks.drop(index + 1).joinToString(" "))
+                }
+                return@coroutineScope
+            }
+        }
+    }
+
+    /** Blocking-paced AudioTrack playback; cancellable via stop. */
+    private suspend fun playPcm(audio: PcmAudio) = withContext(Dispatchers.IO) {
+        val channelMask = if (audio.channels == 2)
+            AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+        val minBuffer = AudioTrack.getMinBufferSize(
+            audio.sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT
+        )
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(audio.sampleRate)
+                    .setChannelMask(channelMask)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(minBuffer, audio.sampleRate * audio.channels))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+        currentTrack = track
+        try {
+            track.play()
+            var written = 0
+            while (written < audio.pcm.size) {
+                if (!isActive) throw CancellationException()
+                val n = track.write(
+                    audio.pcm, written, minOf(16_384, audio.pcm.size - written)
+                )
+                if (n < 0) throw IllegalStateException("AudioTrack write error $n")
+                written += n
+            }
+            // write() returning only means queued; wait until the
+            // frames have actually played so the next chunk (or
+            // the mic reopening) does not cut ORION off.
+            val totalFrames = audio.pcm.size / (2 * audio.channels)
+            val deadline = System.currentTimeMillis() +
+                totalFrames * 1000L / audio.sampleRate + 3_000
+            while (track.playbackHeadPosition < totalFrames &&
+                System.currentTimeMillis() < deadline
+            ) {
+                if (!isActive) throw CancellationException()
+                delay(50)
+            }
+        } finally {
+            if (currentTrack === track) currentTrack = null
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
+    }
+
+    /** On-device system voice, sentence by sentence with pauses. */
+    private suspend fun speakSystem(text: String) =
+        suspendCancellableCoroutine<Unit> { cont ->
+            cont.invokeOnCancellation {
+                mainHandler.post {
+                    activeUtteranceIds.clear()
+                    if (systemContinuation === cont) systemContinuation = null
+                    if (pendingSystemSpeech?.second === cont) pendingSystemSpeech = null
+                    runCatching { textToSpeech?.stop() }
+                }
+            }
+            if (!ttsReady) {
+                // Queue it and (re)try init instead of silently
+                // dropping ORION's voice. Spoken as soon as TTS is
+                // up; released with an honest message if init
+                // fails or never answers.
+                pendingSystemSpeech = text to cont
+                initTTS()
+                mainHandler.postDelayed({
+                    if (pendingSystemSpeech?.second === cont) {
+                        pendingSystemSpeech = null
+                        _voiceState.value = _voiceState.value.copy(
+                            errorMessage = "ORION voice hiccup — reply is in the chat as text."
+                        )
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }, 6_000)
+            } else {
+                speakSystemNow(text, cont)
+            }
+        }
+
+    private fun speakSystemNow(
+        text: String,
+        cont: kotlinx.coroutines.CancellableContinuation<Unit>
+    ) {
+        val tts = textToSpeech
+        if (tts == null || !ttsReady) {
+            if (cont.isActive) cont.resume(Unit)
+            return
+        }
+        systemContinuation = cont
+        val sentences = splitSentences(text).flatMap { hardSplit(it, 350) }
+        var queuedAny = false
+        sentences.forEachIndexed { index, sentence ->
+            if (index > 0) {
+                // A real breath between sentences; engines that
+                // already pause at punctuation just pause a
+                // fraction longer, which reads as natural.
+                val pauseId = "pause-${UUID.randomUUID()}"
+                activeUtteranceIds += pauseId
+                val r = runCatching {
+                    tts.playSilentUtterance(140, TextToSpeech.QUEUE_ADD, pauseId)
+                }.getOrNull()
+                if (r != TextToSpeech.SUCCESS) activeUtteranceIds -= pauseId
+            }
+            val id = "utt-${UUID.randomUUID()}"
+            activeUtteranceIds += id
+            val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH
+                else TextToSpeech.QUEUE_ADD
+            val r = runCatching { tts.speak(sentence, mode, null, id) }.getOrNull()
+            if (r == TextToSpeech.SUCCESS) queuedAny = true
+            else activeUtteranceIds -= id
+        }
+        if (!queuedAny || activeUtteranceIds.isEmpty()) {
+            // Engine refused everything: re-init for next time and
+            // release the queue instead of wedging voice chat.
+            ttsReady = false
+            initTTS()
+            systemContinuation = null
+            _voiceState.value = _voiceState.value.copy(
+                errorMessage = "ORION voice hiccup — retrying. Reply is in the chat as text."
+            )
+            if (cont.isActive) cont.resume(Unit)
+        }
+    }
+
+    private fun onUtteranceFinished(utteranceId: String) {
+        activeUtteranceIds -= utteranceId
+        if (activeUtteranceIds.isEmpty()) {
+            val cont = systemContinuation
+            systemContinuation = null
+            if (cont?.isActive == true) cont.resume(Unit)
+        }
+    }
+
+    /**
+     * Split into sentences without breaking decimals ("14.2
+     * volts"): a boundary needs sentence punctuation, whitespace,
+     * then a capital/digit/quote starting the next sentence.
+     */
+    private fun splitSentences(text: String): List<String> =
+        text.split(Regex("(?<=[.!?])\\s+(?=[A-Z0-9\"'“])"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(text) }
+
+    /** Hard-split an over-long sentence at commas/spaces. */
+    private fun hardSplit(sentence: String, maxLen: Int): List<String> {
+        if (sentence.length <= maxLen) return listOf(sentence)
         val chunks = mutableListOf<String>()
-        var rest = this
+        var rest = sentence
         while (rest.length > maxLen) {
             val window = rest.take(maxLen)
-            val cut = window.lastIndexOfAny(charArrayOf('.', '!', '?', ','))
+            val cut = window.lastIndexOfAny(charArrayOf(',', ';', ' '))
                 .takeIf { it > 80 } ?: maxLen - 1
             chunks += rest.take(cut + 1).trim()
             rest = rest.drop(cut + 1).trim()
         }
         if (rest.isNotBlank()) chunks += rest
         return chunks
+    }
+
+    /**
+     * Cloud chunks: first one short (fast start), the rest merged
+     * sentences up to ~650 chars (fewer requests, natural prosody
+     * across sentence boundaries inside a chunk).
+     */
+    private fun chunkForCloud(text: String): List<String> {
+        val sentences = splitSentences(text).flatMap { hardSplit(it, 650) }
+        val chunks = mutableListOf<String>()
+        var current = StringBuilder()
+        var limit = 200
+        for (sentence in sentences) {
+            if (current.isNotEmpty() &&
+                current.length + 1 + sentence.length > limit
+            ) {
+                chunks += current.toString()
+                current = StringBuilder()
+                limit = 650
+            }
+            if (current.isNotEmpty()) current.append(' ')
+            current.append(sentence)
+        }
+        if (current.isNotEmpty()) chunks += current.toString()
+        return chunks.ifEmpty { listOf(text) }
     }
 
     private fun String.toSpeakable(): String {
@@ -573,8 +892,24 @@ class VoiceManager @Inject constructor(
         return cleaned
     }
 
-    fun stopSpeaking() {
+    private fun cancelCurrentUtterance() {
+        currentUtteranceJob?.cancel()
+        runCatching { currentTrack?.pause() }
+        runCatching { currentTrack?.flush() }
         runCatching { textToSpeech?.stop() }
+        activeUtteranceIds.clear()
+    }
+
+    fun stopSpeaking() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { stopSpeaking() }
+            return
+        }
+        // Her stop is final: no onSpeakingComplete, so voice chat
+        // does not reopen the mic because she muted ORION.
+        suppressCompleteCallback = true
+        speechQueue.clear()
+        cancelCurrentUtterance()
         _voiceState.value = _voiceState.value.copy(isSpeaking = false)
         runCatching { audioManager?.abandonAudioFocusRequest(audioFocusRequest) }
     }
@@ -593,7 +928,15 @@ class VoiceManager @Inject constructor(
     val isSpeaking: Boolean
         get() = _voiceState.value.isSpeaking
 
+    private companion object {
+        /** Cloud TTS pause after a failure before trying it again. */
+        const val CLOUD_RETRY_PAUSE_MS = 3 * 60_000L
+    }
+
     fun destroy() {
+        speechQueue.clear()
+        cancelCurrentUtterance()
+        processorJob?.cancel()
         keepListening = false
         mainHandler.removeCallbacks(silenceCheck)
         speechRecognizer?.destroy()

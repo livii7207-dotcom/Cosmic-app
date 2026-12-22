@@ -130,6 +130,7 @@ import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.automotiveIntelText
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.data.recalls.RecallStatus
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -451,6 +452,7 @@ fun VinScanScreen(
                     onNicb = { openNicbVinCheck(context, state.scannedVin) },
                     // Existing route: SecurityScreen is "Program a Key".
                     onKeyProgramming = { viewModel.confirmVin(); navController.cardNavigate("security") },
+                    onCheckRecalls = { viewModel.checkRecalls() },
                     onBack = { navController.cardBack() },
                     onAskOrion = { navController.cardNavigate("assistant") }
                 )
@@ -1099,10 +1101,12 @@ private fun VinCameraScreen(
  * Decoded state, swapped into the same card by AnimatedContent:
  * shield, monospace VIN plate, and tiles/rows built only from fields
  * that exist on decodedInfo (year/make/model/trim/engine/drivetrain/
- * body). Recalls have no hook or route in this app, so that row is
- * Toast-only (as in Gemini); key programming goes to the existing "security"
- * route ("Program a Key"). Save to Garage is the existing
- * confirmVin() save hook (state.saved); Scan Another is scanAgain().
+ * body). Recalls are checked in-app against NHTSA by year/make/model
+ * (RecallRepository, cached offline) and shown in this same card;
+ * the nhtsa.gov row stays for confirming this exact car by VIN.
+ * Key programming goes to the existing "security" route ("Program a
+ * Key"). Save to Garage is the existing confirmVin() save hook
+ * (state.saved); Scan Another is scanAgain().
  */
 @Composable
 private fun VinDecodedScreen(
@@ -1112,6 +1116,7 @@ private fun VinDecodedScreen(
     onScanAgain: () -> Unit,
     onNicb: () -> Unit,
     onKeyProgramming: () -> Unit,
+    onCheckRecalls: () -> Unit,
     onBack: () -> Unit,
     onAskOrion: () -> Unit
 ) {
@@ -1171,7 +1176,7 @@ private fun VinDecodedScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
-            DecodedVinCard(state, onNicb, onKeyProgramming)
+            DecodedVinCard(state, onNicb, onKeyProgramming, onCheckRecalls)
             Spacer(Modifier.height(16.dp))
             if (state.saved) {
                 PrimaryButton("Continue", onClick = onContinue)
@@ -1230,7 +1235,8 @@ private fun VinDecodedScreen(
 private fun DecodedVinCard(
     state: VinScanUiState,
     onNicb: () -> Unit,
-    onKeyProgramming: () -> Unit
+    onKeyProgramming: () -> Unit,
+    onCheckRecalls: () -> Unit
 ) {
     val context = LocalContext.current
     val decoded = state.decodedInfo.takeIf {
@@ -1373,11 +1379,14 @@ private fun DecodedVinCard(
             CheckRow(RowState.OK, "Saved", "Keys & diagnostics will use this VIN")
         }
         Spacer(Modifier.height(10.dp))
-        // No recalls hook/route exists in the app — Gemini had this
-        // as Toast-only, so keep that instead of inventing recall data.
+        // In-app NHTSA recall check by year/make/model (cached
+        // offline). Model-level list only — the row below confirms
+        // this exact car by VIN at nhtsa.gov.
+        RecallSection(state, onCheckRecalls)
+        Spacer(Modifier.height(10.dp))
         ModuleStatusRow(
-            title = "Open Safety Recalls",
-            detail = "NHTSA lookup — VIN copied for you",
+            title = "Confirm recalls by VIN at NHTSA",
+            detail = "Exact-car lookup — VIN copied for you",
             color = CosmicTokens.Amber,
             onClick = {
                 runCatching {
@@ -1407,11 +1416,131 @@ private fun DecodedVinCard(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Title, odometer, recalls & value aren't checked here — a VIN alone can't prove them.",
+            "Title, odometer & value aren't checked here — a VIN alone can't prove them.",
             color = CosmicTokens.TextTertiary, fontSize = 12.sp,
             textAlign = TextAlign.Center
         )
     }
+}
+
+/**
+ * Safety recalls for this car's year/make/model, inside the VIN card.
+ * Honest states only: not checked yet, checking, listed, none listed
+ * (only when NHTSA actually answered), or unavailable (offline with
+ * no saved answer / not decoded yet) — never a fake "all clear".
+ */
+@Composable
+private fun RecallSection(state: VinScanUiState, onCheckRecalls: () -> Unit) {
+    val result = state.recallResult
+    when {
+        state.recallChecking -> CheckRow(
+            RowState.INFO, "Checking safety recalls…",
+            "Asking NHTSA for this year/make/model"
+        )
+        result == null -> ModuleStatusRow(
+            title = "Safety recalls",
+            detail = "Check NHTSA recalls for this year/make/model",
+            color = CosmicTokens.Amber,
+            onClick = onCheckRecalls
+        )
+        result.status == RecallStatus.UNAVAILABLE -> {
+            CheckRow(RowState.WARN, "Recall check unavailable", result.message)
+            RecallCheckAgain("Try again", onCheckRecalls)
+        }
+        result.status == RecallStatus.NONE_FOUND -> {
+            CheckRow(
+                RowState.OK,
+                "No recalls listed for ${result.vehicleLabel}",
+                recallCheckedDetail(result)
+            )
+            RecallCheckAgain("Check again", onCheckRecalls)
+        }
+        else -> {
+            CheckRow(
+                RowState.WARN,
+                "${result.recalls.size} recall${if (result.recalls.size > 1) "s" else ""} listed for ${result.vehicleLabel}",
+                "Model-level list — confirm this exact car by VIN below · " +
+                    recallCheckedDetail(result)
+            )
+            result.recalls.take(5).forEach { recall ->
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        listOf(recall.campaignNumber, recall.component)
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                        color = CosmicTokens.TextPrimary,
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    if (recall.parkIt || recall.parkOutSide) {
+                        Text(
+                            when {
+                                recall.parkIt && recall.parkOutSide ->
+                                    "NHTSA: do not drive — park outside, away from buildings"
+                                recall.parkIt -> "NHTSA: do not drive this vehicle"
+                                else -> "NHTSA: park outside, away from buildings"
+                            },
+                            color = CosmicTokens.Red,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (recall.summary.isNotBlank()) {
+                        Text(
+                            recall.summary,
+                            color = CosmicTokens.TextSecondary,
+                            fontSize = 12.sp, maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (recall.reportReceivedDate.isNotBlank()) {
+                        Text(
+                            "Reported ${recall.reportReceivedDate}",
+                            color = CosmicTokens.TextTertiary, fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+            if (result.recalls.size > 5) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "+${result.recalls.size - 5} more — confirm by VIN at NHTSA below",
+                    color = CosmicTokens.TextTertiary, fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+            RecallCheckAgain("Check again", onCheckRecalls)
+        }
+    }
+}
+
+private fun recallCheckedDetail(
+    result: com.ais.vehiclediagnostics.data.recalls.RecallResult
+): String {
+    if (result.checkedAtMs <= 0L) return "NHTSA year/make/model list"
+    val date = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.US)
+        .format(java.util.Date(result.checkedAtMs))
+    return if (result.fromCache) "Saved NHTSA result from $date"
+    else "Checked with NHTSA $date"
+}
+
+@Composable
+private fun RecallCheckAgain(label: String, onCheckRecalls: () -> Unit) {
+    Spacer(Modifier.height(6.dp))
+    Text(
+        label,
+        color = CosmicTokens.Amber,
+        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onCheckRecalls)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
 }
 
 @Composable
