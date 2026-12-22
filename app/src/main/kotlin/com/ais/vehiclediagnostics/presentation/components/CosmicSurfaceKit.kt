@@ -5,7 +5,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -234,7 +238,15 @@ fun SlimOrbitalGaugeArc(
     pulse: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val pulseAlpha by androidx.compose.animation.core.rememberInfiniteTransition(label="arc_pulse").animateFloat(0.55f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(650), androidx.compose.animation.core.RepeatMode.Reverse), label="arc_pulse_a")
+    val pulseAlpha by rememberInfiniteTransition(label = "arc_pulse").animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable<Float>(
+            animation = tween<Float>(durationMillis = 650),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "arc_pulse_a"
+    )
     val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.82f, stiffness = 260f), label = "arc_accent")
     Column(
         modifier = modifier.fillMaxWidth(),
