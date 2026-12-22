@@ -241,6 +241,10 @@ fun DashboardScreen(
             com.ais.vehiclediagnostics.MainActivity.consumeDeepLink()
         }
     }
+    // Bug #1 fix: drive top HUD strictly from snappedIndex (never raw float)
+    val snappedIndex by remember {
+        derivedStateOf { snappedModuleIndex(carouselPos.value, count) }
+    }
     var voiceStartSignal by remember { mutableStateOf(0) }
     var orionContextModule by remember { mutableStateOf<HomeModule?>(null) }
     var returnModule by remember { mutableStateOf<HomeModule?>(null) }
@@ -285,10 +289,6 @@ fun DashboardScreen(
         }
     }
 
-    // Bug #1 fix: drive top HUD strictly from snappedIndex (never raw float)
-    val snappedIndex by remember {
-        derivedStateOf { snappedModuleIndex(carouselPos.value, count) }
-    }
     var firstSnap by remember { mutableStateOf(true) }
     LaunchedEffect(snappedIndex) {
         if (firstSnap) firstSnap = false else playTick(context)

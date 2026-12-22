@@ -65,6 +65,8 @@ data class LiveSoundDiagnosisUi(
 )
 
 data class AssistantUiState(
+    /** Active ORION memory thread: VIN or GENERAL. */
+    val threadKey: String = "GENERAL",
     val messages: List<ChatMessage> = emptyList(),
     val inputText: String = "",
     val isTyping: Boolean = false,
