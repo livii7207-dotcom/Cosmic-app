@@ -136,12 +136,8 @@ class PayPerKeyViewModel @Inject constructor(
      * programmed here — see [confirmProgramming].
      */
     fun programOneKey() {
-        if (_uiState.value.keyCredits <= 0) {
-            _uiState.update {
-                it.copy(errorMessage = "No key credit. Pay \$19.99 for one key, or add a free test credit to try the flow.")
-            }
-            return
-        }
+        // FREE TEST MODE (Liv, 2026-12-21): no charge and no credit
+        // needed or spent while she tests whether it works.
         viewModelScope.launch {
             _uiState.update { it.copy(isWorking = true, resultMessage = null, errorMessage = null, keyReady = false, failedNoCharge = false) }
             try {
@@ -229,7 +225,7 @@ class PayPerKeyViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update {
-                    it.copy(isWorking = false, errorMessage = "Could not start key programming: ${e.message}. No credit was used.")
+                    it.copy(isWorking = false, errorMessage = "Could not start key programming: ${e.message}. Free test — no charge.")
                 }
             }
         }
@@ -268,9 +264,8 @@ class PayPerKeyViewModel @Inject constructor(
                     }
                 )
                 if (result.success) {
-                    payPerKeyManager.consumeCredit()
-                    val message = "Key programmed. 1 credit used — " +
-                        "${_uiState.value.keyCredits} left."
+                    // Free test mode: no credit consumed.
+                    val message = "Key programmed. Free test — no charge, no credit used."
                     _uiState.update {
                         it.copy(
                             isWorking = false,
@@ -284,7 +279,7 @@ class PayPerKeyViewModel @Inject constructor(
                 } else {
                     val message = "No charge · Retry or ask ORION. " +
                         "Key programming failed: ${result.message}. " +
-                        "Your credit was not deducted."
+                        "Free test — no charge."
                     _uiState.update {
                         it.copy(
                             isWorking = false,
@@ -305,7 +300,7 @@ class PayPerKeyViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 val message = "No charge · Retry or ask ORION. " +
-                    "Key programming failed: ${e.message}. Your credit was not deducted."
+                    "Key programming failed: ${e.message}. Free test — no charge."
                 _uiState.update {
                     it.copy(
                         isWorking = false,

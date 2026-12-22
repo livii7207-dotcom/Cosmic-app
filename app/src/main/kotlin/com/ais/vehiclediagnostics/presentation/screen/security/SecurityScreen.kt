@@ -259,7 +259,7 @@ fun SecurityScreen(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Program a key · $19.99",
+                "Program a key · Free test",
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold

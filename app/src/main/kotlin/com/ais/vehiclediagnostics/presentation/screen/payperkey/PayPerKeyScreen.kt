@@ -94,7 +94,7 @@ fun PayPerKeyScreen(
     ) {
         AISTopBar(
             title = "Program a Key",
-            subtitle = "\$19.99 per key — no subscription",
+            subtitle = "Free test mode — no charge, no credit",
             onBackClick = { navController.popBackStack() }
         )
 
@@ -118,23 +118,23 @@ fun PayPerKeyScreen(
                     Icon(Icons.Default.VpnKey, null, tint = AISBlue, modifier = Modifier.size(32.dp))
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "\$19.99",
+                        "Free test",
                         style = MaterialTheme.typography.headlineLarge,
                         color = CosmicColors.textPrimary, fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "one key · pay per key · no subscription",
+                        "one key · free while testing · no credit needed",
                         style = MaterialTheme.typography.bodySmall,
                         color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Programs one blank key for your vehicle " +
-                            "using the OBD adapter. Needs a Full-tier adapter and a " +
-                            "readable security PIN. Key programming is in development for older cars — " +
-                            "mostly pre-2018 — for GM, Ford, Stellantis, Toyota / Lexus, " +
-                            "VW / Audi, and BMW / Mini. 2020+ cars and other brands: " +
-                            "check by VIN — you may need a locksmith or dealer.",
+                        "This runs the real key-programming workflow, not a guide, " +
+                            "for GM, Ford/Lincoln, Chrysler/Dodge/Jeep/Ram and Mazda " +
+                            "procedures in the app. It needs a Full-tier STN adapter " +
+                            "(e.g. OBDLink MX+) plugged into the car, battery 12.1V or " +
+                            "more, and the working key(s) the procedure requires. " +
+                            "Other makes stop honestly — no charge in free test mode.",
                         style = MaterialTheme.typography.bodySmall,
                         color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                     )
@@ -204,20 +204,20 @@ fun PayPerKeyScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "Key credits",
+                        "Free test mode",
                         style = MaterialTheme.typography.titleSmall,
                         color = CosmicColors.textPrimary, fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "${state.keyCredits}",
+                        "FREE",
                         style = MaterialTheme.typography.headlineSmall,
                         color = AISBlue, fontWeight = FontWeight.Bold
                     )
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "A credit is spent only after a key programs successfully. " +
-                        "Failed attempts never use a credit.",
+                    "No charge and no credit needed or spent while Liv tests " +
+                        "whether key programming works on a real car.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CosmicColors.textSecondary
                 )
@@ -231,15 +231,14 @@ fun PayPerKeyScreen(
                         .border(1.dp, StatusWarning.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                 ) {
                     Text(
-                        "Payments aren't connected yet",
+                        "Free test mode is on",
                         style = MaterialTheme.typography.titleSmall,
                         color = StatusWarning, fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Real \$19.99 payments need Google Play Billing set up first. " +
-                            "No card is charged in this build. Until then, use a free test " +
-                            "credit below to try the key-programming flow.",
+                        "Program a Key is free for now. No card is charged and " +
+                            "no credit is needed or spent, success or failure.",
                         style = MaterialTheme.typography.bodySmall,
                         color = CosmicColors.textSecondary
                     )
@@ -311,7 +310,7 @@ fun PayPerKeyScreen(
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.programOneKey()
                 },
-                enabled = state.keyCredits > 0 && !state.isWorking,
+                enabled = !state.isWorking,
                 interactionSource = programPressSource,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -335,7 +334,7 @@ fun PayPerKeyScreen(
                     Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (state.keyCredits > 0) "Program one key  (1 credit)" else "Program one key",
+                        "Program one key · Free test",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -347,7 +346,7 @@ fun PayPerKeyScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Add a free test credit (no charge)", color = CosmicColors.textSecondary)
+                Text("Free test mode — no credit needed", color = CosmicColors.textSecondary)
             }
 
             if (state.isWorking && state.programmingStateLabel.isNotBlank()) {
@@ -574,7 +573,7 @@ private fun KeyReadyScreen(keyTypeLabel: String, creditsLeft: Int, onDone: () ->
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(16.dp)) {
                 Text("✓  Immobilizer handshake verified", color = Color.White, fontSize = 15.sp)
                 Spacer(Modifier.height(12.dp))
-                Text("✓  Credit used · $creditsLeft left (success only)", color = Color.White, fontSize = 15.sp)
+                Text("✓  Free test · no charge, no credit used", color = Color.White, fontSize = 15.sp)
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth().height(56.dp).staggerIn(4).clip(RoundedCornerShape(50))
