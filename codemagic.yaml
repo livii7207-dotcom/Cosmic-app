@@ -17,8 +17,12 @@ workflows:
       - name: Install JDK 25 (not preinstalled on Codemagic macOS)
         script: |
           curl -sSL -o /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
-          mkdir -p /tmp/jdk25 && tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25 --strip-components=2
-          /tmp/jdk25/bin/java -version
+          rm -rf /tmp/jdk25 /tmp/jdk25-home && mkdir -p /tmp/jdk25
+          tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25
+          JAVA_BIN="$(find /tmp/jdk25 -type f -path '*/bin/java' | head -n 1)"
+          if [ -z "$JAVA_BIN" ]; then echo "ERROR: java not found in JDK 25 tarball:"; find /tmp/jdk25 -maxdepth 4 | head -n 50; exit 1; fi
+          ln -sfn "$(dirname "$(dirname "$JAVA_BIN")")" /tmp/jdk25-home
+          /tmp/jdk25-home/bin/java -version
       - name: Set up local.properties and AI key
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
@@ -29,7 +33,7 @@ workflows:
           fi
       - name: Build Android APK
         script: |
-          export JAVA_HOME=/tmp/jdk25
+          export JAVA_HOME=/tmp/jdk25-home
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
     artifacts:
@@ -62,8 +66,12 @@ workflows:
       - name: Install JDK 25 (not preinstalled on Codemagic macOS)
         script: |
           curl -sSL -o /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
-          mkdir -p /tmp/jdk25 && tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25 --strip-components=2
-          /tmp/jdk25/bin/java -version
+          rm -rf /tmp/jdk25 /tmp/jdk25-home && mkdir -p /tmp/jdk25
+          tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25
+          JAVA_BIN="$(find /tmp/jdk25 -type f -path '*/bin/java' | head -n 1)"
+          if [ -z "$JAVA_BIN" ]; then echo "ERROR: java not found in JDK 25 tarball:"; find /tmp/jdk25 -maxdepth 4 | head -n 50; exit 1; fi
+          ln -sfn "$(dirname "$(dirname "$JAVA_BIN")")" /tmp/jdk25-home
+          /tmp/jdk25-home/bin/java -version
       - name: Set up local.properties and AI key
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
@@ -83,7 +91,7 @@ workflows:
             exit 1
           fi
           chmod +x gradlew
-          export JAVA_HOME=/tmp/jdk25
+          export JAVA_HOME=/tmp/jdk25-home
           ./gradlew assembleRelease --no-daemon
     artifacts:
       - app/build/outputs/apk/release/*.apk
