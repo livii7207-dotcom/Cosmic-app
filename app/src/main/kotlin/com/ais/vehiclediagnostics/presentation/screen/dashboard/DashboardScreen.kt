@@ -251,7 +251,6 @@ fun DashboardScreen(
     // mirrored, so the reflection matches the card content live.
     val cardLayers = remember { mutableMapOf<HomeModule, GraphicsLayer>() }
 
-    val carouselPos = remember { Animatable(0f) }
     // Notification tap / launcher shortcut lands on the payoff:
     // scan/key/vin/live/connect card, or "orion" for ORION chat.
     val initialPayoff = remember {
@@ -263,6 +262,16 @@ fun DashboardScreen(
             "vin" -> HomeModule.VIN_SEARCH; "live" -> HomeModule.LIVE_DATA
             "connect" -> HomeModule.CONNECT; else -> null
         }
+    }
+    // Liv starting card: not connected -> Connect Adapter centred;
+    // already connected -> Vehicle Scan centred. If auto-connect
+    // lands after open while Connect is centred, the modules effect
+    // below moves centre to Vehicle Scan (Connect leaves carousel).
+    // Closing any expanded card still returns to that exact card.
+    val startModule = payoffModule
+        ?: if (uiState.isConnected) HomeModule.SCAN else HomeModule.CONNECT
+    val carouselPos = remember {
+        Animatable(modules.indexOf(startModule).coerceAtLeast(0).toFloat())
     }
     var expandedModule by remember { mutableStateOf(payoffModule) }
     var lastExpandedModule by remember { mutableStateOf(payoffModule) }
@@ -309,9 +318,14 @@ fun DashboardScreen(
     LaunchedEffect(modules) {
         if (prevModules != modules) {
             val centred = prevModules.getOrNull(snappedModuleIndex(carouselPos.value, prevModules.size))
-            val target = centred?.takeIf { it in modules }
-                ?: prevModules.dropWhile { it != centred }.firstOrNull { it in modules }
-                ?: modules.first()
+            val target = when {
+                // Connect was centred and adapter connected: Liv
+                // starting card becomes Vehicle Scan, not Key.
+                centred == HomeModule.CONNECT && uiState.isConnected -> HomeModule.SCAN
+                centred != null && centred in modules -> centred
+                else -> prevModules.dropWhile { it != centred }.firstOrNull { it in modules }
+                    ?: modules.first()
+            }
             carouselPos.snapTo(modules.indexOf(target).toFloat())
             if (expandedModule == HomeModule.CONNECT && uiState.isConnected) expandedModule = null
             prevModules = modules
@@ -637,9 +651,10 @@ fun DashboardScreen(
                 // Liv: shape good, a tiny bit bigger so the empty
                 // space stops feeling awkward — still breathing room
                 // and side cards peeking, not a wall of card.
-                val homeCardW = (maxWidth * if (isWide) 0.44f else 0.66f)
-                    .coerceIn(248.dp, if (isWide) 445.dp else 368.dp)
-                val homeCardH = homeCardW * 1.10f
+                // Liv: same shape, a tiny bit bigger both ways.
+                val homeCardW = (maxWidth * if (isWide) 0.46f else 0.68f)
+                    .coerceIn(248.dp, if (isWide) 460.dp else 380.dp)
+                val homeCardH = homeCardW * 1.18f
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
                 val homeStep = homeCardW * 0.80f
@@ -716,8 +731,8 @@ fun DashboardScreen(
                                     // Same slight 3D angle as its card (centre
                                     // flat), so side reflections sit on the
                                     // same glossy floor, angled toward centre.
-                                    rotationY = (-reflOffset * 26f).coerceIn(-32f, 32f)
-                                    cameraDistance = 16f * density
+                                    rotationY = (-reflOffset * 16f).coerceIn(-20f, 20f)
+                                    cameraDistance = 40f * density
                                     val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
                                     val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
                                     alpha = (1f - reflAbs * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
@@ -815,7 +830,7 @@ fun DashboardScreen(
                                     scaleY = arrival * sideShrink * predictiveShrink
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
-                                    rotationY = (-offset * 26f).coerceIn(-32f, 32f) * (1f - ep); cameraDistance = 16f * density; shadowElevation = 14f; ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    rotationY = (-offset * 16f).coerceIn(-20f, 20f) * (1f - ep); cameraDistance = 40f * density; shadowElevation = 14f * maxOf(ep, (1f - absOff).coerceIn(0f, 1f)); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                     // Android 12/12L fallback: existing uniform
                                     // blur (progressive needs Android 13+).
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&

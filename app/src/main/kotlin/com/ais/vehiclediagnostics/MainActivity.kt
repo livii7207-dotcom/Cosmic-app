@@ -124,13 +124,13 @@ class MainActivity : ComponentActivity() {
                         AnimatedVisibility(
                             visible = showSplash,
                             exit = fadeOut(
-                                tween(450, easing = FastOutSlowInEasing)
+                                tween(250, easing = FastOutSlowInEasing)
                             ) + scaleOut(
                                 targetScale = 0.985f,
-                                animationSpec = tween(450, easing = FastOutSlowInEasing)
+                                animationSpec = tween(250, easing = FastOutSlowInEasing)
                             )
                         ) {
-                            SplashLogo(onDone = { showSplash = false }, durationMs = if (localStore.hasAcceptedLegal()) 700L else 1_100L)
+                            SplashLogo(onDone = { showSplash = false }, durationMs = if (localStore.hasAcceptedLegal()) 650L else 1_000L)
                         }
                     }
                 }
