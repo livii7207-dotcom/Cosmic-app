@@ -478,11 +478,14 @@ fun DashboardScreen(
                         .fillMaxWidth()
                         .height(carouselH)
                         .graphicsLayer {
-                            val sc = 1f - 0.20f * backdrop
+                            // Expanded: carousel shrinks only a little and
+                            // blurs, so the SIDE cards stay visible blurred
+                            // behind the slab edges (concept image).
+                            val sc = 1f - 0.12f * backdrop
                             scaleX = sc; scaleY = sc
-                            alpha = 1f - 0.38f * backdrop
+                            alpha = 1f - 0.30f * backdrop
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop > 0.01f) {
-                                val r = 14f * backdrop
+                                val r = 16f * backdrop
                                 renderEffect = android.graphics.RenderEffect.createBlurEffect(
                                     r, r, android.graphics.Shader.TileMode.CLAMP
                                 ).asComposeRenderEffect()
@@ -529,7 +532,7 @@ fun DashboardScreen(
                             // Centre card ghost must not show through the expanded
                             // slab: fade it (and its reflection) fully out as the
                             // slab opens; side cards stay centred behind the edges.
-                            reflectionAlpha = (1f - p).coerceIn(0f, 1f) * if (module == lastExpandedModule) (1f - backdrop) else 1f,
+                            reflectionAlpha = (1f - p).coerceIn(0f, 1f) * if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f,
                             badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
                             titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
@@ -543,10 +546,12 @@ fun DashboardScreen(
                                     translationY = (1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p
                                     scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
-                                    // Expanded module's home card fades to zero behind
-                                    // its slab (no duplicate title/art ghost); the
-                                    // carousel stays centred, sides peek at edges.
-                                    val ghostFade = if (module == lastExpandedModule) (1f - backdrop) else 1f
+                                    // Expanded module's home card is GONE behind
+                                    // its slab: fades out fast (before the slab
+                                    // finishes expanding) so no unblurred centre
+                                    // ghost ever shows through. Side cards stay
+                                    // centred, blurred, peeking at the edges.
+                                    val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
                                     alpha = (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade
                                     rotationY = (-offset * 28f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
@@ -673,7 +678,7 @@ fun DashboardScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.06f * backdropProgress))
+                    .background(Color.Black.copy(alpha = 0.04f * backdropProgress))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -692,7 +697,8 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 10.dp, end = 10.dp, top = 116.dp, bottom = 88.dp)
+                // 26dp sides: blurred side cards peek out from behind the slab edges.
+                .padding(start = 26.dp, end = 26.dp, top = 116.dp, bottom = 88.dp)
         ) {
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(

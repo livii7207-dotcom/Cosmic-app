@@ -56,12 +56,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -168,6 +171,100 @@ fun Modifier.brushedMetalGlass(
         // Inner top highlight + bottom shade (glass recipe, no extra glow).
         drawLine(Color.White.copy(alpha = 0.20f), Offset(cornerRadius.toPx(), 1.5f), Offset(size.width - cornerRadius.toPx(), 1.5f), 1f, StrokeCap.Round)
         drawLine(Color.Black.copy(alpha = 0.35f), Offset(cornerRadius.toPx(), size.height - 1.5f), Offset(size.width - cornerRadius.toPx(), size.height - 1.5f), 1f, StrokeCap.Round)
+    }
+}
+
+
+/**
+ * AI chat pill surface (Liv): smoked brushed metal-glass, translucent so
+ * stars/carousel show through, with a glowing cyan -> violet border.
+ * Chain BEFORE `.clip(...)` so the outer glow halo is not clipped away.
+ * [glowBoost] > 1 while listening.
+ */
+fun Modifier.metalGlassPill(glowBoost: Float = 1f): Modifier = this.drawWithCache {
+    val cyan = Color(0xFF38BDF8)
+    val violet = Color(0xFF8B5CF6)
+    val r = CornerRadius(size.height / 2f, size.height / 2f)
+    val pillPath = Path().apply {
+        addRoundRect(RoundRect(Rect(Offset.Zero, size), r))
+    }
+    // Smoked graphite metal-glass: translucent, lighter top-left.
+    val baseFill = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF1C222E).copy(alpha = 0.74f),
+            Color(0xFF0C1018).copy(alpha = 0.82f),
+            Color(0xFF05070B).copy(alpha = 0.90f)
+        ),
+        start = Offset.Zero,
+        end = Offset(size.width, size.height)
+    )
+    val diagonalSheen = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.17f),
+            Color.Transparent,
+            cyan.copy(alpha = 0.10f),
+            violet.copy(alpha = 0.12f),
+            Color.Transparent
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(size.width, size.height)
+    )
+    val topGlass = Brush.verticalGradient(
+        colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
+        startY = 0f,
+        endY = size.height * 0.55f
+    )
+    fun glowBrush(alpha: Float) = Brush.horizontalGradient(
+        colors = listOf(
+            cyan.copy(alpha = (alpha * glowBoost).coerceAtMost(1f)),
+            Color.White.copy(alpha = (alpha * 0.45f * glowBoost).coerceAtMost(1f)),
+            violet.copy(alpha = (alpha * glowBoost).coerceAtMost(1f))
+        )
+    )
+    val rimBrush = Brush.horizontalGradient(
+        colors = listOf(
+            cyan.copy(alpha = 0.98f),
+            Color.White.copy(alpha = 0.60f),
+            violet.copy(alpha = 0.98f)
+        )
+    )
+    val grainStep = 3.dp.toPx()
+
+    onDrawBehind {
+        // Glowing border halo: layered strokes fading outward,
+        // cyan on the left melting into violet on the right.
+        drawRoundRect(brush = glowBrush(0.10f), cornerRadius = r, style = Stroke(width = 8.dp.toPx()))
+        drawRoundRect(brush = glowBrush(0.17f), cornerRadius = r, style = Stroke(width = 5.dp.toPx()))
+        drawRoundRect(brush = glowBrush(0.26f), cornerRadius = r, style = Stroke(width = 3.dp.toPx()))
+        // Metal-glass body.
+        drawRoundRect(brush = baseFill, cornerRadius = r)
+        clipPath(pillPath) {
+            // Brushed-metal grain.
+            var y = grainStep
+            var idx = 0
+            while (y < size.height) {
+                val alpha = if (idx % 3 == 0) 0.050f else 0.022f
+                drawLine(
+                    color = Color.White.copy(alpha = alpha),
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 0.8f
+                )
+                y += grainStep
+                idx++
+            }
+            drawRect(brush = diagonalSheen)
+            drawRect(brush = topGlass)
+        }
+        // Crisp glowing rim + inner glass hairline.
+        drawRoundRect(brush = rimBrush, cornerRadius = r, style = Stroke(width = 1.5.dp.toPx()))
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.20f),
+            topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
+            size = Size(size.width - 3.dp.toPx(), size.height - 3.dp.toPx()),
+            cornerRadius = CornerRadius(r.x - 1.5.dp.toPx(), r.y - 1.5.dp.toPx()),
+            style = Stroke(width = 1.dp.toPx())
+        )
     }
 }
 
@@ -470,42 +567,24 @@ fun AutomotiveIntelCapsule(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(68.dp)
+            .metalGlassPill()
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF151924).copy(alpha = 0.90f),
-                        Color(0xFF0A0D14).copy(alpha = 0.94f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        CosmicTokens.AccentCyan.copy(alpha = 0.78f),
-                        Color.White.copy(alpha = 0.25f),
-                        CosmicTokens.AccentViolet.copy(alpha = 0.78f)
-                    )
-                ),
-                shape = CircleShape
-            )
             .then(swipeModifier)
             .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = 6.dp),
+            .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = Icons.Default.AutoAwesome,
             contentDescription = null,
             tint = CosmicTokens.AccentViolet,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(22.dp)
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text = label,
-            fontSize = 18.sp,
+            fontSize = 20.sp,
             fontWeight = FontWeight.Light,
             letterSpacing = 0.2.sp,
             maxLines = 1,
@@ -514,7 +593,7 @@ fun AutomotiveIntelCapsule(
         )
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onMicClick),
             contentAlignment = Alignment.Center
@@ -523,24 +602,23 @@ fun AutomotiveIntelCapsule(
                 imageVector = Icons.Default.Mic,
                 contentDescription = "Voice prompt",
                 tint = Color(0xFFCBD5E1),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
         Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(46.dp)
+                .metalGlassPill()
                 .clip(CircleShape)
-                .background(Color(0xFF1A2230).copy(alpha = 0.92f))
-                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Send,
                 contentDescription = "Ask ORION",
-                tint = Color(0xFFE2E8F0),
-                modifier = Modifier.size(19.dp)
+                tint = Color(0xFFFFFFFF),
+                modifier = Modifier.size(22.dp)
             )
         }
     }

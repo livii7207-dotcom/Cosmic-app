@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.*
 
 @Composable
@@ -49,10 +50,6 @@ fun InputBar(
     var showSparkleMenu by remember { mutableStateOf(false) }
     val t = rememberInfiniteTransition(label = "input_glow")
 
-    // Border glow is static alpha: animating it by delegate
-    // recomposed the entire talk bar on every frame.
-    val glowAlpha = if (isListening) 0.9f else 0.6f
-
     val micPulse = t.animateFloat(
         initialValue = 0.5f,
         targetValue = 1.0f,
@@ -63,22 +60,11 @@ fun InputBar(
         label = "micPulse"
     )
 
-    val borderBrush = if (isListening) {
-        Brush.linearGradient(listOf(StatusCritical.copy(glowAlpha), AISViolet.copy(glowAlpha * 0.6f)))
-    } else {
-        Brush.linearGradient(listOf(AISBlue.copy(glowAlpha), AISViolet.copy(glowAlpha * 0.5f)))
-    }
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .metalGlassPill(glowBoost = if (isListening) 1.6f else 1f)
             .clip(RoundedCornerShape(32.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF141830), Color(0xFF0B0E22))
-                )
-            )
-            .border(1.5.dp, borderBrush, RoundedCornerShape(32.dp))
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         Row(
@@ -177,10 +163,11 @@ fun InputBar(
                             // Never repeat the thinking pill's status here:
                             // the pill above the input is the one indicator.
                             "Ask ORION anything...",
-                            color = Color(0xFF9AA7C7)
+                            color = Color(0xFF9AA7C7),
+                            fontSize = 16.sp
                         )
                     },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White, fontSize = 16.sp),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
