@@ -159,7 +159,7 @@ fun Modifier.floorReflection(
     val h = 68.dp.toPx()
     val reflectionBrush = Brush.verticalGradient(
         colors = listOf(
-            accentColor.copy(alpha = 0.34f),
+            accentColor.copy(alpha = 0.20f),
             Color.White.copy(alpha = 0.09f),
             Color.Transparent
         ),
@@ -265,7 +265,7 @@ fun SlimOrbitalGaugeArc(
                         Color.Transparent
                     )
                 ),
-                style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Crisp metallic glowing curved hairline
@@ -379,7 +379,7 @@ fun AutomotiveIntelCapsule(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(58.dp)
             .clip(CircleShape)
             .background(
                 Brush.linearGradient(
@@ -470,11 +470,11 @@ fun CosmicActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 }
 @Composable
 fun LivePillButton(label: String, accent: Color, modifier: Modifier = Modifier, filled: Boolean = true, onClick: () -> Unit = {}) {
-    Box(modifier.height(44.dp).clip(CircleShape).then(if(filled) Modifier.background(accent) else Modifier.border(1.dp,accent.copy(alpha=0.65f),CircleShape)).clickable(onClick=onClick).padding(horizontal=18.dp),contentAlignment=Alignment.Center){Text(label,color=if(filled)Color.Black else accent,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)}
+    Box(modifier.height(48.dp).clip(CircleShape).then(if(filled) Modifier.background(accent) else Modifier.border(1.dp,accent.copy(alpha=0.65f),CircleShape)).clickable(onClick=onClick).padding(horizontal=18.dp),contentAlignment=Alignment.Center){Text(label,color=if(filled)Color.Black else accent,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)}
 }
 @Composable
 fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Box(Modifier.width(42.dp).height(4.dp).clip(CircleShape).background(accent.copy(alpha=0.75f)))}
+    Box(modifier.fillMaxWidth().height(48.dp).clickable(onClick={}),contentAlignment=Alignment.Center){Box(Modifier.width(42.dp).height(4.dp).clip(CircleShape).background(accent.copy(alpha=0.75f)))}
 }
 
 /** Staggered fade/slide entrance for floating-page sections. */

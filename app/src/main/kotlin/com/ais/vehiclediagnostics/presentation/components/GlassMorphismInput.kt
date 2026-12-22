@@ -96,7 +96,7 @@ fun InputBar(
                 IconButton(
                     onClick = { showSparkleMenu = true },
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.10f))
                         .border(1.dp, AISBlue.copy(alpha = 0.45f), CircleShape),
@@ -211,7 +211,7 @@ fun InputBar(
                 IconButton(
                     onClick = onMicClick,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(
                             if (isListening) Brush.linearGradient(
@@ -239,7 +239,7 @@ fun InputBar(
             val canSend = showSend
             if (canSend || isLoading) Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(
                         if (canSend) Brush.linearGradient(listOf(AISBlue, AISViolet))

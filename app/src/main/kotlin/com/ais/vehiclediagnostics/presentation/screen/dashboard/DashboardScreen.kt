@@ -235,8 +235,9 @@ fun DashboardScreen(
         scope.launch {
             carouselPos.animateTo(
                 targetValue = carouselPos.value + delta,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 240f)
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f)
             )
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 
@@ -318,7 +319,7 @@ fun DashboardScreen(
 
                         CoverCard(
                             module = module,
-                            compact = false, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 0.22f).coerceIn(0.74f, 1f) },
+                            compact = false, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
@@ -333,7 +334,7 @@ fun DashboardScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     // Bug #3 fix: rotate to center first; centered tap opens ACTUAL screen
                                     if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
                                         lastExpandedModule = module; expandedModule = module
@@ -394,7 +395,7 @@ fun DashboardScreen(
 
                         CoverCard(
                             module = module,
-                            compact = true, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 0.22f).coerceIn(0.74f, 1f) },
+                            compact = true, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
@@ -419,7 +420,7 @@ fun DashboardScreen(
                 // Smoked brushed metal-glass ORION chat panel fills remaining space with ONLY ONE input bar
                 AnimatedVisibility(
                     visible = isOrionExpanded,
-                    enter = slideInVertically(spring(dampingRatio=0.78f, stiffness=240f)) { it / 3 } + scaleIn(spring(dampingRatio=0.80f, stiffness=240f), initialScale=0.94f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
+                    enter = slideInVertically(spring(dampingRatio=0.70f, stiffness=200f)) { it / 3 } + scaleIn(spring(dampingRatio=0.72f, stiffness=200f), initialScale=0.92f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
                     exit = slideOutVertically(spring(dampingRatio=0.86f, stiffness=320f)) { it / 3 } + scaleOut(spring(dampingRatio=0.86f, stiffness=320f), targetScale=0.96f) + fadeOut(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -438,7 +439,7 @@ fun DashboardScreen(
                                 Icon(Icons.Default.AutoAwesome,null,tint=CosmicTokens.AccentCyan,modifier=Modifier.size(18.dp))
                                 Text("ORION", style=CosmicCardTitleStyle.copy(color=Color.White,fontSize=19.sp))
                             }
-                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha=0.08f)).clickable{isOrionExpanded=false},contentAlignment=Alignment.Center){
+                            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha=0.08f)).clickable{isOrionExpanded=false},contentAlignment=Alignment.Center){
                                 Icon(Icons.Default.Close,"Close ORION",tint=Color(0xFFCBD5E1),modifier=Modifier.size(16.dp))
                             }
                         }
@@ -481,7 +482,7 @@ fun DashboardScreen(
         // Bug #3 fix: Render ACTUAL live screen composable directly inside SpatialFloatingCard
         AnimatedVisibility(
             visible = expandedModule != null,
-            enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 300f)) + scaleIn(spring(dampingRatio = 0.78f, stiffness = 260f), initialScale = 0.80f) + slideInVertically(spring(dampingRatio = 0.80f, stiffness = 260f)) { it / 7 },
+            enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 300f)) + scaleIn(spring(dampingRatio = 0.68f, stiffness = 220f), initialScale = 0.78f) + slideInVertically(spring(dampingRatio = 0.70f, stiffness = 220f)) { it / 7 },
             exit = fadeOut(spring(dampingRatio = 0.90f, stiffness = 380f)) + scaleOut(spring(dampingRatio = 0.86f, stiffness = 340f), targetScale = 0.80f) + slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it / 7 },
             modifier = Modifier
                 .align(Alignment.Center)
@@ -510,7 +511,7 @@ fun DashboardScreen(
         }
 
         // Bug #4 fix: hide bottom capsule completely while isOrionExpanded == true
-        if (!isOrionExpanded) {
+        if (!isOrionExpanded && expandedModule == null) {
             AutomotiveIntelCapsule(
                 onClick = {
                     expandedModule = null
@@ -567,7 +568,7 @@ private fun CoverCard(
             .floorReflection(accentColor = module.accent, cornerRadius = 18.dp)
             .clip(RoundedCornerShape(18.dp))
             .brushedMetalGlass(accentColor = module.accent, cornerRadius = 18.dp)
-            .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(18.dp))
     ) {
         // Diagonal glass sheen over tall card (exact home image).
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
@@ -587,12 +588,7 @@ private fun CoverCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                MinimalMetallicFallbackArt(
-                    module = module,
-                    modifier = Modifier.size(if (compact) 74.dp else 172.dp)
-                )
-            }
+            else -> Box(Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0A0D13), Color.Transparent), startY=0f, endY=260f)))
         }
@@ -610,7 +606,7 @@ private fun CoverCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { alpha = titleAlpha() }
+                
                 .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 10.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -624,19 +620,19 @@ private fun CoverCard(
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.48f + 0.52f * titleAlpha() }
             )
             if (!compact) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = module.subtitle,
-                    color = module.accent.copy(alpha = 0.92f),
+                    color = module.accent,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = ((titleAlpha() - 0.55f) * 2.2f).coerceIn(0f, 1f) }
                 )
             }
         }
