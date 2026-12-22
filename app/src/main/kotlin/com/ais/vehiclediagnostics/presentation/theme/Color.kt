@@ -13,12 +13,29 @@ import androidx.compose.ui.graphics.Color
 //        borders, no shadows, no glow, no gradients on cards.
 // Light: soft off-white background (#F5F5F7), white cards, hairline borders.
 
+// ── Exact Cosmic palette tokens (Liv design system) ─────────────────────────
+object CosmicPaletteTokens {
+    val AmoledBlack = Color(0xFF000000)
+    val GlassTop = Color(0xFF12151C)
+    val GlassBottom = Color(0xFF080A0E)
+    val VehicleScan = Color(0xFFF59E0B)
+    val ConnectAdapter = Color(0xFF38BDF8)
+    val KeyProgrammer = Color(0xFF8B5CF6)
+    val LiveData = Color(0xFF10B981)
+    val VinSearch = Color(0xFF14B8A6)
+    val SettingsSilver = Color(0xFFCBD5E1)
+    val OrionCyan = Color(0xFF38BDF8)
+    val OrionViolet = Color(0xFF8B5CF6)
+    val TextPrimary = Color(0xFFF5F6FA)
+    val TextSecondary = Color(0xFFC3CAD6)
+}
+
 // ── Primary brand palette (same in both themes) ─────────────────────────────
-val AISBlue        = Color(0xFF7C6CFF)  // Electric violet — the one Cosmic accent
+val AISBlue        = Color(0xFF8B5CF6)  // Electric violet — the one Cosmic accent
 val AISBlueDark    = Color(0xFF5A48D6)  // Dark violet
 val AISBlueLight   = Color(0xFFA79BFF)  // Light violet
-val AISTeal        = Color(0xFF4DD8FF)  // Cyan — icon key stroke only, not UI chrome
-val NeonBlue       = Color(0xFF4DD8FF)  // Cyan (kept for legacy references)
+val AISTeal        = Color(0xFF38BDF8)  // Cyan — icon key stroke only, not UI chrome
+val NeonBlue       = Color(0xFF38BDF8)  // Cyan (kept for legacy references)
 val AISViolet      = Color(0xFFA79BFF)  // Light violet
 val AISVioletLight = Color(0xFFC9C2FF)  // Light violet accent
 val AISVioletDark  = Color(0xFF3D2E7A)  // Dark violet
@@ -67,18 +84,18 @@ data class CosmicPalette(
 )
 
 val CosmicDarkPalette = CosmicPalette(
-    background = Color(0xFF0B0E14),          // Near black
-    surface = Color(0xFF12151F),             // One step lighter than background
-    surfaceVariant = Color(0xFF1A1F2E),      // Muted surface
-    card = Color(0xFF12151F),
-    cardElevated = Color(0xFF1A1F2E),
+    background = Color(0xFF000000),          // AMOLED pure black
+    surface = Color(0xFF12151C),             // Smoked glass top
+    surfaceVariant = Color(0xFF080A0E),      // Smoked glass bottom
+    card = Color(0xFF12151C),
+    cardElevated = Color(0xFF12151C),
     textPrimary = Color(0xFFF5F6FA),         // Near white
-    textSecondary = Color(0xFF9AA3B2),       // Muted grey-blue
+    textSecondary = Color(0xFFC3CAD6),       // Daylight-readable secondary
     textDim = Color(0xFF6B7280),             // Muted grey
     divider = Color(0xFF232838),
     border = Color(0xFF2A3042),
-    chatAssistantBubble = Color(0xFF1A1F2E),
-    onAccent = Color(0xFF0B0E14)
+    chatAssistantBubble = Color(0xFF12151C),
+    onAccent = Color(0xFF000000)
 )
 
 val CosmicLightPalette = CosmicPalette(

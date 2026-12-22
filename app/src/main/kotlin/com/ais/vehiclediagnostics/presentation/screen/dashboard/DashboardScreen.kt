@@ -63,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -472,7 +473,7 @@ fun DashboardScreen(
                                 onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
                                     tracker.addPosition(change.uptimeMillis, change.position)
-                                    val deltaPos = -dragAmount / (size.width * 1.15f)
+                                    val deltaPos = -dragAmount / stepPx // finger tracks 1:1 with card step
                                     scope.launch { carouselPos.snapTo(carouselPos.value + deltaPos) }
                                 },
                                 onDragEnd = {
@@ -508,6 +509,7 @@ fun DashboardScreen(
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
+                                .zIndex(10f - abs(wrappedOffset(idx, carouselPos.value, count)))
                                 .graphicsLayer {
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     val dockScale = 1f + (0.72f - 1f) * p
