@@ -1,6 +1,15 @@
 package com.ais.vehiclediagnostics.presentation.screen.payperkey
 
 import androidx.compose.foundation.background
+import com.ais.vehiclediagnostics.presentation.components.staggerIn
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -476,6 +485,20 @@ fun PayPerKeyScreen(
 @Composable
 private fun KeyReadyScreen(keyTypeLabel: String, creditsLeft: Int, onDone: () -> Unit, onAnother: () -> Unit) {
     val emerald = Color(0xFF10B981)
+    // Payoff: 600ms ring sweep + staggered rows, ascending haptic/chime, no confetti.
+    val ctx = LocalContext.current
+    val payoffHaptics = LocalHapticFeedback.current
+    var ringGo by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        ringGo = true
+        payoffHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        val am = ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) runCatching {
+            android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 45)
+                .startTone(android.media.ToneGenerator.TONE_PROP_ACK, 160)
+        }
+    }
+    val ringP by animateFloatAsState(if (ringGo) 1f else 0f, tween(600), label = "key_ready_ring")
     Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         SlimOrbitalGaugeArc(hudKey = "KEY_READY", accentColor = emerald,
@@ -489,28 +512,33 @@ private fun KeyReadyScreen(keyTypeLabel: String, creditsLeft: Int, onDone: () ->
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.width(44.dp).height(4.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.30f)))
             Spacer(Modifier.height(14.dp))
-            Box(Modifier.clip(RoundedCornerShape(50)).background(emerald.copy(alpha = 0.16f))
+            Box(Modifier.staggerIn(0).clip(RoundedCornerShape(50)).background(emerald.copy(alpha = 0.16f))
                 .border(1.dp, emerald.copy(alpha = 0.65f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 7.dp)) {
                 Text("✓  SYNC VERIFIED", color = emerald, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(10.dp))
-            Text("Key Ready", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic)
+            Text("Key Ready", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic, modifier = Modifier.staggerIn(1))
             Text("$keyTypeLabel · Paired & Active", color = Color(0xFFCBD5E1), fontSize = 14.sp)
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.size(268.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(50))
-                    .border(3.dp, Brush.sweepGradient(listOf(emerald, Color(0xFF22D3EE), Color(0xFF8B5CF6), emerald)), RoundedCornerShape(50)))
+            Box(Modifier.size(268.dp).staggerIn(2), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(emerald, Color(0xFF22D3EE), Color(0xFF8B5CF6), emerald)),
+                        startAngle = -90f, sweepAngle = 360f * ringP, useCenter = false,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
                 FloatingHero("hero_key_ready", emerald, Modifier.fillMaxSize(0.88f), 236.dp)
             }
             Spacer(Modifier.height(14.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.05f))
+            Column(Modifier.fillMaxWidth().staggerIn(3).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.05f))
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(16.dp)) {
                 Text("✓  Immobilizer handshake verified", color = Color.White, fontSize = 15.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("✓  Credit used · $creditsLeft left (success only)", color = Color.White, fontSize = 15.sp)
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(50))
+            Row(Modifier.fillMaxWidth().height(56.dp).staggerIn(4).clip(RoundedCornerShape(50))
                 .background(Brush.linearGradient(listOf(emerald, Color(0xFF14B8A6), Color(0xFF8B5CF6))))
                 .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
                 .clickable { onDone() },

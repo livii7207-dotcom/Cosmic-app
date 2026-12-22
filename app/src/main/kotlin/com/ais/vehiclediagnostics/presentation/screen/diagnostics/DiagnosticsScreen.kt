@@ -47,6 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -501,13 +504,25 @@ private fun ScanCompleteSummary(
         !clear -> Color(0xFFF59E0B)
         else -> Color(0xFF10B981)
     }
+    val payoffCtx = LocalContext.current
+    val payoffHaptics = LocalHapticFeedback.current
+    LaunchedEffect(clear) {
+        if (clear) {
+            payoffHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            val am = payoffCtx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) runCatching {
+                android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 45)
+                    .startTone(android.media.ToneGenerator.TONE_PROP_ACK, 160)
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.clip(CircleShape).background(accent.copy(alpha = 0.16f)).border(1.dp, accent.copy(alpha = 0.65f), CircleShape).padding(horizontal = 16.dp, vertical = 7.dp)) {
+        Box(Modifier.staggerIn(0).clip(CircleShape).background(accent.copy(alpha = 0.16f)).border(1.dp, accent.copy(alpha = 0.65f), CircleShape).padding(horizontal = 16.dp, vertical = 7.dp)) {
             Text(when { clear -> "✓  ALL CLEAR"; result.hasCritical -> "⚠  CRITICAL FAULT"; !result.dtcsRead -> "⚠  CODES NOT READ"; else -> "⚠  FAULTS FOUND" },
                 color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
-        Text("Scan Complete", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic)
+        Text("Scan Complete", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic, modifier = Modifier.staggerIn(1))
         Text(listOfNotNull(vehicle, "${result.totalDTCs} Fault Code${if (result.totalDTCs == 1) "" else "s"}").joinToString(" · "),
             color = Color(0xFFCBD5E1), fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
@@ -520,9 +535,9 @@ private fun ScanCompleteSummary(
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SummaryTile("Readiness", when { !readinessRead -> "Not read"; readinessReady == true -> "Ready"; else -> "Not ready" },
-                if (readinessReady == true) accent else Color(0xFFF59E0B), Modifier.weight(1f))
+                if (readinessReady == true) accent else Color(0xFFF59E0B), Modifier.weight(1f).staggerIn(2))
             SummaryTile("Battery", if (batteryVolts != null && batteryVolts > 0) "${"%.1f".format(batteryVolts)}  V" else "—  V",
-                if (batteryVolts != null && batteryVolts < 11.8) Color(0xFFEF4444) else accent, Modifier.weight(1f))
+                if (batteryVolts != null && batteryVolts < 11.8) Color(0xFFEF4444) else accent, Modifier.weight(1f).staggerIn(3))
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -530,7 +545,7 @@ private fun ScanCompleteSummary(
             SummaryTile("Pending", if (result.pendingDtcsRead) "${result.pendingDTCs.size}" else "—", accent, Modifier.weight(1f))
         }
         Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape)
+        Row(Modifier.fillMaxWidth().height(56.dp).staggerIn(4).clip(CircleShape)
             .background(Brush.linearGradient(listOf(accent, Color(0xFF14B8A6))))
             .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
             .clickable { onShare() },

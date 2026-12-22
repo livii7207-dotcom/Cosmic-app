@@ -184,6 +184,15 @@ class CosmicNotifications @Inject constructor(
     private fun openAppIntent(requestCode: Int): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // Tap lands straight on the payoff screen, not just Home.
+            putExtra("payoff", when (requestCode) {
+                ID_SCAN_COMPLETE, ID_FAULT -> "scan"
+                ID_KEY_RESULT -> "key"
+                ID_VIN -> "vin"
+                ID_COOLANT -> "live"
+                ID_CONNECTION_LOST, ID_BATTERY -> "connect"
+                else -> null
+            })
         }
         return PendingIntent.getActivity(
             context,

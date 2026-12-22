@@ -37,6 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -344,8 +349,14 @@ fun AssistantScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions).take(3).forEach { suggestion ->
-                        SuggestionChip(label = suggestion) { onSuggestionClick(suggestion) }
+                    (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions).take(3).forEachIndexed { chipIndex, suggestion ->
+                        // Quick pills rise gently: short fade + upward drift, staggered.
+                        var chipShown by remember(suggestion) { mutableStateOf(false) }
+                        LaunchedEffect(suggestion) { delay(chipIndex * 70L); chipShown = true }
+                        val chipP by animateFloatAsState(if (chipShown) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = 300f), label = "chip_rise")
+                        Box(Modifier.graphicsLayer { alpha = chipP; translationY = (1f - chipP) * 36f }) {
+                            SuggestionChip(label = suggestion) { onSuggestionClick(suggestion) }
+                        }
                     }
                 }
             }

@@ -7,6 +7,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -212,18 +214,54 @@ fun DashboardScreen(
     val count = modules.size
 
     val carouselPos = remember { Animatable(0f) }
-    var expandedModule by remember { mutableStateOf<HomeModule?>(null) }
-    var lastExpandedModule by remember { mutableStateOf<HomeModule?>(null) }
+    // Notification tap lands on the payoff: scan/key/vin/live/connect extra.
+    val payoffModule = remember {
+        when ((context as? android.app.Activity)?.intent?.getStringExtra("payoff")) {
+            "scan" -> HomeModule.SCAN; "key" -> HomeModule.PROGRAM_KEY
+            "vin" -> HomeModule.VIN_SEARCH; "live" -> HomeModule.LIVE_DATA
+            "connect" -> HomeModule.CONNECT; else -> null
+        }
+    }
+    var expandedModule by remember { mutableStateOf(payoffModule) }
+    var lastExpandedModule by remember { mutableStateOf(payoffModule) }
     var isOrionExpanded by remember { mutableStateOf(false) }
     var voiceStartSignal by remember { mutableStateOf(0) }
     var orionContextModule by remember { mutableStateOf<HomeModule?>(null) }
+    var returnModule by remember { mutableStateOf<HomeModule?>(null) }
+    // One continuous 350-400ms choreography: a single progress drives carousel
+    // shrink-to-dock, slab rise, pill fade and arc sweep. No layout swap, no cuts.
+    val orionProgress by animateFloatAsState(
+        targetValue = if (isOrionExpanded) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "orion_choreography"
+    )
+    var orionSettledOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(isOrionExpanded) {
+        if (!orionSettledOnce) { orionSettledOnce = true; return@LaunchedEffect }
+        kotlinx.coroutines.delay(380) // settle cue at end of the sweep, both directions
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        playTick(context)
+    }
+    fun openOrion(mic: Boolean = false) {
+        returnModule = expandedModule
+        orionContextModule = expandedModule ?: modules[snappedIndex]
+        expandedModule = null
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
+        isOrionExpanded = true
+        if (mic) voiceStartSignal++
+    }
+    fun closeOrion(restore: Boolean = true) {
+        isOrionExpanded = false
+        if (restore) returnModule?.let { lastExpandedModule = it; expandedModule = it }
+        returnModule = null
+    }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
             expandedModule != null -> expandedModule = null
-            isOrionExpanded -> isOrionExpanded = false
+            isOrionExpanded -> closeOrion()
         }
     }
 
@@ -375,95 +413,40 @@ fun DashboardScreen(
                 }
             }
 
-            // Main content area switches smoothly between full Home carousel and crisp 176.dp docked carousel + ORION panel
-            if (!isOrionExpanded) {
-                // Full-screen Home Cover Flow (scales, dims, and blurs API 31+ when expandedModule != null)
+            // Continuous choreography (~350-400ms, spring 0.78/MediumLow):
+            // open card tucks to centre, carousel lifts/shrinks into the 176dp
+            // dock (scale 0.72) and un-blurs, pill glides up into the chat slab
+            // (lower ~70%), Home pill fades out first so bars never double.
+            // Reverse is the exact same progress run backwards.
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            ) {
+                val p = orionProgress.coerceIn(0f, 1f)
+                val chatH = ((maxHeight - dockHeight - 16.dp).coerceAtLeast(0.dp)) * p
+                val carouselH = maxHeight - chatH
+                val homeCardW = (maxWidth * 0.62f).coerceIn(238.dp, 302.dp)
+                val homeCardH = ((carouselH - 78.dp) * 0.84f).coerceIn(200.dp, 548.dp)
+                val cardW = homeCardW + (132.dp - homeCardW) * p
+                val cardH = homeCardH + (176.dp - homeCardH) * p
+                val stepPx = with(LocalDensity.current) { ((cardW * 0.86f) + (104.dp - cardW * 0.86f) * p).toPx() }
+                val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
+
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .height(carouselH)
                         .graphicsLayer {
-                            val s = 1f - 0.20f * backdropProgress
-                            scaleX = s
-                            scaleY = s
-                            alpha = 1f - 0.55f * backdropProgress
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropProgress > 0.01f) {
-                                val r = 14f * backdropProgress
+                            val sc = 1f - 0.20f * backdrop
+                            scaleX = sc; scaleY = sc
+                            alpha = 1f - 0.55f * backdrop
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop > 0.01f) {
+                                val r = 14f * backdrop
                                 renderEffect = android.graphics.RenderEffect.createBlurEffect(
                                     r, r, android.graphics.Shader.TileMode.CLAMP
                                 ).asComposeRenderEffect()
                             }
                         }
-                        .pointerInput(count) {
-                            val tracker = VelocityTracker()
-                            detectHorizontalDragGestures(
-                                onDragStart = { tracker.resetTracking() },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    val deltaPos = -dragAmount / (size.width * 1.15f)
-                                    scope.launch { carouselPos.snapTo(carouselPos.value + deltaPos) }
-                                },
-                                onDragEnd = {
-                                    val vx = tracker.calculateVelocity().x
-                                    val momentum = (-vx / 5200f).coerceIn(-0.65f, 0.65f)
-                                    val target = (carouselPos.value + momentum).roundToInt().toFloat()
-                                    scope.launch {
-                                        carouselPos.animateTo(
-                                            targetValue = target,
-                                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f)
-                                        )
-                                    }
-                                }
-                            )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val cardW = (maxWidth * 0.62f).coerceIn(238.dp, 302.dp)
-                    val cardH = (maxHeight * 0.84f).coerceIn(420.dp, 548.dp)
-                    val stepPx = with(LocalDensity.current) { (cardW * 0.86f).toPx() }
-
-                    for (idx in modules.indices) {
-                        val module = modules[idx]
-
-                        CoverCard(
-                            module = module,
-                            compact = false, badge = badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow), titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .width(cardW)
-                                .height(cardH)
-                                .graphicsLayer {
-                                    val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    val sc = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
-                                    translationX = offset * stepPx; scaleX = sc; scaleY = sc
-                                    alpha = if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
-                                    rotationY = (-offset * 22f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
-                                }
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    // Bug #3 fix: rotate to center first; centered tap opens ACTUAL screen
-                                    if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
-                                        playTick(context); lastExpandedModule = module; expandedModule = module
-                                    } else {
-                                        centreOnModule(module)
-                                    }
-                                }
-                        )
-                    }
-                }
-
-                // Bottom capsule visible ONLY when ORION chat is collapsed (Bug #4 fix)
-                Spacer(Modifier.height(78.dp))
-            } else {
-                // Bug #5 fix: crisp 176.dp top dock band (scale = 0.72f, generous horizontal spacing)
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(dockHeight)
-                        .pointerInput(count) {
+                        .pointerInput(count, isOrionExpanded) {
                             val tracker = VelocityTracker()
                             detectHorizontalDragGestures(
                                 onDragStart = { tracker.resetTracking() },
@@ -486,31 +469,30 @@ fun DashboardScreen(
                                 }
                             )
                         }
-                        .pointerInput(Unit) {
+                        .pointerInput(isOrionExpanded) {
+                            if (!isOrionExpanded) return@pointerInput
                             var pulled = 0f
                             detectVerticalDragGestures(onDragStart = { pulled = 0f }) { _, dragAmount ->
                                 pulled += dragAmount
-                                if (pulled > 36f) isOrionExpanded = false
+                                if (pulled > 36f) closeOrion()
                             }
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    val cardW = 132.dp
-                    val cardH = 176.dp
-                    val stepPx = with(LocalDensity.current) { 104.dp.toPx() }
-
                     for (idx in modules.indices) {
                         val module = modules[idx]
-
                         CoverCard(
                             module = module,
-                            compact = true, badge = if (imeVisible) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow), titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
+                            compact = p > 0.5f,
+                            badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
+                            titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
                                 .graphicsLayer {
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    val sc = 0.72f * (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
+                                    val dockScale = 1f + (0.72f - 1f) * p
+                                    val sc = dockScale * (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
                                     translationX = offset * stepPx; scaleX = sc; scaleY = sc
                                     alpha = if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
                                     rotationY = (-offset * 22f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
@@ -519,42 +501,62 @@ fun DashboardScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context)
-                                    centreOnModule(module); isOrionExpanded = false
+                                    if (isOrionExpanded) {
+                                        // Dock tap = one sweep: centre + close chat +
+                                        // open that card (or restore the same card).
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context)
+                                        if (module == (returnModule ?: orionContextModule)) {
+                                            closeOrion()
+                                        } else {
+                                            centreOnModule(module)
+                                            returnModule = null
+                                            isOrionExpanded = false
+                                            lastExpandedModule = module; expandedModule = module
+                                        }
+                                    } else {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
+                                            playTick(context); lastExpandedModule = module; expandedModule = module
+                                        } else {
+                                            centreOnModule(module)
+                                        }
+                                    }
                                 }
                         )
                     }
                 }
 
-                // Smoked brushed metal-glass ORION chat panel fills remaining space with ONLY ONE input bar
-                AnimatedVisibility(
-                    visible = isOrionExpanded,
-                    enter = slideInVertically(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow)) { it / 3 } + scaleIn(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), initialScale=0.92f) + fadeIn(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow)),
-                    exit = slideOutVertically(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow)) { it / 3 } + scaleOut(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), targetScale=0.96f) + fadeOut(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
+                if (p > 0.01f) {
                     Column(
-                        Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF0B0F16).copy(alpha=0.88f))
-                            .brushedMetalGlass(accentColor=CosmicTokens.AccentCyan, cornerRadius=22.dp)
-                            .padding(top=6.dp)
-                    ) {
-                        Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha=0.30f)).clickable{haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context); isOrionExpanded=false})
-                        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=6.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
-                            Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.AutoAwesome,null,tint=CosmicTokens.AccentCyan,modifier=Modifier.size(18.dp))
-                                Text("ORION", style=CosmicCardTitleStyle.copy(color=Color.White,fontSize=19.sp))
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(chatH)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .graphicsLayer {
+                                // Slab (and its single input bar) fades in only after
+                                // the Home pill has faded out: never a double bar.
+                                alpha = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                                translationY = (1f - p) * 72f
                             }
-                            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha=0.08f)).clickable{haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context); isOrionExpanded=false},contentAlignment=Alignment.Center){
-                                Icon(Icons.Default.Close,"Close ORION",tint=Color(0xFFCBD5E1),modifier=Modifier.size(16.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF0B0F16).copy(alpha = 0.88f))
+                            .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 22.dp)
+                            .padding(top = 6.dp)
+                    ) {
+                        Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.30f)).clickable { closeOrion() })
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.AutoAwesome, null, tint = CosmicTokens.AccentCyan, modifier = Modifier.size(18.dp))
+                                Text("ORION", style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = 19.sp))
+                            }
+                            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).clickable { closeOrion() }, contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Close, "Close ORION", tint = Color(0xFFCBD5E1), modifier = Modifier.size(16.dp))
                             }
                         }
                         Box(Modifier.weight(1f)) {
                             AssistantScreen(
-                                navController=navController, embedded=true, voiceStartSignal=voiceStartSignal,
+                                navController = navController, embedded = true, voiceStartSignal = voiceStartSignal,
                                 contextChips = when (orionContextModule ?: activeHudModule) {
                                     HomeModule.SCAN -> listOf(dtcNow.firstOrNull()?.let { "Explain ${it.code}" } ?: "Run a full scan", "Is it safe to drive?", "Save snapshot before clearing")
                                     HomeModule.CONNECT -> listOf("Pair my adapter", "Where is my OBD-II port?", "Adapter not connecting")
@@ -563,17 +565,17 @@ fun DashboardScreen(
                                     HomeModule.VIN_SEARCH -> listOf("Decode my VIN", "Check open recalls", "Save to garage")
                                     HomeModule.SETTINGS -> listOf("Notification channels", "Sound and haptics", "Garage vehicles")
                                 },
-                                onEmbeddedRoute={ route ->
-                                    val m=when {
-                                        route.contains("connection",true)->HomeModule.CONNECT
-                                        route.contains("security",true)||route.contains("payperkey",true)->HomeModule.PROGRAM_KEY
-                                        route.contains("live",true)->HomeModule.LIVE_DATA
-                                        route.contains("vin",true)->HomeModule.VIN_SEARCH
-                                        route.contains("setting",true)->HomeModule.SETTINGS
-                                        route.contains("diagnostic",true)||route.contains("scan",true)->HomeModule.SCAN
-                                        else->null
+                                onEmbeddedRoute = { route ->
+                                    val m = when {
+                                        route.contains("connection", true) -> HomeModule.CONNECT
+                                        route.contains("security", true) || route.contains("payperkey", true) -> HomeModule.PROGRAM_KEY
+                                        route.contains("live", true) -> HomeModule.LIVE_DATA
+                                        route.contains("vin", true) -> HomeModule.VIN_SEARCH
+                                        route.contains("setting", true) -> HomeModule.SETTINGS
+                                        route.contains("diagnostic", true) || route.contains("scan", true) -> HomeModule.SCAN
+                                        else -> null
                                     }
-                                    if(m!=null){ isOrionExpanded=false; lastExpandedModule=m; expandedModule=m }
+                                    if (m != null) { returnModule = null; isOrionExpanded = false; lastExpandedModule = m; expandedModule = m }
                                 }
                             )
                         }
@@ -627,22 +629,21 @@ fun DashboardScreen(
             }
         }
 
-        // Bug #4 fix: hide bottom capsule completely while isOrionExpanded == true
-        if (!isOrionExpanded) {
+        // Home pill fades out in the first third of the sweep, before the
+        // chat slab's input bar fades in: never two bars, never a flicker.
+        if (orionProgress < 0.99f) {
             AutomotiveIntelCapsule(
-                onClick = {
-                    orionContextModule = expandedModule ?: modules[snappedIndex]; orionContextModule = expandedModule ?: modules[snappedIndex]; expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
-                    isOrionExpanded = true
-                },
-                onMicClick = { orionContextModule = expandedModule ?: modules[snappedIndex]; expandedModule=null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context); isOrionExpanded=true; voiceStartSignal++ },
-                onSwipeUp = {
-                    orionContextModule = expandedModule ?: modules[snappedIndex]; orionContextModule = expandedModule ?: modules[snappedIndex]; expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
-                    isOrionExpanded = true
-                },
+                onClick = { openOrion() },
+                onMicClick = { openOrion(mic = true) },
+                onSwipeUp = { openOrion() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .graphicsLayer {
+                        alpha = (1f - orionProgress * 2.8f).coerceIn(0f, 1f)
+                        translationY = -orionProgress * 56f
+                    }
             )
         }
     }
