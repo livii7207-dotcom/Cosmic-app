@@ -30,12 +30,12 @@ abiFilters+="arm64-v8a"
         buildConfigField("String", "AI_API_KEY", "\"${project.findProperty("AI_API_KEY") ?: ""}\"")
         buildConfigField("String", "AI_BASE_URL", "\"https://generativelanguage.googleapis.com/\"")
         buildConfigField("String", "AI_MODEL", "\"gemini-2.5-flash\"")
-        // Google sign-in (Credential Manager) needs Liv's own Google
-        // Cloud WEB client ID. Empty = not configured: Profile says so
-        // plainly and falls back to the local profile, never a fake
-        // Google account. Set GOOGLE_WEB_CLIENT_ID in Codemagic env /
-        // gradle.properties to turn the real flow on.
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${System.getenv("GOOGLE_WEB_CLIENT_ID") ?: project.findProperty("GOOGLE_WEB_CLIENT_ID") ?: ""}\"")
+        // Google sign-in (Credential Manager) uses Liv's own Google
+        // Cloud WEB client ID as the build default, so no Codemagic
+        // env var is needed. A client ID is a public identifier, not
+        // a secret. GOOGLE_WEB_CLIENT_ID env / gradle.properties can
+        // still override it.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${System.getenv("GOOGLE_WEB_CLIENT_ID") ?: project.findProperty("GOOGLE_WEB_CLIENT_ID") ?: "163879363887-vu206hehf1itm0evqrrue0foj2sethl6.apps.googleusercontent.com"}\"")
     }
 
     signingConfigs {
