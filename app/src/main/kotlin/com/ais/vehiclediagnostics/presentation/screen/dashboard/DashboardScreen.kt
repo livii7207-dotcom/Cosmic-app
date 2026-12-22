@@ -993,13 +993,14 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
 }
 
 /**
- * Liv continuous card: the card contains its ACTUAL live feature
- * interface at all times (no icon). Collapsed, the same interface is
- * scaled down and clipped — expanding grows the card and reveals more
- * of it until it is full-size and interactive. Same composition, same
- * ViewModels, same scroll/camera/connection state; collapsing never
- * resets the feature. Title words sit on the glass while collapsed
- * and fade out as the card expands (no repeated title inside).
+ * Liv card: compact carousel card is the non-live icon version she
+ * picked (icon artwork whole inside, title/subtitle on glass, card
+ * tinted to the icon background, reflection below). Tapping grows
+ * THAT card in place and crossfades to its actual feature interface
+ * inside the same card — no separate expanded screen, no legacy
+ * page, taps stay inside, collapse returns to the icon card with
+ * the carousel left on this card. Title words fade out as it
+ * expands (no repeated title inside).
  */
 @Composable
 private fun CoverCard(
@@ -1040,23 +1041,75 @@ private fun CoverCard(
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
                 .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
-            // Live interface laid out ONCE at expanded size, scaled to
-            // the card's current width and clipped. As the card grows
-            // the scale rises to 1 and more of the interface reveals.
-            BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))) {
-                val scale = if (contentWidth.value > 0f) (maxWidth / contentWidth).coerceIn(0.05f, 1f) else 1f
+            // Compact: non-live icon card (Liv's pick). Icon artwork
+            // sits WHOLE inside with breathing room, edges alpha-faded
+            // into glass tinted to the icon's own background color, so
+            // no image rectangle/border shows.
+            if (ep < 0.98f) {
+                val iconContext = LocalContext.current
+                val resId = remember(module.drawableName) {
+                    resolveCardDrawableRes(iconContext, module.drawableName)
+                }
+                val artworkBitmap = rememberCardArtwork(module)
+                val bmp = artworkBitmap
                 Box(
                     Modifier
-                        .align(Alignment.TopCenter)
-                        .requiredSize(contentWidth, contentHeight)
-                        .graphicsLayer {
-                            scaleX = scale; scaleY = scale
-                            transformOrigin = TransformOrigin(0.5f, 0f)
-                            // Collapsed interface sits under the title
-                            // words; it rises into place as it expands.
-                            translationY = (if (compact) 34f else 64f) * (1f - ep)
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(if (compact) 0.78f else 0.80f)
+                        .padding(
+                            horizontal = if (compact) 10.dp else 20.dp,
+                            vertical = if (compact) 4.dp else 8.dp
+                        )
+                        .graphicsLayer { alpha = (1f - ep * 1.6f).coerceIn(0f, 1f) }
+                ) {
+                    when {
+                        resId != 0 -> {
+                            val painter = painterResource(id = resId)
+                            val intrinsic = painter.intrinsicSize
+                            val aspect = if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                                intrinsic.width.isFinite() && intrinsic.height.isFinite()
+                            ) intrinsic.width / intrinsic.height else null
+                            Image(
+                                painter = painter,
+                                contentDescription = module.title,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.Center,
+                                modifier = Modifier.fillMaxSize().fadeArtEdges(aspect)
+                            )
                         }
-                ) { content() }
+                        bmp != null -> Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = module.title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                                .fadeArtEdges(bmp.width.toFloat() / bmp.height.toFloat())
+                        )
+                        else -> MinimalMetallicFallbackArt(module, Modifier.fillMaxSize())
+                    }
+                }
+            }
+            // Expanded: the actual feature interface, inside this same
+            // card. Composed only while expanding/expanded so compact
+            // cards stay non-live (no camera/scan/connection work runs
+            // from the carousel). Crossfades in as the card grows.
+            if (ep > 0.02f) {
+                BoxWithConstraints(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
+                        .graphicsLayer { alpha = ((ep - 0.02f) / 0.55f).coerceIn(0f, 1f) }
+                ) {
+                    val scale = if (contentWidth.value > 0f) (maxWidth / contentWidth).coerceIn(0.05f, 1f) else 1f
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .requiredSize(contentWidth, contentHeight)
+                            .graphicsLayer {
+                                scaleX = scale; scaleY = scale
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                            }
+                    ) { content() }
+                }
             }
             // Diagonal glass sheen (exact home image), fades as the
             // interface becomes fully interactive.
@@ -1068,7 +1121,6 @@ private fun CoverCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = (1f - ep * 1.6f).coerceIn(0f, 1f) }
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
                         .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 9.dp else 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
