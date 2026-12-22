@@ -116,6 +116,7 @@ fun SecurityScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showInfoDialog by remember { mutableStateOf(false) }
     var showHandshake by remember { mutableStateOf(false) }
+    var showNfc by remember { mutableStateOf(false) }
     BackHandler(enabled = showHandshake) { showHandshake = false }
     val isFullTier = state.adapterCapability.tier == AdapterTier.FULL
     // Debug builds unlock the service rows so nothing is a
@@ -267,6 +268,16 @@ fun SecurityScreen(
             color = handshakeColor,
             onClick = { showHandshake = true }
         )
+        KeyHairlineRow(
+            title = "NFC Fob Tap",
+            detail = "Hold fob to phone · UID/type if it answers",
+            color = SecurityViolet,
+            onClick = { showNfc = !showNfc }
+        )
+        if (showNfc) {
+            Spacer(Modifier.height(10.dp))
+            NfcFobPanel()
+        }
         KeyHairlineRow(
             title = "Paired Keys",
             detail = pairedDetail,

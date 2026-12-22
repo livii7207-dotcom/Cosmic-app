@@ -54,6 +54,8 @@ class CosmicNotifications @Inject constructor(
         const val ID_VIN = 1008
         const val ID_READINESS = 1009
         const val ID_GARAGE = 1010
+        const val ID_LIVE_SCAN = 1011
+        const val ID_LIVE_KEY = 1012
     }
 
     /**
@@ -100,7 +102,51 @@ class CosmicNotifications @Inject constructor(
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    /**
+     * Live Update while a scan / key session actually runs: ongoing
+     * progress on the lock screen, promoted to Android 16 Live
+     * Updates where the system supports it (ProgressStyle +
+     * requestPromotedOngoing via NotificationCompat; older Android
+     * shows the same ongoing progress notification). Progress is
+     * indeterminate unless a real fraction is known — never a fake
+     * percentage. Cancelled/replaced by the result notification.
+     */
+    fun liveProgress(id: Int, title: String, text: String, fraction: Float? = null) {
+        if (!canPost()) return
+        ensureChannels()
+        val style = NotificationCompat.ProgressStyle()
+            .setProgressSegments(
+                listOf(NotificationCompat.ProgressStyle.Segment(100).setColor(0xFF22D3EE.toInt()))
+            )
+        if (fraction != null) {
+            style.setProgress((fraction.coerceIn(0f, 1f) * 100).toInt())
+        } else {
+            style.setProgressIndeterminate(true)
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_LIVE_SESSION)
+            .setSmallIcon(com.ais.vehiclediagnostics.R.drawable.ic_stat_cosmic)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(style)
+            .setContentIntent(openAppIntent(id))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setRequestPromotedOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun cancelLive(id: Int) {
+        runCatching { NotificationManagerCompat.from(context).cancel(id) }
+    }
+
     fun scanComplete(codeCount: Int) {
+        cancelLive(ID_LIVE_SCAN)
         val body = when {
             codeCount <= 0 -> "ALL CLEAR | 0 DTCs"
             codeCount == 1 -> "1 DTC found"
@@ -110,6 +156,7 @@ class CosmicNotifications @Inject constructor(
     }
 
     fun keyProgrammingResult(success: Boolean, message: String) {
+        cancelLive(ID_LIVE_KEY)
         val title = if (success) "KEY READY" else "Key programming failed"
         post(ID_KEY_RESULT, CHANNEL_TASK_COMPLETE, title, message)
     }
@@ -212,8 +259,8 @@ class CosmicNotifications @Inject constructor(
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             // Tap lands straight on the payoff screen, not just Home.
             putExtra("payoff", when (requestCode) {
-                ID_SCAN_COMPLETE, ID_FAULT -> "scan"
-                ID_KEY_RESULT -> "key"
+                ID_SCAN_COMPLETE, ID_FAULT, ID_LIVE_SCAN -> "scan"
+                ID_KEY_RESULT, ID_LIVE_KEY -> "key"
                 ID_VIN -> "vin"
                 ID_COOLANT -> "live"
                 ID_CONNECTION_LOST, ID_BATTERY -> "connect"

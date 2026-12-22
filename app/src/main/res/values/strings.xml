@@ -4,4 +4,5 @@
     <string name="app_full_name">Onboard Real-time Intelligence &amp; Optimization Network</string>
     <string name="ai_agent_name">ORION</string>
     <string name="ai_agent_tagline">Your intelligent vehicle companion</string>
+    <string name="widget_description">Saved battery voltage and DTC count at a glance</string>
 </resources>

@@ -1,0 +1,28 @@
+# Cosmic Baseline Profile — startup + home carousel critical path.
+# Shipped via ProfileInstaller (androidx.profileinstaller) so ART
+# AOT-compiles these on install instead of JIT-warming them on
+# Liv's first launches. Rules cover the classes/methods every cold
+# start actually runs: Application, Splash, MainActivity, theme,
+# navigation, dashboard carousel, backdrop stars, gauge/pill.
+# A device-generated profile (Macrobenchmark BaselineProfileRule on
+# a real phone) can replace/extend this file later — that run needs
+# hardware, so it is not claimed here.
+HSPLcom/ais/vehiclediagnostics/AISApplication;-><init>()V
+HSPLcom/ais/vehiclediagnostics/AISApplication;->onCreate()V
+HSPLcom/ais/vehiclediagnostics/SplashActivity;-><init>()V
+HSPLcom/ais/vehiclediagnostics/SplashActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/ais/vehiclediagnostics/MainActivity;-><init>()V
+HSPLcom/ais/vehiclediagnostics/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/ais/vehiclediagnostics/presentation/theme/ThemeKt;->AISTheme(ZLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;II)V
+HSPLcom/ais/vehiclediagnostics/presentation/navigation/AppNavigationKt;->AppNavigation(Landroidx/compose/runtime/Composer;I)V
+HSPLcom/ais/vehiclediagnostics/presentation/screen/dashboard/DashboardScreenKt;->DashboardScreen(Landroidx/navigation/NavController;Lcom/ais/vehiclediagnostics/presentation/screen/dashboard/DashboardViewModel;Lcom/ais/vehiclediagnostics/presentation/screen/connection/ConnectionViewModel;Landroidx/compose/runtime/Composer;II)V
+HSPLcom/ais/vehiclediagnostics/presentation/screen/dashboard/DashboardViewModel;-><init>(Lcom/ais/vehiclediagnostics/data/obd/OBDRepository;Lcom/ais/vehiclediagnostics/data/obd/ActiveOBDManager;Lcom/ais/vehiclediagnostics/data/local/LocalStore;Lcom/ais/vehiclediagnostics/data/vin/VehicleIdentityRepository;)V
+HSPLcom/ais/vehiclediagnostics/presentation/components/CosmicBackdropKt;->CosmicBackdrop(ZLandroidx/compose/ui/Modifier;Landroidx/compose/runtime/Composer;II)V
+HSPLcom/ais/vehiclediagnostics/presentation/components/SplashLogoKt;->SplashLogo(Lkotlin/jvm/functions/Function0;JLandroidx/compose/runtime/Composer;II)V
+HSPLcom/ais/vehiclediagnostics/data/local/LocalStore;-><init>(Landroid/content/Context;)V
+HSPLcom/ais/vehiclediagnostics/data/local/LocalStore;->isDarkTheme()Z
+HSPLcom/ais/vehiclediagnostics/data/local/LocalStore;->hasAcceptedLegal()Z
+Lcom/ais/vehiclediagnostics/presentation/components/CosmicSurfaceKitKt;
+Lcom/ais/vehiclediagnostics/presentation/components/GlassMorphismInputKt;
+Lcom/ais/vehiclediagnostics/presentation/screen/dashboard/DashboardScreenKt;
+Lcom/ais/vehiclediagnostics/presentation/screen/assistant/AssistantScreenKt;

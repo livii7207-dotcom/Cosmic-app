@@ -2,7 +2,10 @@ package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -403,6 +406,22 @@ fun DashboardScreen(
             com.ais.vehiclediagnostics.presentation.components.CardNavigationBridge.back = null
         }
     }
+    // Foldable hinge: a separating vertical hinge (book posture)
+    // narrows the expanded card/chat so nothing sits under the fold.
+    val foldingFeature = run {
+        val act = context as? android.app.Activity
+        if (act == null) null else {
+            val layoutInfo by androidx.window.layout.WindowInfoTracker.getOrCreate(context)
+                .windowLayoutInfo(act)
+                .collectAsStateWithLifecycle(initialValue = null)
+            layoutInfo?.displayFeatures
+                ?.filterIsInstance<androidx.window.layout.FoldingFeature>()
+                ?.firstOrNull { it.isSeparating }
+        }
+    }
+    val hingeWidthDp = with(LocalDensity.current) {
+        (foldingFeature?.bounds?.width() ?: 0).toDp()
+    }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val dockHeight by animateDpAsState(if (imeVisible) 100.dp else 132.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
 
@@ -427,10 +446,23 @@ fun DashboardScreen(
             }
         }
     }
-    BackHandler(enabled = expandedModule != null || isOrionExpanded) {
-        when {
-            expandedModule != null -> handleCardBack()
-            isOrionExpanded -> closeOrion()
+    // Predictive back: the expanded card / ORION chat follows the
+    // back gesture finger (scale + slide + fade with gesture
+    // progress), commits on release past the system threshold, and
+    // springs back untouched if the gesture is cancelled. Older
+    // Android / button back: progress never arrives, the handler
+    // simply runs the same close on press.
+    var predictiveBack by remember { mutableStateOf(0f) }
+    PredictiveBackHandler(enabled = expandedModule != null || isOrionExpanded) { progress ->
+        try {
+            progress.collect { event -> predictiveBack = event.progress }
+            predictiveBack = 0f
+            when {
+                expandedModule != null -> handleCardBack()
+                isOrionExpanded -> closeOrion()
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            predictiveBack = 0f
         }
     }
 
@@ -588,7 +620,14 @@ fun DashboardScreen(
                 // (height = 1.10x width, step = 0.80x width, slight
                 // overlap, side cards cut at the edges). Home keeps
                 // that exact ratio; reflection/gauge/pill unchanged.
-                val homeCardW = (maxWidth * 0.62f).coerceIn(240.dp, 350.dp)
+                // Foldable/tablet: cards grow a little, never stretch
+                // phone proportions across a wide screen.
+                val isWide = maxWidth >= 600.dp
+                // Liv: shape good, a tiny bit bigger so the empty
+                // space stops feeling awkward — still breathing room
+                // and side cards peeking, not a wall of card.
+                val homeCardW = (maxWidth * if (isWide) 0.44f else 0.66f)
+                    .coerceIn(248.dp, if (isWide) 445.dp else 368.dp)
                 val homeCardH = homeCardW * 1.10f
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
@@ -679,7 +718,9 @@ fun DashboardScreen(
                     // Expanding grows THAT card and reveals more of the
                     // same interface — no separate expanded screen, no
                     // duplicate UI, no navigation, no reset on collapse.
-                    val expandedW = (maxWidth - 52.dp).coerceAtLeast(homeCardW)
+                    val expandedW = (maxWidth - 52.dp - hingeWidthDp)
+                        .coerceAtMost(if (isWide) 780.dp else maxWidth)
+                        .coerceAtLeast(homeCardW)
                     val expandedH = (carouselH - 16.dp).coerceAtLeast(homeCardH)
                     for (idx in modules.indices) {
                         val module = modules[idx]
@@ -747,14 +788,17 @@ fun DashboardScreen(
                                 .graphicsLayer {
                                     clip = false
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    translationX = offset * stepPx * (1f - ep)
+                                    translationX = offset * stepPx * (1f - ep) +
+                                        predictiveBack * ep * 90.dp.toPx()
                                     translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p) * (1f - ep)
                                     val arrival = 0.94f + 0.06f * homeArrival
                                     // Side cards shrink/blur behind the
                                     // expanded card; the expanded card
                                     // itself never blurs or fades.
                                     val sideShrink = 1f - 0.12f * backdrop * (1f - ep)
-                                    scaleX = arrival * sideShrink; scaleY = arrival * sideShrink
+                                    val predictiveShrink = 1f - 0.10f * predictiveBack * ep
+                                    scaleX = arrival * sideShrink * predictiveShrink
+                                    scaleY = arrival * sideShrink * predictiveShrink
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
                                     rotationY = (-offset * 26f).coerceIn(-32f, 32f) * (1f - ep); cameraDistance = 16f * density; shadowElevation = 14f; ambientShadowColor = module.accent; spotShadowColor = module.accent
@@ -844,12 +888,21 @@ fun DashboardScreen(
                             .zIndex(20f)
                             .fillMaxWidth()
                             .height(chatH)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(
+                                horizontal = if (isWide)
+                                    ((maxWidth - 820.dp) / 2).coerceAtLeast(10.dp) + hingeWidthDp / 2
+                                else 10.dp,
+                                vertical = 6.dp
+                            )
                             .graphicsLayer {
                                 // Chat (and its single input bar) fades in only after
                                 // the Home pill has faded out: never a double bar.
-                                alpha = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                                alpha = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f) *
+                                    (1f - 0.35f * predictiveBack)
                                 translationY = (1f - p) * 72f + grabOffset.value
+                                translationX = predictiveBack * 90.dp.toPx()
+                                val predictiveShrink = 1f - 0.08f * predictiveBack
+                                scaleX = predictiveShrink; scaleY = predictiveShrink
                             }
                             // Liv: no header strip / slab top edge. Chat
                             // blends open over the stars and dock; the
@@ -1050,6 +1103,7 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
  * the carousel left on this card. Title words fade out as it
  * expands (no repeated title inside).
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun CoverCard(
     module: HomeModule,
@@ -1089,19 +1143,29 @@ private fun CoverCard(
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
                 .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
+            // Shared-element icon morph: the compact card icon is the
+            // SAME element that lands small at the top of the expanded
+            // card and fades into its interface as the card grows —
+            // and morphs back on collapse. One icon, no duplicate.
+            val iconContext = LocalContext.current
+            val cardResId = remember(module.drawableName) {
+                resolveCardDrawableRes(iconContext, module.drawableName)
+            }
+            val cardArtwork = rememberCardArtwork(module)
+            SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             // Compact: non-live icon card (Liv's pick). Reserved
             // title/subtitle block at the top, icon artwork WHOLE
             // inside BELOW it — words and icon can never overlap on
             // any card, whatever the title length or phone width.
             // Icon edges alpha-fade into glass tinted to the icon's
             // own background color, so no image rectangle shows.
-            if (ep < 0.98f) {
-                val iconContext = LocalContext.current
-                val resId = remember(module.drawableName) {
-                    resolveCardDrawableRes(iconContext, module.drawableName)
-                }
-                val artworkBitmap = rememberCardArtwork(module)
-                val bmp = artworkBitmap
+            AnimatedVisibility(
+                visible = ep < 0.55f,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val resId = cardResId
+                val bmp = cardArtwork
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1167,7 +1231,12 @@ private fun CoverCard(
                         contentDescription = module.title,
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize().fadeArtEdges(aspect)
+                        modifier = Modifier.fillMaxSize()
+                            .sharedElement(
+                                rememberSharedContentState(key = "card-icon-${module.name}"),
+                                animatedVisibilityScope = this@AnimatedVisibility
+                            )
+                            .fadeArtEdges(aspect)
                     )
                 }
                 bmp != null -> Image(
@@ -1176,6 +1245,10 @@ private fun CoverCard(
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.Center,
                     modifier = Modifier.fillMaxSize()
+                        .sharedElement(
+                            rememberSharedContentState(key = "card-icon-${module.name}"),
+                            animatedVisibilityScope = this@AnimatedVisibility
+                        )
                         .fadeArtEdges(bmp.width.toFloat() / bmp.height.toFloat())
                 )
                 else -> MinimalMetallicFallbackArt(module, Modifier.fillMaxSize())
@@ -1203,6 +1276,50 @@ private fun CoverCard(
                             }
                     ) { content() }
                 }
+            }
+            // Shared-element target: same icon, small at the top of
+            // the expanded card, fading out as the interface settles.
+            AnimatedVisibility(
+                visible = ep >= 0.55f,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                val morphAlpha = (1f - (ep - 0.55f) / 0.32f).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .padding(top = 14.dp)
+                        .size(84.dp)
+                        .graphicsLayer { alpha = morphAlpha }
+                ) {
+                    val bmp = cardArtwork
+                    when {
+                        cardResId != 0 -> Image(
+                            painter = painterResource(id = cardResId),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                                .sharedElement(
+                                    rememberSharedContentState(key = "card-icon-${module.name}"),
+                                    animatedVisibilityScope = this@AnimatedVisibility
+                                )
+                        )
+                        bmp != null -> Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                                .sharedElement(
+                                    rememberSharedContentState(key = "card-icon-${module.name}"),
+                                    animatedVisibilityScope = this@AnimatedVisibility
+                                )
+                        )
+                        else -> Box(Modifier.fillMaxSize())
+                    }
+                }
+            }
             }
             // Diagonal glass sheen (exact home image), fades as the
             // interface becomes fully interactive.

@@ -30,6 +30,12 @@ abiFilters+="arm64-v8a"
         buildConfigField("String", "AI_API_KEY", "\"${project.findProperty("AI_API_KEY") ?: ""}\"")
         buildConfigField("String", "AI_BASE_URL", "\"https://generativelanguage.googleapis.com/\"")
         buildConfigField("String", "AI_MODEL", "\"gemini-2.5-flash\"")
+        // Google sign-in (Credential Manager) needs Liv's own Google
+        // Cloud WEB client ID. Empty = not configured: Profile says so
+        // plainly and falls back to the local profile, never a fake
+        // Google account. Set GOOGLE_WEB_CLIENT_ID in Codemagic env /
+        // gradle.properties to turn the real flow on.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${System.getenv("GOOGLE_WEB_CLIENT_ID") ?: project.findProperty("GOOGLE_WEB_CLIENT_ID") ?: ""}\"")
     }
 
     signingConfigs {
@@ -151,6 +157,16 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
 
     // Charts
+
+    // Home widget (Glance), Google/passkey sign-in (Credential
+    // Manager), Baseline Profile installer, foldable hinge awareness
+    implementation(libs.glance.appwidget)
+    implementation(libs.glance.material3)
+    implementation(libs.credentials)
+    implementation(libs.credentials.play.services.auth)
+    implementation(libs.googleid)
+    implementation(libs.profileinstaller)
+    implementation(libs.window)
 
     // On-device ORION (LiteRT-LM, pinned; model downloaded on tap, not in APK)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")

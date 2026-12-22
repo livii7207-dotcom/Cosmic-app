@@ -248,12 +248,22 @@ class PayPerKeyViewModel @Inject constructor(
                 CosmicWakeLock.HOLDER_KEY_PROGRAMMING,
                 CosmicWakeLock.TIMEOUT_KEY_PROGRAMMING_MS
             )
+            notifications.liveProgress(
+                CosmicNotifications.ID_LIVE_KEY, "Key Programmer", "Programming key…"
+            )
             try {
                 val result = workflows.runKeyProgrammingWorkflow(
                     context.copy(technicianConfirmed = true),
                     onSecurityWait = { remaining ->
+                    if (remaining > 0) notifications.liveProgress(
+                        CosmicNotifications.ID_LIVE_KEY, "Key Programmer",
+                        "Security wait · ${remaining}s left"
+                    )
                     _uiState.update { it.copy(securityWaitRemainingSeconds = remaining) }
                 }, onState = { state ->
+                    if (state.label.isNotBlank()) notifications.liveProgress(
+                        CosmicNotifications.ID_LIVE_KEY, "Key Programmer", state.label
+                    )
                     _uiState.update { it.copy(programmingStateLabel = state.label) }
                 },
                     confirmNewKeyRecognized = {
@@ -292,6 +302,7 @@ class PayPerKeyViewModel @Inject constructor(
                     notifications.keyProgrammingResult(success = false, message = message)
                 }
             } catch (e: CancellationException) {
+                notifications.cancelLive(CosmicNotifications.ID_LIVE_KEY)
                 keyTestDeferred?.cancel()
                 _uiState.update {
                     it.copy(isWorking = false, pendingContext = null,

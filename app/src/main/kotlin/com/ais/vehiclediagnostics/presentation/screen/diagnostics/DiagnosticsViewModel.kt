@@ -93,6 +93,9 @@ class DiagnosticsViewModel @Inject constructor(
             // Keep scanning if the phone locks mid-scan; released in
             // finally, timeout is only a safeguard.
             wakeLock.acquire(CosmicWakeLock.HOLDER_SCAN, CosmicWakeLock.TIMEOUT_SCAN_MS)
+            notifications.liveProgress(
+                CosmicNotifications.ID_LIVE_SCAN, "Vehicle Scan", "Scanning…"
+            )
             try {
                 val result = obdRepository.performFullScan()
                 // VIN for the mechanic summary / share text; a failure here
@@ -132,6 +135,7 @@ class DiagnosticsViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
+                notifications.cancelLive(CosmicNotifications.ID_LIVE_SCAN)
                 _uiState.update {
                     it.copy(isScanning = false, error = "Scan failed: ${e.message}")
                 }

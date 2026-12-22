@@ -56,6 +56,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.rememberCoroutineScope
+import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
@@ -126,11 +128,15 @@ class ProfileViewModel @Inject constructor(
 /**
  * Profile floating card (exact concept): PROFILE | SYNC: OFF | LOCAL.
  *
- * Honest auth: Cosmic has no Google/email account service wired yet, so
- * "Continue with Google" / "Sign in with email" open local profile setup
- * on this phone only. Nothing is synced and no account is created until
- * a real auth service is connected. Credits, saved VINs and receipts are
- * the real on-device values.
+ * Honest auth: "Continue with Google" runs the real Credential
+ * Manager Google flow when Liv's Google Cloud WEB client ID is
+ * configured (BuildConfig.GOOGLE_WEB_CLIENT_ID); with no client ID
+ * it says exactly that and offers the local profile instead — never
+ * a fake Google account. A passkey needs a Cosmic account server
+ * (challenge + relying-party domain) that does not exist yet, so
+ * the passkey row states that blocker plainly. Nothing syncs until
+ * a real account service is connected. Credits, saved VINs and
+ * receipts are the real on-device values.
  */
 @Composable
 fun ProfileScreen(
@@ -149,6 +155,8 @@ fun ProfileScreen(
     var emailInput by remember { mutableStateOf(localEmail) }
     var savedOpen by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var googleBusy by remember { mutableStateOf(false) }
     val signedInLocal = localName.isNotBlank()
 
     Column(
@@ -212,6 +220,14 @@ fun ProfileScreen(
             )
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             ProfileRow(
+                icon = { Icon(Icons.Default.VpnKey, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
+                text = "Passkey · needs Cosmic account server",
+                onClick = {
+                    note = "A passkey needs a Cosmic account server to issue the sign-in challenge and verify it. That server doesn't exist yet, so no passkey can be created honestly today. Google sign-in below is real once Liv's Google web client ID is configured."
+                }
+            )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            ProfileRow(
                 icon = { Icon(Icons.Default.Description, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
                 text = "Saved VINs & Receipts" +
                     if (state.savedVinCount + state.receiptCount > 0)
@@ -251,10 +267,35 @@ fun ProfileScreen(
                             )
                         )
                         .border(1.dp, ProfileAccent.copy(alpha = 0.8f), CircleShape)
-                        .clickable { setupMethod = "Google"; setupOpen = true; note = null },
+                        .clickable(enabled = !googleBusy) {
+                            if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank()) {
+                                setupMethod = "Google"; setupOpen = true
+                                note = "Google sign-in is wired but not configured: it needs Liv's Google Cloud web client ID in the build. Until then this is a local profile on this phone only."
+                            } else {
+                                googleBusy = true; note = null
+                                scope.launch {
+                                    val result = runCatching {
+                                        signInWithGoogle(context, BuildConfig.GOOGLE_WEB_CLIENT_ID)
+                                    }
+                                    googleBusy = false
+                                    result.onSuccess { account ->
+                                        localName = account.first
+                                        localEmail = account.second
+                                        prefs.edit()
+                                            .putString("local_name", localName)
+                                            .putString("local_email", localEmail)
+                                            .putString("auth_provider", "google")
+                                            .apply()
+                                        note = "Signed in with Google as ${account.second}. Garage data still stays on this phone until cloud sync is connected."
+                                    }.onFailure { e ->
+                                        note = "Google sign-in didn't finish: ${e.message ?: "cancelled"}. No account was created."
+                                    }
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Continue with Google", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(if (googleBusy) "Opening Google…" else "Continue with Google", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -295,7 +336,7 @@ fun ProfileScreen(
                             .clip(CircleShape)
                             .border(1.dp, ProfileSilver.copy(alpha = 0.45f), CircleShape)
                             .clickable {
-                                prefs.edit().remove("local_name").remove("local_email").apply()
+                                prefs.edit().remove("local_name").remove("local_email").remove("auth_provider").apply()
                                 localName = ""; localEmail = ""
                                 note = "Signed out of the local profile. Saved VINs, receipts and credits stay on this phone."
                             },
@@ -320,7 +361,10 @@ fun ProfileScreen(
                     color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "Google and email sign-in aren't connected yet, so this creates a local profile on this phone only. Nothing syncs and no account is created.",
+                    if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank())
+                        "Google sign-in needs Liv's Google Cloud web client ID in the build, and email sign-in needs an account server — neither is configured yet, so this creates a local profile on this phone only. Nothing syncs and no account is created."
+                    else
+                        "This creates a local profile on this phone only. Nothing syncs and no account is created.",
                     color = ProfileMuted, fontSize = 14.sp
                 )
                 OutlinedTextField(
@@ -465,4 +509,38 @@ private fun AvatarRing(initials: String?) {
             Icon(Icons.Default.Person, null, tint = ProfileSilver, modifier = Modifier.size(110.dp))
         }
     }
+}
+
+/**
+ * Real Google sign-in via Credential Manager. Returns display name
+ * to email from the Google ID token credential. The token itself is
+ * NOT stored: Cosmic has no account server to verify it against
+ * yet, so only the name/email Google showed the user are kept, and
+ * the profile stays local-only until sync exists.
+ */
+private suspend fun signInWithGoogle(
+    context: Context,
+    webClientId: String
+): Pair<String, String> {
+    val credentialManager = androidx.credentials.CredentialManager.create(context)
+    val googleIdOption = com.google.android.libraries.identity.googleid.GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(webClientId)
+        .setAutoSelectEnabled(false)
+        .build()
+    val request = androidx.credentials.GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+    val response = credentialManager.getCredential(context, request)
+    val credential = response.credential
+    check(
+        credential is androidx.credentials.CustomCredential &&
+            credential.type == com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+    ) { "Unexpected credential type" }
+    val googleCredential =
+        com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+            .createFrom(credential.data)
+    val name = googleCredential.displayName?.takeIf { it.isNotBlank() }
+        ?: googleCredential.id.substringBefore("@")
+    return name to googleCredential.id
 }

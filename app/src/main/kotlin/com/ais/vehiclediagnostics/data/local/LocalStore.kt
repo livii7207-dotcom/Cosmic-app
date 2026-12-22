@@ -8,6 +8,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -110,6 +111,7 @@ data class LastAdapter(
 class LocalStore @Inject constructor(
     @ApplicationContext context: Context
 ) {
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val gson = Gson()
@@ -382,6 +384,7 @@ class LocalStore @Inject constructor(
     fun saveProfile(profile: VehicleProfile) {
         val updated = getProfiles().filter { it.id != profile.id } + profile
         writeList(KEY_PROFILES, updated)
+        refreshWidget()
     }
 
     fun deleteProfile(id: String) {
@@ -417,6 +420,7 @@ class LocalStore @Inject constructor(
             } else profile
         }
         writeList(KEY_PROFILES, updated)
+        refreshWidget()
     }
 
     // ── Trips ──
@@ -501,6 +505,14 @@ class LocalStore @Inject constructor(
 
     fun addReport(report: SavedReport) {
         writeList(KEY_REPORTS, (listOf(report) + getReports()).take(MAX_REPORTS))
+        refreshWidget()
+    }
+
+    /** Home widget shows the last saved volts/DTCs — refresh it on save. */
+    private fun refreshWidget() {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            com.ais.vehiclediagnostics.data.widget.CosmicWidgetUpdater.updateAll(appContext)
+        }
     }
 
     // ── Gas price (blank = not set; never invented) ──

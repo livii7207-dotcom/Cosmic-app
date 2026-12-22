@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
 
+    <!-- NFC fob tap (Key Programmer): read-only tag info, optional hardware -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+
     <!-- Microphone for voice input -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
@@ -79,7 +83,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.AIS"
-        android:hardwareAccelerated="true">
+        android:hardwareAccelerated="true"
+        android:enableOnBackInvokedCallback="true">
 
         <!-- LiteRT-LM GPU backend (optional; CPU fallback if absent) -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
@@ -88,7 +93,8 @@
         <activity
             android:name=".SplashActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
             android:theme="@style/Theme.AIS.Splash">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -99,7 +105,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.AIS" />
 
@@ -110,6 +117,19 @@
             android:name=".data.notifications.ConnectionForegroundService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Home-screen widget: saved voltage/DTC glance (Glance) -->
+        <receiver
+            android:name=".data.widget.CosmicWidgetReceiver"
+            android:exported="true"
+            android:label="Cosmic">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cosmic_widget_info" />
+        </receiver>
 
         <!-- FileProvider for key-vault photos (app-private files, never shared as files) -->
         <provider

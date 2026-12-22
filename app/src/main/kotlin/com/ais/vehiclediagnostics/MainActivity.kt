@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         intent?.getStringExtra(EXTRA_PAYOFF)?.let { _deepLink.value = it }
         enableEdgeToEdge()
+        requestHighestRefreshRate()
 
         // No permission barrage at launch. Each permission is asked
         // just-in-time, on the screen that needs it: microphone in
@@ -82,6 +83,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    /**
+     * 120Hz tuning: ask the display for its fastest mode at the
+     * current resolution (90/120Hz where the hardware offers it,
+     * unchanged on 60Hz phones). Compose springs/carousel are
+     * frame-driven, so they simply get more frames to be smooth
+     * with. Android 15+ also gets an explicit requested frame rate
+     * on the decor view so the system does not down-clock Cosmic
+     * to 60Hz between gestures.
+     */
+    private fun requestHighestRefreshRate() {
+        runCatching {
+            val display = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION") windowManager.defaultDisplay
+            } ?: return
+            val current = display.mode
+            val fastest = display.supportedModes
+                .filter {
+                    it.physicalWidth == current.physicalWidth &&
+                        it.physicalHeight == current.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+            if (fastest != null && fastest.refreshRate > current.refreshRate + 1f) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = fastest.modeId
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 35) {
+                window.decorView.requestedFrameRate =
+                    fastest?.refreshRate ?: current.refreshRate
+            }
+        }
+    }
 
     companion object {
         const val EXTRA_PAYOFF = "payoff"
