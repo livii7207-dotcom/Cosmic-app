@@ -6,7 +6,7 @@ workflows:
     environment:
       groups:
         - ai_credentials # Suggested group name for Codemagic UI
-      java: 17
+      java: 21
     triggering:
       events:
         - push
@@ -49,7 +49,7 @@ workflows:
     environment:
       groups:
         - ai_credentials
-      java: 17
+      java: 21
     scripts:
       - name: Set up local.properties and AI key
         script: |
