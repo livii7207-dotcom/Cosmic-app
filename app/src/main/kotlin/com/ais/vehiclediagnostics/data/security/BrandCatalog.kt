@@ -16,7 +16,7 @@ data class BrandEntry(
 object BrandCatalog {
     val entries: List<BrandEntry> = listOf(
         BrandEntry("VW", listOf("VOLKSWAGEN"), "VAG Immo", AccessPath.FAST_MATH, "7E0", "03", note = "Engine math is built in — fast path works offline."),
-        BrandEntry("AUDI", emptyList(), "VAG Immo", AccessPath.FAST_MATH, "7E0", "03", backdoorKeyHex = "CAFFE012", note = "Built-in math; gateways also accept a known master key (tried first)."),
+        BrandEntry("AUDI", emptyList(), "VAG Immo", AccessPath.LEARNABLE, "7E0", "03", note = "Listed, unvalidated — no routine in code; guide/locksmith path. No master/backdoor key is used."),
         BrandEntry("PORSCHE", emptyList(), "VAG Immo", AccessPath.FAST_MATH, "7E0", "03", note = "Shares the VW group math — built in."),
         BrandEntry("BENTLEY", emptyList(), "VAG Immo", AccessPath.FAST_MATH, "7E0", "03", note = "Older Bentleys are VW-group underneath — built in."),
 

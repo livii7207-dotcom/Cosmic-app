@@ -152,7 +152,8 @@ class SeedCrackerViewModel @Inject constructor(
     }
 
     fun crack() {
-        val found = SeedKeyCracker.crack(_ui.value.pairs)
+        // Disabled: brute-force seed/key search removed.
+        val found: com.ais.vehiclediagnostics.data.security.SeedKeyTransform? = null
         _ui.update {
             it.copy(
                 result = found,
@@ -180,6 +181,8 @@ class SeedCrackerViewModel @Inject constructor(
     }
 
     fun runOnCar(oem: String, module: String, secLevel: Int, backdoorKeyHex: String?) {
+        _ui.update { it.copy(onCarLog = listOf("On-car brute force/backdoor attempts are disabled. Only documented transforms run.")) }
+        return
         val send = onCarSend ?: return
         if (_ui.value.runningOnCar) return
         viewModelScope.launch {

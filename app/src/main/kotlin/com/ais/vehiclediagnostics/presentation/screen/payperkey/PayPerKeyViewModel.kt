@@ -22,6 +22,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -221,6 +222,9 @@ class PayPerKeyViewModel @Inject constructor(
                         pendingContext = context
                     )
                 }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isWorking = false, confirmationWarnings = null, pendingContext = null) }
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(isWorking = false, errorMessage = "Could not start key programming: ${e.message}. No credit was used.")
@@ -288,6 +292,13 @@ class PayPerKeyViewModel @Inject constructor(
                     }
                     notifications.keyProgrammingResult(success = false, message = message)
                 }
+            } catch (e: CancellationException) {
+                keyTestDeferred?.cancel()
+                _uiState.update {
+                    it.copy(isWorking = false, pendingContext = null,
+                        securityWaitRemainingSeconds = 0, awaitingKeyTest = false)
+                }
+                throw e
             } catch (e: Exception) {
                 val message =
                     "Key programming failed: ${e.message}. No credit was used."
@@ -301,6 +312,10 @@ class PayPerKeyViewModel @Inject constructor(
                 }
                 notifications.keyProgrammingResult(success = false, message = message)
             } finally {
+                keyTestDeferred = null
+                _uiState.update {
+                    it.copy(awaitingKeyTest = false, securityWaitRemainingSeconds = 0)
+                }
                 wakeLock.release(CosmicWakeLock.HOLDER_KEY_PROGRAMMING)
             }
         }

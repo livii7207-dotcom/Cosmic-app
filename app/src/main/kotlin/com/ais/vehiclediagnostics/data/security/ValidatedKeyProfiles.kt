@@ -126,6 +126,20 @@ object ValidatedKeyProfiles {
         )
     )
 
+    /** Verified onboard procedures only (GM/Ford/Chrysler/Mazda) — no fake OBD profiles. */
+    val verifiedOnboardProcedures: List<InCodeKeyProcedure> get() = inCodeProcedures
+
+    init {
+        // Every populated procedure must resolve to a real onboard procedure in code.
+        inCodeProcedures.forEach { proc ->
+            proc.onboardProcedureIds.forEach { id ->
+                require(OnboardKeyProcedures.byId(id) != null) {
+                    "Validated procedure $id missing from OnboardKeyProcedures"
+                }
+            }
+        }
+    }
+
     fun procedureFor(oem: VehicleOem): InCodeKeyProcedure? =
         inCodeProcedures.firstOrNull { it.oem == oem }
 

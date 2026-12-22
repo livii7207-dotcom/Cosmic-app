@@ -118,6 +118,8 @@ data class LfsrTransform(
 
 object SeedKeyCracker {
     fun crack(pairs: List<SeedKeyPair>): SeedKeyTransform? {
+        // Disabled: brute-force seed/key search is removed. Only explicit documented transforms (BuiltInKnowns) may run.
+        return null
         val usable = pairs.filter { it.seedHex.isNotBlank() && it.keyHex.isNotBlank() }
         if (usable.size < 2) return null
 
@@ -178,6 +180,7 @@ object SeedKeyCracker {
             0UL, 1UL, 0x5237UL, 0x7D16UL, 0xA5A5UL, 0x11170UL, 0xC6EF3720UL
         ),
     ): LfsrTransform? {
+        return null // Disabled brute-force search (see crack).
         val usable = pairs.filter { it.seedHex.isNotBlank() && it.keyHex.isNotBlank() }
         if (usable.size < 2) return null
         val widthBytes = usable.first().seedHex.length / 2
@@ -359,42 +362,26 @@ object BuiltInKnowns {
         ),
     )
 
-    fun buildProfiles(nowEpochMs: Long = System.currentTimeMillis()): List<SeedKeyProfile> {
-        val mathProfiles = documentedPairSets.mapNotNull { set ->
-            val transform = SeedKeyCracker.crack(set.pairs) ?: return@mapNotNull null
+    // Explicit documented transforms only — no cracker search, no backdoor.
+    private val explicitTransforms = mapOf(
+        "GM" to SeedKeyTransform(Perm.SWAP, true, 0, Op.ADD, 0x5237UL, 2),
+        "OPEL" to SeedKeyTransform(Perm.IDENTITY, true, 0, Op.ADD, 0x7D17UL, 2),
+    )
+
+    fun buildProfiles(nowEpochMs: Long = System.currentTimeMillis()): List<SeedKeyProfile> =
+        documentedPairSets.mapNotNull { set ->
+            val transform = explicitTransforms[set.oem] ?: return@mapNotNull null
             if (!set.pairs.all {
                     transform.apply(it.seedHex.hexToByteArray())
                         .contentEquals(it.keyHex.hexToByteArray())
-                }) {
-                return@mapNotNull null
-            }
+                }) return@mapNotNull null
             SeedKeyProfile(
-                oem = set.oem,
-                module = set.module,
-                secLevelHex = set.secLevelHex,
-                transform = transform,
-                rawKeyHex = null,
+                oem = set.oem, module = set.module, secLevelHex = set.secLevelHex,
+                transform = transform, rawKeyHex = null,
                 validatedPairCount = set.pairs.size,
-                capturedAtEpochMs = nowEpochMs,
-                source = "built-in",
+                capturedAtEpochMs = nowEpochMs, source = "built-in-documented",
             )
         }
-        val backdoorProfiles = BrandCatalog.entries
-            .filter { !it.backdoorKeyHex.isNullOrBlank() && it.defaultModule.isNotBlank() && it.defaultSecLevelHex.isNotBlank() }
-            .map {
-                SeedKeyProfile(
-                    oem = it.oem,
-                    module = it.defaultModule,
-                    secLevelHex = it.defaultSecLevelHex,
-                    transform = null,
-                    rawKeyHex = it.backdoorKeyHex,
-                    validatedPairCount = 1,
-                    capturedAtEpochMs = nowEpochMs,
-                    source = "built-in-backdoor",
-                )
-            }
-        return mathProfiles + backdoorProfiles
-    }
 
     fun selfCheck(): Boolean = buildProfiles(nowEpochMs = 0L).isNotEmpty()
 }
@@ -474,6 +461,8 @@ class SeedKeyLearningTool(
         onAttempt: suspend (attempt: String, accepted: Boolean) -> Unit = { _, _ -> },
         onEvent: suspend (String) -> Unit = {},
     ): CrackOutcome {
+        // Disabled: on-car brute-force / backdoor attempts are removed.
+        return CrackOutcome.NotFound
         try {
             startSession?.invoke()
             var tries = 0
@@ -573,7 +562,7 @@ class SeedKeyOracle @Inject constructor(
     ): String? {
         seedBuiltInsOnce()
         registry.find(oem, module, "%02X".format(secLevel))?.let { profile ->
-            profile.rawKeyHex?.let { return it.uppercase() }
+            // Raw/backdoor keys are never used.
             profile.transform?.let { transform ->
                 if (seedHex != null && seedHex.length == transform.widthBytes * 2) {
                     return transform.apply(seedHex.hexToByteArray()).toHexString()
@@ -581,22 +570,7 @@ class SeedKeyOracle @Inject constructor(
             }
         }
 
-        val tool = SeedKeyLearningTool(send, registry, 10_000, startSession, endSession)
-        return when (
-            val outcome = tool.discoverOnCar(
-                oem = oem,
-                module = module,
-                secLevel = secLevel,
-                backdoorKeyHex = backdoorKeyHex ?: BrandCatalog.byOem(oem)?.backdoorKeyHex,
-                onAttempt = onAttempt,
-                onEvent = onEvent,
-            )
-        ) {
-            is CrackOutcome.Found -> outcome.rawKeyHex
-                ?: seedHex?.let { s -> outcome.transform?.apply(s.hexToByteArray())?.toHexString() }
-            CrackOutcome.AlreadyUnlocked -> "0".repeat(seedHex?.length ?: 16)
-            CrackOutcome.NotFound -> null
-        }
+        return null // No on-car discovery/brute force; documented transform or nothing.
     }
 }
 
