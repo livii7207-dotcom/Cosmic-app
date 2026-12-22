@@ -347,13 +347,12 @@ fun AssistantScreen(
                 // Slim row only: active context/thread label (if any)
                 // and a magnifier. Search + filters stay hidden until
                 // tapped, so they never eat chat space by default.
-                val threadLabel = when {
-                    state.threadKey.isNotBlank() &&
-                        !state.threadKey.equals("GENERAL", ignoreCase = true) ->
-                        state.threadKey
-                    contextChips.isNotEmpty() -> contextChips.first()
-                    else -> ""
-                }
+                // Real thread label only. Never repeat the first context
+                // chip here — it already shows in the chip row below and
+                // the duplicate crowded/overlapped the chat header.
+                val threadLabel = if (state.threadKey.isNotBlank() &&
+                    !state.threadKey.equals("GENERAL", ignoreCase = true))
+                    state.threadKey else ""
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
@@ -617,7 +616,10 @@ fun AssistantScreen(
             }
         }
 
-        FloatingBackButton(
+        // Embedded in the dock chat there is no back arrow: the grabber
+        // drag / X / Back closes it. The floating arrow overlapped the
+        // context label and chips.
+        if (!embedded) FloatingBackButton(
             onBack = { navController?.popBackStack() },
             modifier = Modifier
                 .align(Alignment.TopStart)

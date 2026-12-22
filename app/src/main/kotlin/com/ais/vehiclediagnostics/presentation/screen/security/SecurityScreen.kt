@@ -45,7 +45,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -175,7 +179,7 @@ fun SecurityScreen(
         orionHint = "Ask ORION about keys…"
     ) {
         Spacer(Modifier.height(2.dp))
-        // Fob + violet pairing rings drawn on Canvas: transparent,
+        // Realistic fob + violet pairing rings, edges faded:
         // no rectangular art box/border.
         Box(Modifier.staggerIn(0)) { KeyFobHero(ledColor = handshakeColor) }
 
@@ -460,238 +464,59 @@ private fun KeyHairlineRow(
 }
 
 /**
- * Large realistic fob (~200dp): glossy tapered body, chrome edge,
- * lock / unlock / trunk buttons, key ring, concentric pairing
- * rings behind. The LED takes the handshake's semantic colour.
- * Drawn with Canvas — no external images, works offline.
+ * Realistic smart fob hero (Liv's exact target art) with violet
+ * pairing rings; LED dot takes the handshake's semantic colour.
  */
 @Composable
 private fun KeyFobHero(ledColor: Color) {
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(198.dp)
-    ) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val centre = Offset(cx, cy)
-
-        // Concentric pairing rings.
-        val ringColors = listOf(
-            SecurityViolet.copy(alpha = 0.55f),
-            SecurityViolet.copy(alpha = 0.35f),
-            Color.White.copy(alpha = 0.10f)
-        )
-        listOf(0.30f, 0.40f, 0.50f).forEachIndexed { i, f ->
-            drawCircle(
-                color = ringColors[i],
-                radius = size.height * f,
-                center = centre,
-                style = Stroke(width = if (i == 0) 2.dp.toPx() else 1.2.dp.toPx())
-            )
-        }
-        // Pairing arc + orbiting dot on the inner ring.
-        drawArc(
-            brush = Brush.sweepGradient(
-                listOf(SecurityViolet, Color(0xFFC4B5FD), SecurityViolet)
-            ),
-            startAngle = -70f, sweepAngle = 130f, useCenter = false,
-            topLeft = Offset(cx - size.height * 0.30f, cy - size.height * 0.30f),
-            size = Size(size.height * 0.60f, size.height * 0.60f),
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-        )
-        val dotCentre = Offset(cx + size.height * 0.255f, cy - size.height * 0.16f)
-        drawCircle(SecurityViolet.copy(alpha = 0.25f), 9.dp.toPx(), dotCentre)
-        drawCircle(SecurityViolet, 3.5.dp.toPx(), dotCentre)
-
-        // Soft shadow under the fob.
-        drawOval(
-            color = Color.Black.copy(alpha = 0.45f),
-            topLeft = Offset(cx - 34.dp.toPx(), cy + 78.dp.toPx()),
-            size = Size(68.dp.toPx(), 14.dp.toPx())
-        )
-
-        // Fob body geometry: tapered, wider at the top.
-        val fw = 86.dp.toPx()
-        val fh = 168.dp.toPx()
-        val fx = cx - fw / 2f
-        val fy = cy - fh / 2f + 6.dp.toPx()
-        val body = Path().apply {
-            moveTo(fx + fw * 0.22f, fy)
-            cubicTo(
-                fx + fw * 0.05f, fy + fh * 0.02f,
-                fx, fy + fh * 0.10f,
-                fx + fw * 0.02f, fy + fh * 0.24f
-            )
-            cubicTo(
-                fx + fw * 0.05f, fy + fh * 0.55f,
-                fx + fw * 0.10f, fy + fh * 0.82f,
-                fx + fw * 0.24f, fy + fh * 0.95f
-            )
-            cubicTo(
-                fx + fw * 0.34f, fy + fh * 1.01f,
-                fx + fw * 0.66f, fy + fh * 1.01f,
-                fx + fw * 0.76f, fy + fh * 0.95f
-            )
-            cubicTo(
-                fx + fw * 0.90f, fy + fh * 0.82f,
-                fx + fw * 0.95f, fy + fh * 0.55f,
-                fx + fw * 0.98f, fy + fh * 0.24f
-            )
-            cubicTo(
-                fx + fw, fy + fh * 0.10f,
-                fx + fw * 0.95f, fy + fh * 0.02f,
-                fx + fw * 0.78f, fy
-            )
-            cubicTo(
-                fx + fw * 0.64f, fy - fh * 0.02f,
-                fx + fw * 0.36f, fy - fh * 0.02f,
-                fx + fw * 0.22f, fy
-            )
-            close()
-        }
-
-        // Key ring loop above the body (behind it).
-        drawCircle(
-            brush = Brush.linearGradient(
-                listOf(Color(0xFFF2F4F8), Color(0xFF8A93A3), Color(0xFFE8ECF2))
-            ),
-            radius = 17.dp.toPx(),
-            center = Offset(cx, fy - 10.dp.toPx()),
-            style = Stroke(width = 4.dp.toPx())
-        )
-
-        // Glossy body fill.
-        drawPath(
-            body,
-            brush = Brush.verticalGradient(
-                listOf(Color(0xFF343B4A), Color(0xFF161A24), Color(0xFF090B10)),
-                startY = fy, endY = fy + fh
-            )
-        )
-        // Chrome edge + inner hairline.
-        drawPath(
-            body,
-            brush = Brush.linearGradient(
-                listOf(
-                    Color(0xFFF5F7FA), Color(0xFF7E8798),
-                    Color(0xFFE9EDF4), Color(0xFF5C6472)
-                ),
-                start = Offset(fx, fy), end = Offset(fx + fw, fy + fh)
-            ),
-            style = Stroke(width = 2.6.dp.toPx())
-        )
-        clipPath(body) {
-            // Diagonal gloss sweep.
-            rotate(-24f, centre) {
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.13f),
-                            Color.Transparent
-                        ),
-                        startX = cx - fw * 0.55f, endX = cx + fw * 0.05f
-                    ),
-                    topLeft = Offset(cx - fw * 0.55f, fy - fh * 0.2f),
-                    size = Size(fw * 0.6f, fh * 1.4f)
-                )
-            }
-            // Left-edge highlight.
-            drawLine(
-                Color.White.copy(alpha = 0.28f),
-                Offset(fx + fw * 0.07f, fy + fh * 0.16f),
-                Offset(fx + fw * 0.13f, fy + fh * 0.78f),
-                strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round
-            )
-        }
-
-        // LED — semantic handshake colour.
-        drawCircle(ledColor.copy(alpha = 0.28f), 7.dp.toPx(), Offset(cx, fy + fh * 0.085f))
-        drawCircle(ledColor, 3.dp.toPx(), Offset(cx, fy + fh * 0.085f))
-
-        // Three recessed buttons with chrome hairlines and glyphs.
-        val glyphStroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-        for (i in 0..2) {
-            val bw = fw * 0.62f
-            val bh = fh * 0.185f
-            val bx = cx - bw / 2f
-            val by = fy + fh * (0.155f + i * 0.225f)
-            val corner = CornerRadius(bh * 0.34f, bh * 0.34f)
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    listOf(Color(0xFF272E3D), Color(0xFF11151F)),
-                    startY = by, endY = by + bh
-                ),
-                topLeft = Offset(bx, by), size = Size(bw, bh), cornerRadius = corner
-            )
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    listOf(Color(0xFFD8DEE8), Color(0xFF6B7382)),
-                    start = Offset(bx, by), end = Offset(bx + bw, by + bh)
-                ),
-                topLeft = Offset(bx, by), size = Size(bw, bh), cornerRadius = corner,
-                style = Stroke(width = 1.1.dp.toPx())
-            )
-            // Button top gloss.
-            drawLine(
-                Color.White.copy(alpha = 0.22f),
-                Offset(bx + bw * 0.16f, by + 2.5.dp.toPx()),
-                Offset(bx + bw * 0.84f, by + 2.5.dp.toPx()),
-                strokeWidth = 1.2.dp.toPx(), cap = StrokeCap.Round
-            )
-            val gx = cx
-            val gy = by + bh / 2f
-            val glyph = Color(0xFFE8ECF4)
-            when (i) {
-                0, 1 -> {
-                    // Padlock; unlock (i = 1) shackle sits open.
-                    val open = if (i == 1) -fh * 0.018f else 0f
-                    drawArc(
-                        glyph, 180f, 180f, false,
-                        Offset(gx - fw * 0.115f, gy - fh * 0.052f + open),
-                        Size(fw * 0.23f, fh * 0.075f), style = glyphStroke
-                    )
-                    drawRoundRect(
-                        glyph,
-                        Offset(gx - fw * 0.14f, gy - fh * 0.012f),
-                        Size(fw * 0.28f, fh * 0.068f),
-                        CornerRadius(3.dp.toPx(), 3.dp.toPx()), style = glyphStroke
-                    )
-                    drawCircle(glyph, 2.2.dp.toPx(), Offset(gx, gy + fh * 0.022f))
-                }
-                else -> {
-                    // Trunk: car silhouette.
-                    val car = Path().apply {
-                        moveTo(gx - fw * 0.21f, gy + fh * 0.030f)
-                        lineTo(gx - fw * 0.14f, gy - fh * 0.012f)
-                        lineTo(gx - fw * 0.06f, gy - fh * 0.042f)
-                        lineTo(gx + fw * 0.09f, gy - fh * 0.042f)
-                        lineTo(gx + fw * 0.18f, gy - fh * 0.008f)
-                        lineTo(gx + fw * 0.23f, gy + fh * 0.030f)
+    // Realistic 3D smart fob + violet pairing rings (Liv's exact target
+    // art, hero_key.b64) — no cartoon Canvas fob. Edges alpha-fade into
+    // the glass slab so no image rectangle/border shows; side carousel
+    // cards ghost at the slab edges behind it.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val bitmap = remember {
+        runCatching {
+            val encoded = context.assets.open("hero_key.b64").bufferedReader().use { it.readText() }
+            val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
+    Box(Modifier.fillMaxWidth().height(216.dp), contentAlignment = Alignment.Center) {
+        if (bitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Smart key fob",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                alignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth().height(216.dp)
+                    .graphicsLayer { alpha = 0.99f }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Transparent, 0.14f to Color.Black,
+                                0.86f to Color.Black, 1f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.Transparent, 0.10f to Color.Black,
+                                0.90f to Color.Black, 1f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
                     }
-                    drawPath(car, glyph, style = glyphStroke)
-                    drawCircle(glyph, 2.6.dp.toPx(), Offset(gx - fw * 0.12f, gy + fh * 0.042f), style = glyphStroke)
-                    drawCircle(glyph, 2.6.dp.toPx(), Offset(gx + fw * 0.13f, gy + fh * 0.042f), style = glyphStroke)
-                }
-            }
+            )
         }
-
-        // Small chrome badge dot near the base.
-        drawCircle(
-            brush = Brush.linearGradient(listOf(Color(0xFFF2F4F8), Color(0xFF8A93A3))),
-            radius = 3.2.dp.toPx(),
-            center = Offset(cx, fy + fh * 0.905f)
+        // Status LED dot, bottom centre of the hero.
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                .size(8.dp).clip(CircleShape).background(ledColor)
         )
     }
 }
 
-/**
- * Full honesty text behind the info tap: coverage paragraphs (same
- * wording as KeyCoverageCard), the Honda guide, one-time start, and
- * what the service actions do. Nothing here was deleted in the
- * restyle — it moved off the surface.
- */
 @Composable
 private fun KeyInfoDialog(
     detectedOem: VehicleOem,

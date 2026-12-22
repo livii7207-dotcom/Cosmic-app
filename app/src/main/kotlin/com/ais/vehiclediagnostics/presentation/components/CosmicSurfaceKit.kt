@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -122,18 +123,20 @@ fun Modifier.brushedMetalGlass(
         start = Offset(0f, 0f),
         end = Offset(size.width, size.height * 0.85f)
     )
+    // Sharp intentional rim (Profile target): crisp accent-to-white
+    // bevel visible on every edge, not fading out bottom-right.
     val rimBrush = Brush.linearGradient(
         colors = listOf(
-            accentColor.copy(alpha = 0.78f),
-            Color.White.copy(alpha = 0.40f),
-            accentColor.copy(alpha = 0.28f),
-            Color.White.copy(alpha = 0.12f)
+            accentColor.copy(alpha = 0.95f),
+            Color.White.copy(alpha = 0.70f),
+            accentColor.copy(alpha = 0.60f),
+            Color.White.copy(alpha = 0.45f)
         ),
         start = Offset(0f, 0f),
         end = Offset(size.width, size.height)
     )
     val grainStep = 3.dp.toPx()
-    val strokePx = 1.dp.toPx()
+    val strokePx = 1.5.dp.toPx()
 
     onDrawBehind {
         drawRoundRect(brush = baseFill, cornerRadius = r)
@@ -151,6 +154,12 @@ fun Modifier.brushedMetalGlass(
             idx++
         }
         drawRoundRect(brush = diagonalSheen, cornerRadius = r)
+        // Soft accent halo just outside the crisp rim.
+        drawRoundRect(
+            color = accentColor.copy(alpha = 0.20f),
+            cornerRadius = r,
+            style = Stroke(width = 3.5.dp.toPx())
+        )
         drawRoundRect(
             brush = rimBrush,
             cornerRadius = r,
@@ -212,32 +221,46 @@ fun SpatialFloatingCard(
             .graphicsLayer { translationY = dragY.value.coerceAtLeast(0f) }
             .clip(RoundedCornerShape(14.dp))
             .brushedMetalGlass(accentColor = accentColor, cornerRadius = 14.dp, translucency = 0.78f)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        if (dragY.value > 96f) onDismiss()
-                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 320f)) }
-                    },
-                    onDragCancel = {
-                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 320f)) }
-                    }
-                ) { change, dragAmount ->
-                    change.consume()
-                    scope.launch { dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f)) }
-                }
-            }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
     ) {
+        // Grabber strip: full-width swipe-down handle on EVERY expanded
+        // page. Slab follows the finger 1:1, springs back if released
+        // early, dismisses past the threshold. Own gesture area so page
+        // scrolling inside never steals it.
         Box(
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .width(44.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.30f))
-                .clickable(onClick = onDismiss)
-        )
-        Spacer(Modifier.height(10.dp))
+                .fillMaxWidth()
+                .height(32.dp)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dragY.value > 150f) {
+                                onDismiss()
+                                scope.launch {
+                                    kotlinx.coroutines.delay(450)
+                                    dragY.snapTo(0f)
+                                }
+                            } else {
+                                scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
+                        }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        scope.launch { dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f)) }
+                    }
+                }
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier.width(52.dp).height(5.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.45f))
+            )
+        }
+        Spacer(Modifier.height(4.dp))
         content()
     }
 }
@@ -260,8 +283,12 @@ fun SlimOrbitalGaugeArc(
     alertDot: Boolean = false,
     breathe: Boolean = false,
     onTap: (() -> Unit)? = null,
+    slim: Float = 0f,
     modifier: Modifier = Modifier
 ) {
+    // slim 0 = stretched deep arc (home); 1 = slimmer arc (AI chat open,
+    // frees vertical space so the chat slab is taller).
+    val slimF = slim.coerceIn(0f, 1f)
     val pulseAlpha by rememberInfiniteTransition(label = "arc_pulse").animateFloat(
         initialValue = 0.55f,
         targetValue = 1f,
@@ -279,7 +306,7 @@ fun SlimOrbitalGaugeArc(
         // Deep gauge arc matching Liv's reference: peak ~5.5% from screen top,
         // ends ~17% down at the edges, dots inside the arc under the peak,
         // HUD strip directly below (~15.5%). 92dp canvas, not a flat 34dp line.
-        Box(modifier = Modifier.fillMaxWidth().height(108.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().height(108.dp + (62.dp - 108.dp) * slimF)) {
         Canvas(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -306,7 +333,7 @@ fun SlimOrbitalGaugeArc(
                         Color.Transparent
                     )
                 ),
-                style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = (22.dp + (12.dp - 22.dp) * slimF).toPx(), cap = StrokeCap.Round)
             )
 
             // Crisp metallic glowing curved hairline
@@ -335,7 +362,7 @@ fun SlimOrbitalGaugeArc(
                 val y = inv * inv * startY + 2f * inv * t * controlY + t * t * startY
                 val major = i % 5 == 0
                 val nearNeedle = abs(t - needleT) < 0.035f
-                val tickLen = if (nearNeedle) 22.dp.toPx() else if (major) 17.dp.toPx() else 11.dp.toPx()
+                val tickLen = (if (nearNeedle) 22.dp else if (major) 17.dp else 11.dp).toPx() * (1f - 0.38f * slimF)
                 val edgeFade = (1f - abs(t - 0.5f) * 1.65f).coerceIn(0.12f, 1f)
                 drawLine(
                     color = (if (major || nearNeedle) accent else Color.White)
@@ -380,7 +407,7 @@ fun SlimOrbitalGaugeArc(
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 54.dp)
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 54.dp + (28.dp - 54.dp) * slimF)
         ) {
             repeat(3) { i -> val activeDot = ((snappedIndex % moduleCount) + moduleCount) % moduleCount % 3; Box(Modifier.size(if (i == activeDot) 8.dp else 7.dp).clip(CircleShape).background(if (i == activeDot) accent else Color.White.copy(alpha = 0.35f))) }
         }
@@ -402,9 +429,9 @@ fun SlimOrbitalGaugeArc(
                     text = "${currentStats.first} | ${currentStats.second} | ${currentStats.third}",
                     color = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.55f),
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp,
+                    fontSize = (14f - 1.5f * slimF).sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.0.sp,
+                    letterSpacing = (1.0f - 0.4f * slimF).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center

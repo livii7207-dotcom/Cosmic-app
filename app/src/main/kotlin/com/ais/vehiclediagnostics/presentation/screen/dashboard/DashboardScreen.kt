@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -283,7 +284,14 @@ fun DashboardScreen(
         returnModule = null
     }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val dockHeight by animateDpAsState(if (imeVisible) 112.dp else 152.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
+    val dockHeight by animateDpAsState(if (imeVisible) 100.dp else 132.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
+
+    // Grabber drag-to-close: slab follows the finger 1:1, springs back
+    // if released early, closes past the threshold.
+    val grabOffset = remember { Animatable(0f) }
+    LaunchedEffect(isOrionExpanded) {
+        if (!isOrionExpanded) { kotlinx.coroutines.delay(450); grabOffset.snapTo(0f) }
+    }
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -419,6 +427,7 @@ fun DashboardScreen(
                 alertDot = dtcNow.isNotEmpty(),
                 breathe = uiState.isConnected && !faultPulse,
                 onTap = if (errorText != null) ({ connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }) else null,
+                slim = orionProgress.coerceIn(0f, 1f),
                 modifier = Modifier.padding(top = 6.dp)
             )
             if (errorText != null && expandedModule == null) {
@@ -445,7 +454,7 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
                 val p = orionProgress.coerceIn(0f, 1f)
-                val chatH = ((maxHeight - dockHeight - 16.dp).coerceAtLeast(0.dp)) * p
+                val chatH = ((maxHeight - dockHeight - 10.dp).coerceAtLeast(0.dp)) * p
                 val carouselH = maxHeight - chatH
                 // Reference proportions: cards a little wider (~55% of screen
                 // width, all same size), step narrower than card width so side
@@ -458,10 +467,10 @@ fun DashboardScreen(
                 // maxHeight == carouselH at rest; using it keeps homeCardH stable
                 // while the dock animation shrinks carouselH (no mid-flight squash).
                 val homeCardH = (maxHeight * 0.60f).coerceIn(320.dp, 560.dp)
-                val cardW = homeCardW + (132.dp - homeCardW) * p
+                val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
                 val homeStep = maxWidth * 0.44f
-                val stepPx = with(LocalDensity.current) { (homeStep + (104.dp - homeStep) * p).toPx() }
+                val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
                 BoxWithConstraints(
@@ -531,7 +540,7 @@ fun DashboardScreen(
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     val sc = 1f // all home cards same size; smaller only as tap-expand backdrop
                                     translationX = offset * stepPx
-                                    translationY = (1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p)
+                                    translationY = (1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p
                                     scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     // Expanded module's home card fades to zero behind
@@ -574,6 +583,7 @@ fun DashboardScreen(
                     Column(
                         Modifier
                             .align(Alignment.BottomCenter)
+                            .zIndex(20f)
                             .fillMaxWidth()
                             .height(chatH)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -581,18 +591,46 @@ fun DashboardScreen(
                                 // Slab (and its single input bar) fades in only after
                                 // the Home pill has faded out: never a double bar.
                                 alpha = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f)
-                                translationY = (1f - p) * 72f
+                                translationY = (1f - p) * 72f + grabOffset.value
                             }
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF0B0F16).copy(alpha = 0.88f))
                             .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 18.dp)
                             .padding(top = 6.dp)
                     ) {
-                        Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.30f)).clickable { closeOrion() })
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Box(
+                            Modifier.fillMaxWidth().height(30.dp)
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragEnd = {
+                                            if (grabOffset.value > 240f) {
+                                                closeOrion()
+                                            } else {
+                                                scope.launch {
+                                                    grabOffset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            scope.launch {
+                                                grabOffset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+                                            }
+                                        }
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        scope.launch {
+                                            grabOffset.snapTo((grabOffset.value + dragAmount).coerceAtLeast(0f))
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.width(52.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))
+                        }
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.AutoAwesome, null, tint = CosmicTokens.AccentCyan, modifier = Modifier.size(18.dp))
-                                Text("ORION", style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = 19.sp))
+                                Text("ORION", style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = 19.sp, lineHeight = 24.sp), maxLines = 1)
                             }
                             Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).clickable { closeOrion() }, contentAlignment = Alignment.Center) {
                                 Icon(Icons.Default.Close, "Close ORION", tint = Color(0xFFCBD5E1), modifier = Modifier.size(16.dp))
@@ -805,15 +843,15 @@ private fun CoverCard(
             modifier = Modifier
                 .fillMaxWidth()
                 
-                .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 12.dp else 18.dp),
+                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 9.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = module.title,
                 style = CosmicCardTitleStyle.copy(
                     color = Color.White,
-                    fontSize = if (compact) 16.sp else 24.sp,
-                    lineHeight = if (compact) 19.sp else 28.sp,
+                    fontSize = if (compact) 14.sp else 24.sp,
+                    lineHeight = if (compact) 17.sp else 28.sp,
                     shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
                 ),
                 textAlign = TextAlign.Center,

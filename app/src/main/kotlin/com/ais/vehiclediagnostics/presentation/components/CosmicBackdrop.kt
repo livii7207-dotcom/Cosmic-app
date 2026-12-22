@@ -87,7 +87,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             // 160s out, 160s back: same slow drift as before.
             val cycle = seconds / 160f
             val d = if (cycle <= 1f) cycle else 2f - cycle
-            val t = (seconds % 18f) / 18f * 6.283185f
+            val t = (seconds % 14f) / 14f * 6.283185f
             val dx = (d - 0.5f) * 10f
             val dy = (d - 0.5f) * 6f
             val w = size.width
@@ -100,10 +100,12 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                 val x = ((rawX % w) + w) % w
                 val y = ((rawY % h) + h) % h
 
+                // Visible slow twinkle: soft 0.60 -> 1.00 breathing,
+                // never harsh flashing. Static when reduced motion.
                 val twinkle = if (motionOn) {
-                    0.88f + 0.12f * ((sin(star.phase + t * star.speed) + 1f) * 0.5f)
+                    0.60f + 0.40f * ((sin(star.phase + t * star.speed) + 1f) * 0.5f)
                 } else {
-                    0.85f
+                    0.92f
                 }
 
                 val starColor = when {
@@ -113,17 +115,17 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                     else -> Color.White
                 }
 
-                val coreAlpha = (0.20f + star.bright * 0.68f) * twinkle
-                if (star.bright > 0.95f) {
+                val coreAlpha = (0.38f + star.bright * 0.62f) * twinkle
+                if (star.bright > 0.90f) {
                     drawCircle(
-                        color = starColor.copy(alpha = 0.08f * twinkle),
-                        radius = star.radius * 3.4f,
+                        color = starColor.copy(alpha = 0.14f * twinkle),
+                        radius = star.radius * density * 2.6f,
                         center = Offset(x, y)
                     )
                 }
                 drawCircle(
                     color = starColor.copy(alpha = coreAlpha.coerceIn(0f, 1f)),
-                    radius = star.radius * density * 0.58f,
+                    radius = star.radius * density * 0.85f,
                     center = Offset(x, y)
                 )
             }
