@@ -167,11 +167,11 @@ fun Modifier.floorReflection(
     accentColor: Color,
     cornerRadius: Dp = 14.dp
 ): Modifier = this.drawWithCache {
-    val h = 68.dp.toPx()
+    val h = 96.dp.toPx()
     val reflectionBrush = Brush.verticalGradient(
         colors = listOf(
-            accentColor.copy(alpha = 0.20f),
-            Color.White.copy(alpha = 0.09f),
+            accentColor.copy(alpha = 0.34f),
+            Color.White.copy(alpha = 0.16f),
             Color.Transparent
         ),
         startY = size.height,
@@ -182,8 +182,8 @@ fun Modifier.floorReflection(
     onDrawBehind {
         drawRoundRect(
             brush = reflectionBrush,
-            topLeft = Offset(size.width * 0.06f, size.height + gap),
-            size = Size(size.width * 0.88f, h),
+            topLeft = Offset(size.width * 0.03f, size.height + gap),
+            size = Size(size.width * 0.94f, h),
             cornerRadius = r
         )
     }
@@ -205,7 +205,7 @@ fun SpatialFloatingCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .padding(horizontal = 0.dp, vertical = 6.dp)
             .graphicsLayer { translationY = dragY.value.coerceAtLeast(0f) }
             .clip(RoundedCornerShape(14.dp))
             .brushedMetalGlass(accentColor = accentColor, cornerRadius = 14.dp)
@@ -399,9 +399,9 @@ fun SlimOrbitalGaugeArc(
                     text = "${currentStats.first} | ${currentStats.second} | ${currentStats.third}",
                     color = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.55f),
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.2.sp,
+                    letterSpacing = 1.0.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center

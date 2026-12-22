@@ -184,10 +184,10 @@ fun ProfileScreen(
             },
             color = ProfileMuted, fontSize = 15.sp, textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         AvatarRing(initials = if (signedInLocal) initialsOf(localName) else null)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
 
         // Rows card
         Column(
@@ -419,7 +419,7 @@ private fun AvatarRing(initials: String?) {
     }
     val bmp = artwork
     Box(
-        modifier = Modifier.size(248.dp),
+        modifier = Modifier.size(196.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -457,7 +457,7 @@ private fun AvatarRing(initials: String?) {
                 contentDescription = "Profile",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(196.dp)
+                    .size(154.dp)
                     .clip(CircleShape)
             )
         } else {

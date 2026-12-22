@@ -280,7 +280,7 @@ fun DashboardScreen(
         returnModule = null
     }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val dockHeight by animateDpAsState(if (imeVisible) 150.dp else 228.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
+    val dockHeight by animateDpAsState(if (imeVisible) 112.dp else 152.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -449,14 +449,14 @@ fun DashboardScreen(
                 // (92dp reserved for reflection + pill overlay). Docked cards are
                 // sized directly (168dp wide, dockHeight tall) with NO extra
                 // 0.72 shrink, so docked titles/art stay readable.
-                val homeCardW = (maxWidth * 0.64f).coerceIn(240.dp, 340.dp)
+                val homeCardW = (maxWidth * 0.50f).coerceIn(190.dp, 280.dp)
                 // maxHeight == carouselH at rest; using it keeps homeCardH stable
                 // while the dock animation shrinks carouselH (no mid-flight squash).
-                val homeCardH = ((maxHeight - 64.dp) * 0.94f).coerceIn(320.dp, 720.dp)
-                val cardW = homeCardW + (168.dp - homeCardW) * p
+                val homeCardH = (maxHeight * 0.60f).coerceIn(320.dp, 560.dp)
+                val cardW = homeCardW + (132.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = maxWidth * 0.62f
-                val stepPx = with(LocalDensity.current) { (homeStep + (128.dp - homeStep) * p).toPx() }
+                val homeStep = maxWidth * 0.50f
+                val stepPx = with(LocalDensity.current) { (homeStep + (104.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
                 BoxWithConstraints(
@@ -522,11 +522,11 @@ fun DashboardScreen(
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     val sc = 1f // all home cards same size; smaller only as tap-expand backdrop
                                     translationX = offset * stepPx
-                                    translationY = (1f - homeArrival) * 64f - 10.dp.toPx() * (1f - p)
+                                    translationY = (1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p)
                                     scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     alpha = (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival
-                                    rotationY = (-offset * 24f).coerceIn(-34f, 34f); cameraDistance = 14f * density; shadowElevation = 0f
+                                    rotationY = (-offset * 28f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -563,7 +563,7 @@ fun DashboardScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(chatH)
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                             .graphicsLayer {
                                 // Slab (and its single input bar) fades in only after
                                 // the Home pill has faded out: never a double bar.
@@ -622,7 +622,7 @@ fun DashboardScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.22f * backdropProgress))
+                    .background(Color.Black.copy(alpha = 0.12f * backdropProgress))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -641,7 +641,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 124.dp, bottom = 92.dp)
+                .padding(start = 10.dp, end = 10.dp, top = 116.dp, bottom = 88.dp)
         ) {
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
