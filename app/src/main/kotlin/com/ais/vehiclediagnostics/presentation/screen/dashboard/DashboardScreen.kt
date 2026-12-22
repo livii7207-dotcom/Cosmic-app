@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,6 +32,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -94,7 +98,7 @@ import com.ais.vehiclediagnostics.presentation.components.SpatialFloatingCard
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.floorReflection
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
-import com.ais.vehiclediagnostics.presentation.navigation.Routes
+import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionViewModel
 import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScreen
@@ -171,6 +175,7 @@ private fun hudStatsFor(module: HomeModule, s: DashboardUiState): Triple<String,
     }
 }
 
+private val cardBitmapCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
 private fun resolveCardDrawableRes(context: android.content.Context, name: String): Int =
     context.resources.getIdentifier(name, "drawable", context.packageName)
 
@@ -191,6 +196,9 @@ fun DashboardScreen(
     var expandedModule by remember { mutableStateOf<HomeModule?>(null) }
     var lastExpandedModule by remember { mutableStateOf<HomeModule?>(null) }
     var isOrionExpanded by remember { mutableStateOf(false) }
+    var voiceStartSignal by remember { mutableStateOf(0) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 196.dp, spring(dampingRatio=0.82f, stiffness=260f), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -244,6 +252,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
         ) {
             // Top glowing curved gauge arc + non-overlapping AnimatedContent 3-stat strip
             SlimOrbitalGaugeArc(
@@ -261,12 +270,12 @@ fun DashboardScreen(
                         .fillMaxWidth()
                         .weight(1f)
                         .graphicsLayer {
-                            val s = 1f - 0.20f * backdropProgress
+                            val s = 1f - 0.14f * backdropProgress
                             scaleX = s
                             scaleY = s
-                            alpha = 1f - 0.55f * backdropProgress
+                            alpha = 1f - 0.38f * backdropProgress
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropProgress > 0.01f) {
-                                val r = 14f * backdropProgress
+                                val r = 10f * backdropProgress
                                 renderEffect = android.graphics.RenderEffect.createBlurEffect(
                                     r, r, android.graphics.Shader.TileMode.CLAMP
                                 ).asComposeRenderEffect()
@@ -301,33 +310,21 @@ fun DashboardScreen(
                     val cardH = (maxHeight * 0.78f).coerceIn(360.dp, 496.dp)
                     val stepPx = with(LocalDensity.current) { (cardW * 0.74f).toPx() }
 
-                    val sortedIndices = modules.indices.sortedByDescending {
-                        abs(wrappedOffset(it, carouselPos.value, count))
-                    }
-
-                    for (idx in sortedIndices) {
+                    for (idx in modules.indices) {
                         val module = modules[idx]
-                        val offset = wrappedOffset(idx, carouselPos.value, count)
-                        val absOff = abs(offset)
-                        if (absOff > 1.55f) continue
-
-                        val scale = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
-                        val cardAlpha = (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
-                        val rotY = (-offset * 22f).coerceIn(-36f, 36f)
 
                         CoverCard(
                             module = module,
-                            compact = false,
+                            compact = false, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 1.5f).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
                                 .graphicsLayer {
-                                    translationX = offset * stepPx
-                                    scaleX = scale
-                                    scaleY = scale
-                                    alpha = cardAlpha
-                                    rotationY = rotY
-                                    cameraDistance = 14f * density
+                                    val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
+                                    val sc = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
+                                    translationX = offset * stepPx; scaleX = sc; scaleY = sc
+                                    alpha = if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
+                                    rotationY = (-offset * 22f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -335,7 +332,7 @@ fun DashboardScreen(
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     // Bug #3 fix: rotate to center first; centered tap opens ACTUAL screen
-                                    if (absOff < 0.25f) {
+                                    if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
                                         lastExpandedModule = module; expandedModule = module
                                     } else {
                                         centreOnModule(module)
@@ -352,7 +349,7 @@ fun DashboardScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(196.dp)
+                        .height(dockHeight)
                         .pointerInput(count) {
                             val tracker = VelocityTracker()
                             detectHorizontalDragGestures(
@@ -389,33 +386,21 @@ fun DashboardScreen(
                     val cardH = 176.dp
                     val stepPx = with(LocalDensity.current) { 104.dp.toPx() }
 
-                    val sortedIndices = modules.indices.sortedByDescending {
-                        abs(wrappedOffset(it, carouselPos.value, count))
-                    }
-
-                    for (idx in sortedIndices) {
+                    for (idx in modules.indices) {
                         val module = modules[idx]
-                        val offset = wrappedOffset(idx, carouselPos.value, count)
-                        val absOff = abs(offset)
-                        if (absOff > 1.55f) continue
-
-                        val baseScale = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
-                        val rotY = (-offset * 22f).coerceIn(-36f, 36f)
-                        val cardAlpha = (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
 
                         CoverCard(
                             module = module,
-                            compact = true,
+                            compact = true, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 1.5f).coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
                                 .graphicsLayer {
-                                    translationX = offset * stepPx
-                                    scaleX = baseScale
-                                    scaleY = baseScale
-                                    alpha = cardAlpha
-                                    rotationY = rotY
-                                    cameraDistance = 14f * density
+                                    val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
+                                    val sc = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
+                                    translationX = offset * stepPx; scaleX = sc; scaleY = sc
+                                    alpha = if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
+                                    rotationY = (-offset * 22f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -431,47 +416,47 @@ fun DashboardScreen(
                 // Smoked brushed metal-glass ORION chat panel fills remaining space with ONLY ONE input bar
                 AnimatedVisibility(
                     visible = isOrionExpanded,
-                    enter = slideInVertically(
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                        initialOffsetY = { it / 2 }
-                    ) + fadeIn(),
-                    exit = slideOutVertically(
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-                        targetOffsetY = { it / 2 }
-                    ) + fadeOut(),
+                    enter = slideInVertically(spring(dampingRatio=0.78f, stiffness=240f)) { it / 3 } + scaleIn(spring(dampingRatio=0.80f, stiffness=240f), initialScale=0.94f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
+                    exit = slideOutVertically(spring(dampingRatio=0.86f, stiffness=320f)) { it / 3 } + scaleOut(spring(dampingRatio=0.86f, stiffness=320f), targetScale=0.96f) + fadeOut(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    OrionUtilitySheet(
-                        uiState = uiState,
-                        onDismiss = { isOrionExpanded = false },
-                        onOpenAssistant = {
-                            isOrionExpanded = false
-                            navController.navigate(Routes.ASSISTANT)
-                        },
-                        onOpenDiagnostics = {
-                            isOrionExpanded = false
-                            lastExpandedModule = HomeModule.SCAN; expandedModule = HomeModule.SCAN
-                        },
-                        onOpenVinScan = {
-                            isOrionExpanded = false
-                            lastExpandedModule = HomeModule.VIN_SEARCH; expandedModule = HomeModule.VIN_SEARCH
-                        },
-                        onOpenLiveData = {
-                            isOrionExpanded = false
-                            lastExpandedModule = HomeModule.LIVE_DATA; expandedModule = HomeModule.LIVE_DATA
-                        },
-                        onOpenKeyProgrammer = {
-                            isOrionExpanded = false
-                            lastExpandedModule = HomeModule.PROGRAM_KEY; expandedModule = HomeModule.PROGRAM_KEY
-                        },
-                        onOpenSettings = {
-                            isOrionExpanded = false
-                            lastExpandedModule = HomeModule.SETTINGS; expandedModule = HomeModule.SETTINGS
+                    Column(
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF0B0F16).copy(alpha=0.88f))
+                            .brushedMetalGlass(accentColor=CosmicTokens.AccentCyan, cornerRadius=22.dp)
+                            .padding(top=6.dp)
+                    ) {
+                        Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha=0.30f)).clickable{isOrionExpanded=false})
+                        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=6.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
+                            Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.AutoAwesome,null,tint=CosmicTokens.AccentCyan,modifier=Modifier.size(18.dp))
+                                Text("ORION", style=CosmicCardTitleStyle.copy(color=Color.White,fontSize=19.sp))
+                            }
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha=0.08f)).clickable{isOrionExpanded=false},contentAlignment=Alignment.Center){
+                                Icon(Icons.Default.Close,"Close ORION",tint=Color(0xFFCBD5E1),modifier=Modifier.size(16.dp))
+                            }
                         }
-                    )
+                        Box(Modifier.weight(1f)) {
+                            AssistantScreen(
+                                navController=navController, embedded=true, voiceStartSignal=voiceStartSignal,
+                                onEmbeddedRoute={ route ->
+                                    val m=when {
+                                        route.contains("connection",true)->HomeModule.CONNECT
+                                        route.contains("security",true)||route.contains("payperkey",true)->HomeModule.PROGRAM_KEY
+                                        route.contains("live",true)->HomeModule.LIVE_DATA
+                                        route.contains("vin",true)->HomeModule.VIN_SEARCH
+                                        route.contains("setting",true)->HomeModule.SETTINGS
+                                        route.contains("diagnostic",true)||route.contains("scan",true)->HomeModule.SCAN
+                                        else->null
+                                    }
+                                    if(m!=null){ isOrionExpanded=false; lastExpandedModule=m; expandedModule=m }
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -481,7 +466,7 @@ fun DashboardScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.40f * backdropProgress))
+                    .background(Color.Black.copy(alpha = 0.22f * backdropProgress))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -500,7 +485,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(top = 56.dp, bottom = 74.dp)
+                .padding(start = 14.dp, end = 14.dp, top = 64.dp, bottom = 84.dp)
         ) {
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
@@ -528,7 +513,7 @@ fun DashboardScreen(
                     expandedModule = null
                     isOrionExpanded = true
                 },
-                onMicClick = { navController.navigate(Routes.ASSISTANT) },
+                onMicClick = { expandedModule=null; isOrionExpanded=true; voiceStartSignal++ },
                 onSwipeUp = {
                     expandedModule = null
                     isOrionExpanded = true
@@ -552,18 +537,24 @@ fun DashboardScreen(
 private fun CoverCard(
     module: HomeModule,
     compact: Boolean,
+    titleAlpha: () -> Float = { 1f },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val resId = remember(module.drawableName) {
         resolveCardDrawableRes(context, module.drawableName)
     }
-    val artworkBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, module) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
+    val artworkBitmap by produceState<android.graphics.Bitmap?>(initialValue = cardBitmapCache[module.drawableName], module) {
+        if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            cardBitmapCache[module.drawableName] ?: runCatching {
                 val encoded = context.assets.open(module.drawableName + ".b64").bufferedReader().use { it.readText() }
                 val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 720 && bounds.outHeight / (sample * 2) >= 900) sample *= 2
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?.also { cardBitmapCache[module.drawableName] = it }
             }.getOrNull()
         }
     }
@@ -610,6 +601,7 @@ private fun CoverCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer { alpha = titleAlpha() }
                 .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 10.dp else 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -639,138 +631,6 @@ private fun CoverCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun OrionUtilitySheet(
-    uiState: DashboardUiState,
-    onDismiss: () -> Unit,
-    onOpenAssistant: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onOpenVinScan: () -> Unit,
-    onOpenLiveData: () -> Unit,
-    onOpenKeyProgrammer: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(18.dp))
-            .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 18.dp)
-            .pointerInput(Unit) {
-                var pulled = 0f
-                detectVerticalDragGestures(onDragStart = { pulled = 0f }) { _, dragAmount ->
-                    pulled += dragAmount
-                    if (pulled > 64f) onDismiss()
-                }
-            }
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .width(44.dp)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.28f))
-                .clickable(onClick = onDismiss)
-        )
-        Spacer(Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Default.AutoAwesome, null, tint = CosmicTokens.AccentCyan, modifier = Modifier.size(18.dp))
-                Text(
-                    text = "ORION",
-                    style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = 19.sp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .clickable(onClick = onDismiss),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Close, contentDescription = "Close ORION", tint = Color(0xFFCBD5E1), modifier = Modifier.size(16.dp))
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = if (uiState.isConnected) {
-                "Connected to ${uiState.vehicleInfo.displayName}. Ask about codes, live sensors, or repairs."
-            } else {
-                "No adapter connected — search and questions still work."
-            },
-            color = CosmicTokens.TextSecondary,
-            fontSize = 13.sp,
-            lineHeight = 18.sp
-        )
-        Spacer(Modifier.height(12.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OrionQuickPromptRow("Why is my check engine light on?", "Open Vehicle Scan & DTC analysis", Color(0xFFF59E0B), onOpenDiagnostics)
-            OrionQuickPromptRow("Check my battery health", "Open live voltage & sensors", Color(0xFF10B981), onOpenLiveData)
-            OrionQuickPromptRow("Decode a VIN barcode", "Camera scanner & NHTSA lookup", Color(0xFF14B8A6), onOpenVinScan)
-            OrionQuickPromptRow("Key programming support", "Immobilizer handshake & credits", Color(0xFF8B5CF6), onOpenKeyProgrammer)
-            OrionQuickPromptRow("Adapter & preferences", "Bluetooth, theme & alerts", Color(0xFFCBD5E1), onOpenSettings)
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // SINGLE input bar inside the sheet (bottom capsule is hidden while isOrionExpanded == true)
-        AutomotiveIntelCapsule(
-            onClick = onOpenAssistant,
-            onMicClick = onOpenAssistant
-        )
-    }
-}
-
-@Composable
-private fun OrionQuickPromptRow(
-    title: String,
-    subtitle: String,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(accent)
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(text = subtitle, color = CosmicTokens.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF94A3B8))
     }
 }
 

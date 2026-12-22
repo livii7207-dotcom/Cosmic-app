@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
@@ -93,9 +93,9 @@ fun Modifier.brushedMetalGlass(
     val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
     val baseFill = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF141821).copy(alpha = 0.92f),
-            Color(0xFF0A0D13).copy(alpha = 0.95f),
-            Color(0xFF05070B).copy(alpha = 0.97f)
+            Color(0xFF141821).copy(alpha = 0.82f),
+            Color(0xFF0A0D13).copy(alpha = 0.86f),
+            Color(0xFF05070B).copy(alpha = 0.90f)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)
@@ -442,7 +442,7 @@ fun AutomotiveIntelCapsule(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.ArrowUpward,
+                imageVector = Icons.Default.Send,
                 contentDescription = "Ask ORION",
                 tint = Color(0xFF04070D),
                 modifier = Modifier.size(18.dp)

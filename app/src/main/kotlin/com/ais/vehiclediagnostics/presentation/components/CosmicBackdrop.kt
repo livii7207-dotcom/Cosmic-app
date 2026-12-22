@@ -64,7 +64,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
         initialValue = 0f,
         targetValue = if (motionOn) 1f else 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 95_000, easing = LinearEasing),
+            animation = tween(durationMillis = 160_000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "star_drift"
@@ -73,7 +73,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
         initialValue = 0f,
         targetValue = if (motionOn) 6.283185f else 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 11_000, easing = LinearEasing),
+            animation = tween(durationMillis = 18_000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "star_twinkle"
@@ -87,8 +87,8 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val d = drift.value
             val t = twinkleClock.value
-            val dx = (d - 0.5f) * 20f
-            val dy = (d - 0.5f) * 12f
+            val dx = (d - 0.5f) * 10f
+            val dy = (d - 0.5f) * 6f
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
@@ -100,7 +100,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                 val y = ((rawY % h) + h) % h
 
                 val twinkle = if (motionOn) {
-                    0.62f + 0.38f * ((sin(star.phase + t * star.speed) + 1f) * 0.5f)
+                    0.88f + 0.12f * ((sin(star.phase + t * star.speed) + 1f) * 0.5f)
                 } else {
                     0.85f
                 }
@@ -112,7 +112,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                     else -> Color.White
                 }
 
-                val coreAlpha = (0.14f + star.bright * 0.62f) * twinkle
+                val coreAlpha = (0.20f + star.bright * 0.68f) * twinkle
                 if (star.bright > 0.95f) {
                     drawCircle(
                         color = starColor.copy(alpha = 0.08f * twinkle),

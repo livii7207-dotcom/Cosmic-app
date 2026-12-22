@@ -82,6 +82,9 @@ fun AssistantScreen(
     navController: NavController? = null,
     initialQuery: String? = null,
     startInVoiceChat: Boolean = false,
+    embedded: Boolean = false,
+    voiceStartSignal: Int = 0,
+    onEmbeddedRoute: ((String) -> Unit)? = null,
     viewModel: AssistantViewModel = hiltViewModel()
 ) {
     // A query handed over from the home ORION sheet is sent once.
@@ -113,6 +116,9 @@ fun AssistantScreen(
     LaunchedEffect(startInVoiceChat) {
         if (startInVoiceChat) openVoiceChat()
     }
+    LaunchedEffect(voiceStartSignal) {
+        if (voiceStartSignal > 0) openVoiceChat()
+    }
     val context = LocalContext.current
 
     // A mechanic summary, once built, goes straight to the share sheet.
@@ -129,7 +135,7 @@ fun AssistantScreen(
     LaunchedEffect(state.pendingRoute) {
         state.pendingRoute?.let { route ->
             // Never let a bad route crash the chat.
-            runCatching { navController?.navigate(route) }
+            runCatching { if (embedded) onEmbeddedRoute?.invoke(route) else navController?.navigate(route) }
             viewModel.consumePendingRoute()
         }
     }
@@ -260,14 +266,14 @@ fun AssistantScreen(
     // a connection with a local toggle and a "Vehicle diagnostics ready"
     // notification while no adapter was connected at all.
     val onConnectClick: () -> Unit = {
-        navController?.navigate("connection")
+        if (embedded) onEmbeddedRoute?.invoke("connection") else navController?.navigate("connection")
     }
 
     // Suggestion chips — PROGRAM KEY opens the pay-per-key screen,
     // the rest go to the ViewModel. Used by the empty state below.
     val onSuggestionClick: (String) -> Unit = { suggestion ->
         when (suggestion) {
-            "PROGRAM KEY" -> navController?.navigate("payperkey")
+            "PROGRAM KEY" -> if (embedded) onEmbeddedRoute?.invoke("security") else navController?.navigate("payperkey")
             else -> viewModel.selectFloatingSuggestion(suggestion)
         }
     }
@@ -281,13 +287,13 @@ fun AssistantScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CosmicColors.background)
+            .background(if (embedded) Color.Transparent else CosmicColors.background)
     ) {
-        CosmicBackdrop(motionOn = true, modifier = Modifier.fillMaxSize())
+        if (!embedded) CosmicBackdrop(motionOn = true, modifier = Modifier.fillMaxSize())
             Column(modifier = Modifier.fillMaxSize()) {
             // No header/title — just the floating back button overlaid
             // below, always reachable while the chat scrolls.
-            Spacer(Modifier.statusBarsPadding().height(60.dp))
+            Spacer(Modifier.height(if (embedded) 2.dp else 60.dp).then(if (embedded) Modifier else Modifier.statusBarsPadding()))
 
             // Chat — always visible, no swipe-to-reveal, no orb in the way.
             // Before the first real exchange, the centered empty state
@@ -361,7 +367,7 @@ fun AssistantScreen(
 
             // Talk to a mechanic / find shops — one quiet row above the
             // input. Sharing opens the share sheet; shops open Maps.
-            Row(
+            if (!embedded) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -441,7 +447,7 @@ fun AssistantScreen(
                     .fillMaxWidth()
                     .imePadding()
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = if (embedded) 8.dp else 16.dp)
             ) {
                 InputBar(
                     text = state.inputText,
@@ -496,7 +502,7 @@ fun AssistantScreen(
             }
         }
 
-        FloatingBackButton(
+        if (!embedded) FloatingBackButton(
             onBack = { navController?.popBackStack() },
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -504,13 +510,13 @@ fun AssistantScreen(
                 .padding(start = 16.dp, top = 12.dp)
         )
 
-        TopNotificationSystem(
+        if (!embedded) TopNotificationSystem(
             notification = currentNotification,
             onDismiss = { currentNotification = null },
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
         )
 
-        SideMenu(
+        if (!embedded) SideMenu(
             isOpen = showMenu,
             onClose = { showMenu = false },
             navController = navController,
