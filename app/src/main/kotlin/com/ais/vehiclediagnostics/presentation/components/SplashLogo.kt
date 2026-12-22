@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun SplashLogo(onDone: () -> Unit, durationMs: Long = 650L) {
+fun SplashLogo(onDone: () -> Unit, durationMs: Long = 4_300L) {
     val introProgress = remember { Animatable(0f) }
     val wordAlpha = remember { Animatable(0f) }
     val tagAlpha = remember { Animatable(0f) }
@@ -54,7 +54,7 @@ fun SplashLogo(onDone: () -> Unit, durationMs: Long = 650L) {
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 650, easing = LinearEasing),
+            animation = tween(durationMillis = 4_300, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "orbit_angle"
@@ -88,7 +88,7 @@ fun SplashLogo(onDone: () -> Unit, durationMs: Long = 650L) {
             delay(160)
             tagAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
         }
-        delay(durationMs) // Liv: ball was orbiting ~2.8s perceived; one quick loop, gone
+        delay(durationMs) // Liv: splash ball one ring loop, exactly 4.3s; tap skips
         onDone()
     }
 
