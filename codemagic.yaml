@@ -6,7 +6,7 @@ workflows:
     environment:
       groups:
         - ai_credentials # Suggested group name for Codemagic UI
-      java: 21
+      java: 21 # base only; JDK 25 installed by script below
     triggering:
       events:
         - push
@@ -14,6 +14,11 @@ workflows:
         - pattern: "**"
           include: true
     scripts:
+      - name: Install JDK 25 (not preinstalled on Codemagic macOS)
+        script: |
+          curl -sSL -o /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
+          mkdir -p /tmp/jdk25 && tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25 --strip-components=2
+          /tmp/jdk25/bin/java -version
       - name: Set up local.properties and AI key
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
@@ -24,6 +29,7 @@ workflows:
           fi
       - name: Build Android APK
         script: |
+          export JAVA_HOME=/tmp/jdk25
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
     artifacts:
@@ -51,8 +57,13 @@ workflows:
         - ai_credentials
       android_signing:
         - cosmic_release
-      java: 21
+      java: 21 # base only; JDK 25 installed by script below
     scripts:
+      - name: Install JDK 25 (not preinstalled on Codemagic macOS)
+        script: |
+          curl -sSL -o /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
+          mkdir -p /tmp/jdk25 && tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25 --strip-components=2
+          /tmp/jdk25/bin/java -version
       - name: Set up local.properties and AI key
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
@@ -72,6 +83,7 @@ workflows:
             exit 1
           fi
           chmod +x gradlew
+          export JAVA_HOME=/tmp/jdk25
           ./gradlew assembleRelease --no-daemon
     artifacts:
       - app/build/outputs/apk/release/*.apk

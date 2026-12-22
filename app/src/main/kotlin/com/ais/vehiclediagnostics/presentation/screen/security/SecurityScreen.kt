@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.security
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -111,6 +112,8 @@ fun SecurityScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showInfoDialog by remember { mutableStateOf(false) }
+    var showHandshake by remember { mutableStateOf(false) }
+    BackHandler(enabled = showHandshake) { showHandshake = false }
     val isFullTier = state.adapterCapability.tier == AdapterTier.FULL
     // Debug builds unlock the service rows so nothing is a
     // greyed-out dead end — pages show the real function or honest
@@ -174,10 +177,35 @@ fun SecurityScreen(
     ModuleScaffold(
         title = "Key Programmer",
         subtitle = subtitle,
-        onBack = { navController.popBackStack() },
+        onBack = { if (showHandshake) showHandshake = false else navController.popBackStack() },
         onAskOrion = { navController.navigate("assistant") },
-        orionHint = "Ask ORION about keys…"
+        orionHint = if (showHandshake) "Ask ORION about the handshake…" else "Ask ORION about keys…"
     ) {
+        if (showHandshake) {
+            // Handshake detail inside the same floating Key Programmer
+            // card — no old page, back returns to Key Programmer.
+            Text("Immobilizer Handshake", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(handshakeDetail, color = handshakeColor, fontSize = 14.sp)
+            Spacer(Modifier.height(14.dp))
+            if (status == null || !status.isSupported) {
+                Text(
+                    "Not read yet — connect a Full-tier adapter and refresh to read the handshake. Cosmic doesn't simulate readings.",
+                    color = CosmicTokens.TextSecondary, fontSize = 14.sp
+                )
+            } else {
+                Text(status.statusSummary, color = CosmicTokens.TextSecondary, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                KeyHairlineRow("Immobilizer", status.immobilizerState.name, handshakeColor) {}
+                KeyHairlineRow("Key Recognition", status.keyRecognition.name, handshakeColor) {}
+                KeyHairlineRow("Start Authorization", status.startAuthorization.name, handshakeColor) {}
+                KeyHairlineRow("Security Indicator", status.securityIndicator.name, handshakeColor) {}
+            }
+            Spacer(Modifier.height(18.dp))
+            TextButton(onClick = { showHandshake = false }) {
+                Text("Back to Key Programmer", color = SecurityViolet, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
         Spacer(Modifier.height(2.dp))
         // Realistic fob + violet pairing rings, edges faded:
         // no rectangular art box/border.
@@ -233,7 +261,7 @@ fun SecurityScreen(
             title = "Immobilizer Handshake",
             detail = handshakeDetail,
             color = handshakeColor,
-            onClick = { navController.navigate("handshake") }
+            onClick = { showHandshake = true }
         )
         KeyHairlineRow(
             title = "Paired Keys",
@@ -393,6 +421,7 @@ fun SecurityScreen(
             onClick = { navController.navigate("readkeycode") }
         )
         Spacer(Modifier.height(20.dp))
+        }
     }
 
     if (showInfoDialog) {

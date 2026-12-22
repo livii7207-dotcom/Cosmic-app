@@ -2,7 +2,6 @@ import java.util.Base64
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
@@ -10,12 +9,12 @@ plugins {
 
 android {
     namespace = "com.ais.vehiclediagnostics"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.orion.vehiclediagnostics"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 100
         versionName = "1.0.100"
 ndk{
@@ -88,7 +87,7 @@ kotlin {
             "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
             "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
-            "-Xskip-metadata-version-check"
+            
         )
     }
 }
@@ -116,6 +115,7 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
     implementation(libs.hilt.navigation.compose)
 
     // Coroutines
@@ -147,12 +147,9 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
 
     // Charts
-    implementation(libs.vico.compose.m3)
-    implementation(libs.vico.core)
 
     // On-device ORION (LiteRT-LM, pinned; model downloaded on tap, not in APK)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
-    ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     // Testing
     testImplementation(libs.junit)

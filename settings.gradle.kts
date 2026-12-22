@@ -1,19 +1,13 @@
 pluginManagement {
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
-            }
-        }
+        google()
         mavenCentral()
         gradlePluginPortal()
     }
     plugins {
-        kotlin("jvm") version "2.3.21"
-        id("org.jetbrains.kotlin.plugin.compose") version "2.3.21"
-        id("org.jetbrains.compose") version "1.7.1"
+        kotlin("jvm") version "2.5.0"
+        id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+        id("org.jetbrains.compose") version "1.13.0"
     }
 }
 dependencyResolutionManagement {
@@ -21,7 +15,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")
     }
 }
 

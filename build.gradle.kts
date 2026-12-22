@@ -4,5 +4,5 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.ksp) apply false
-    id("org.jetbrains.compose") version "1.7.1" apply false
+    id("org.jetbrains.compose") version "1.13.0" apply false
 }
