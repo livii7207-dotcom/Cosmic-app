@@ -83,6 +83,13 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val profilePrefs = remember {
+        context.getSharedPreferences("cosmic_profile", android.content.Context.MODE_PRIVATE)
+    }
+    var profileName by remember {
+        mutableStateOf(profilePrefs.getString("local_name", "") ?: "")
+    }
+    var signedOutNote by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf<String?>(null) }
     fun toggle(section: String) {
         expanded = if (expanded == section) null else section
@@ -435,6 +442,36 @@ fun SettingsScreen(
                         confirmWipe = false; memTick++
                     }
                     SettingsAction("Cancel") { confirmWipe = false }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        SettingsGroup("Account")
+        SettingsRow(
+            title = "Sign out",
+            detail = if (profileName.isNotBlank()) profileName else "Not signed in · Local Garage",
+            color = SettingsSilver,
+            expanded = expanded == "signout",
+            onToggle = { toggle("signout") }
+        ) {
+            Text(
+                if (profileName.isNotBlank())
+                    "Sign out of the local profile on this phone. Saved VINs, receipts and key credits stay."
+                else
+                    "No local profile is signed in. Your garage stays on this phone only.",
+                color = CosmicTokens.TextSecondary, fontSize = 12.sp
+            )
+            signedOutNote?.let { note ->
+                Spacer(Modifier.height(8.dp))
+                Text(note, color = SettingsSilver, fontSize = 12.sp)
+            }
+            if (profileName.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                SettingsAction("Sign out", Color(0xFFF87171)) {
+                    profilePrefs.edit().remove("local_name").remove("local_email").apply()
+                    profileName = ""
+                    signedOutNote = "Signed out. Saved VINs, receipts and credits stay on this phone."
                 }
             }
         }

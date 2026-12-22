@@ -51,7 +51,9 @@ data class PayPerKeyUiState(
     /** True while waiting for the user to test the new key alone. */
     val awaitingKeyTest: Boolean = false,
     /** True only after workflow success (new key tested alone + credit spent). */
-    val keyReady: Boolean = false
+    val keyReady: Boolean = false,
+    /** Calm failed-run state: credit untouched, Retry / ask ORION. */
+    val failedNoCharge: Boolean = false
 )
 
 /**
@@ -117,7 +119,7 @@ class PayPerKeyViewModel @Inject constructor(
     }
 
     fun selectKeyType(keyType: KeyType) {
-        _uiState.update { it.copy(selectedKeyType = keyType, resultMessage = null, errorMessage = null) }
+        _uiState.update { it.copy(selectedKeyType = keyType, resultMessage = null, errorMessage = null, failedNoCharge = false) }
     }
 
     fun grantTestCredit() {
@@ -141,7 +143,7 @@ class PayPerKeyViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isWorking = true, resultMessage = null, errorMessage = null, keyReady = false) }
+            _uiState.update { it.copy(isWorking = true, resultMessage = null, errorMessage = null, keyReady = false, failedNoCharge = false) }
             try {
                 // Key programming needs UDS security access, which only a
                 // Full-tier adapter supports. Fail clearly up front instead
@@ -280,14 +282,16 @@ class PayPerKeyViewModel @Inject constructor(
                     }
                     notifications.keyProgrammingResult(success = true, message = message)
                 } else {
-                    val message = "Key programming failed: ${result.message}. " +
-                        "No credit was used — try again."
+                    val message = "No charge · Retry or ask ORION. " +
+                        "Key programming failed: ${result.message}. " +
+                        "Your credit was not deducted."
                     _uiState.update {
                         it.copy(
                             isWorking = false,
                             pendingContext = null,
                             securityWaitRemainingSeconds = 0,
-                            errorMessage = message
+                            errorMessage = message,
+                            failedNoCharge = true
                         )
                     }
                     notifications.keyProgrammingResult(success = false, message = message)
@@ -300,14 +304,15 @@ class PayPerKeyViewModel @Inject constructor(
                 }
                 throw e
             } catch (e: Exception) {
-                val message =
-                    "Key programming failed: ${e.message}. No credit was used."
+                val message = "No charge · Retry or ask ORION. " +
+                    "Key programming failed: ${e.message}. Your credit was not deducted."
                 _uiState.update {
                     it.copy(
                         isWorking = false,
                         pendingContext = null,
                         securityWaitRemainingSeconds = 0,
-                        errorMessage = message
+                        errorMessage = message,
+                        failedNoCharge = true
                     )
                 }
                 notifications.keyProgrammingResult(success = false, message = message)

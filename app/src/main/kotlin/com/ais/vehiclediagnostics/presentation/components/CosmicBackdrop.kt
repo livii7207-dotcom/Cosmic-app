@@ -1,11 +1,10 @@
 package com.ais.vehiclediagnostics.presentation.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import android.os.SystemClock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -59,25 +58,24 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
     val lightSky = CosmicTokens.BackgroundTop.luminance() > 0.5f
     val baseColor = if (lightSky) CosmicTokens.BackgroundTop else Color.Black
 
-    val transition = rememberInfiniteTransition(label = "starlight_backdrop")
-    val drift = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (motionOn) 1f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 160_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "star_drift"
-    )
-    val twinkleClock = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (motionOn) 6.283185f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "star_twinkle"
-    )
+    // Continuity: phase comes from the device clock, not from when this
+    // composable entered. Splash -> Legal -> Home and every floating slab
+    // therefore show the same 220 seeded stars in the same place, with no
+    // restart jump. The clock state is read only inside Canvas (draw
+    // phase), so twinkle/drift never recompose the screen. Reduced motion
+    // (motionOn=false) leaves a static seeded field.
+    val clock = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(motionOn) {
+        if (!motionOn) {
+            clock.floatValue = 0f
+        } else {
+            while (true) {
+                withFrameMillis {
+                    clock.floatValue = (SystemClock.elapsedRealtime() % 320_000L) / 1000f
+                }
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -85,8 +83,11 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
             .background(baseColor)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val d = drift.value
-            val t = twinkleClock.value
+            val seconds = clock.floatValue
+            // 160s out, 160s back: same slow drift as before.
+            val cycle = seconds / 160f
+            val d = if (cycle <= 1f) cycle else 2f - cycle
+            val t = (seconds % 18f) / 18f * 6.283185f
             val dx = (d - 0.5f) * 10f
             val dy = (d - 0.5f) * 6f
             val w = size.width

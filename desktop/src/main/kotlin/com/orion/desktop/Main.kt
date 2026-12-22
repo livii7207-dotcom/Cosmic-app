@@ -5,6 +5,9 @@ import androidx.compose.ui.window.*
 import com.orion.desktop.ui.ORIONApp
 import com.orion.desktop.ui.theme.ORIONDesktopTheme
 
+// Form-factor boundary: Android phones stay portrait-locked (manifest);
+// desktop is its own wide layout — never stretch the mobile Cover Flow
+// across a monitor.
 fun main() = application {
     val windowState = rememberWindowState(
         width = 1200.dp,

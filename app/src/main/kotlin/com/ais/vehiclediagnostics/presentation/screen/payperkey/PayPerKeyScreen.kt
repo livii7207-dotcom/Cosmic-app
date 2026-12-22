@@ -379,13 +379,52 @@ fun PayPerKeyScreen(
                 )
             }
             state.errorMessage?.let { message ->
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = StatusCritical,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (state.failedNoCharge) {
+                    // Calm no-charge state: credit only ever spends on
+                    // verified success, so a dropped/failed run costs 0.
+                    AISCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    ) {
+                        Text(
+                            "No charge · Retry or ask ORION",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White, fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CosmicColors.textSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.dismissMessages(); viewModel.programOneKey() },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("Retry", color = AISBlue) }
+                            OutlinedButton(
+                                onClick = { navController.navigate(Routes.ASSISTANT) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("Ask ORION", color = AISBlue) }
+                        }
+                    }
+                } else {
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StatusCritical,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             Text(
