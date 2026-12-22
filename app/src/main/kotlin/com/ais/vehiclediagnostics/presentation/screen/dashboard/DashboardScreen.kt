@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -756,13 +758,44 @@ fun DashboardScreen(
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
                                     rotationY = (-offset * 26f).coerceIn(-32f, 32f) * (1f - ep); cameraDistance = 16f * density; shadowElevation = 14f; ambientShadowColor = module.accent; spotShadowColor = module.accent
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdrop > 0.01f && ep < 0.99f) {
+                                    // Android 12/12L fallback: existing uniform
+                                    // blur (progressive needs Android 13+).
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+                                        backdrop > 0.01f && ep < 0.99f) {
                                         val r = 16f * backdrop * (1f - ep)
                                         if (r > 0.1f) renderEffect = android.graphics.RenderEffect.createBlurEffect(
                                             r, r, android.graphics.Shader.TileMode.CLAMP
                                         ).asComposeRenderEffect()
                                     }
                                 }
+                                // Compose 1.13 progressive blur (Android 13+):
+                                // centre/expanded card stays sharp, side cards
+                                // soften progressively toward their outer edge,
+                                // stronger behind an expanded card. Older
+                                // Android keeps the uniform fallback above.
+                                .then(
+                                    run {
+                                        val off = wrappedOffset(idx, carouselPos.value, count)
+                                        val maxR = ((5f * abs(off).coerceIn(0f, 1f) +
+                                            11f * backdrop) * (1f - ep) * (1f - p))
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
+                                            Modifier.blur {
+                                                blurRadiusSpec = if (off >= 0f) {
+                                                    BlurRadiusSpec.horizontalGradient(
+                                                        startRadius = (maxR * 0.15f).dp,
+                                                        endRadius = maxR.dp
+                                                    )
+                                                } else {
+                                                    BlurRadiusSpec.horizontalGradient(
+                                                        startRadius = maxR.dp,
+                                                        endRadius = (maxR * 0.15f).dp
+                                                    )
+                                                }
+                                            }
+                                        } else Modifier
+                                    }
+                                )
                         ) {
                             CompositionLocalProvider(LocalEmbeddedModule provides true) {
                                 Box(Modifier.fillMaxSize()) {
