@@ -1,0 +1,467 @@
+package com.ais.vehiclediagnostics.presentation.screen.profile
+
+import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
+import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
+import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val ProfileAccent = Color(0xFF7DD3FC)
+private val ProfileSilver = Color(0xFFCBD5E1)
+private val ProfileMuted = Color(0xFF94A3B8)
+
+data class ProfileUiState(
+    val keyCredits: Int = 0,
+    val savedVinCount: Int = 0,
+    val receiptCount: Int = 0,
+    val savedVins: List<String> = emptyList(),
+    val receipts: List<String> = emptyList()
+)
+
+@HiltViewModel
+class ProfileViewModel @Inject constructor(
+    private val payPerKeyManager: PayPerKeyManager,
+    private val localStore: LocalStore
+) : ViewModel() {
+    private val _uiState = MutableStateFlow(ProfileUiState())
+    val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+
+    init {
+        refreshLocal()
+        viewModelScope.launch {
+            payPerKeyManager.keyCredits.collect { credits ->
+                _uiState.update { it.copy(keyCredits = credits) }
+            }
+        }
+    }
+
+    fun refreshLocal() {
+        val profiles = localStore.getProfiles()
+        val reports = localStore.getReports()
+        _uiState.update {
+            it.copy(
+                savedVinCount = profiles.count { p -> p.vin.isNotBlank() },
+                receiptCount = reports.size,
+                savedVins = profiles.filter { p -> p.vin.isNotBlank() }.map { p ->
+                    val label = listOf(p.year, p.carDescription).filter { s -> s.isNotBlank() }
+                        .joinToString(" ").ifBlank { p.nickname.ifBlank { "Saved vehicle" } }
+                    "$label · VIN …${p.vin.takeLast(6)}"
+                },
+                receipts = reports.map { r ->
+                    val label = r.vehicleLabel.ifBlank { "Scan report" }
+                    val codes = if (!r.codesRead) "codes not read"
+                    else if (r.codes.isEmpty()) "no DTCs" else "${r.codes.size} DTC(s)"
+                    "$label · $codes"
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Profile floating card (exact concept): PROFILE | SYNC: OFF | LOCAL.
+ *
+ * Honest auth: Cosmic has no Google/email account service wired yet, so
+ * "Continue with Google" / "Sign in with email" open local profile setup
+ * on this phone only. Nothing is synced and no account is created until
+ * a real auth service is connected. Credits, saved VINs and receipts are
+ * the real on-device values.
+ */
+@Composable
+fun ProfileScreen(
+    viewModel: ProfileViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("cosmic_profile", Context.MODE_PRIVATE)
+    }
+    var localName by remember { mutableStateOf(prefs.getString("local_name", "") ?: "") }
+    var localEmail by remember { mutableStateOf(prefs.getString("local_email", "") ?: "") }
+    var setupOpen by remember { mutableStateOf(false) }
+    var setupMethod by remember { mutableStateOf("Google") }
+    var nameInput by remember { mutableStateOf(localName) }
+    var emailInput by remember { mutableStateOf(localEmail) }
+    var savedOpen by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val signedInLocal = localName.isNotBlank()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // LOCAL GARAGE pill
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(ProfileAccent.copy(alpha = 0.10f))
+                .border(1.dp, ProfileAccent.copy(alpha = 0.55f), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Default.CheckCircle, null, tint = ProfileAccent, modifier = Modifier.size(16.dp))
+            Text("LOCAL GARAGE", color = ProfileSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (signedInLocal) localName else "Profile",
+            style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = 34.sp),
+            textAlign = TextAlign.Center, maxLines = 1
+        )
+        Text(
+            when {
+                signedInLocal && localEmail.isNotBlank() -> "$localEmail · Sync off"
+                signedInLocal -> "Local profile · Sync off"
+                else -> "Not signed in · Tap to sync"
+            },
+            color = ProfileMuted, fontSize = 15.sp, textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(14.dp))
+
+        AvatarRing(initials = if (signedInLocal) initialsOf(localName) else null)
+        Spacer(Modifier.height(16.dp))
+
+        // Rows card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .brushedMetalGlass(accentColor = ProfileAccent, cornerRadius = 14.dp)
+                .padding(horizontal = 16.dp)
+        ) {
+            ProfileRow(
+                icon = { Icon(Icons.Default.VpnKey, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
+                text = "Pay-Per-Key Credits · ${state.keyCredits} available"
+            )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            ProfileRow(
+                icon = { Icon(Icons.Default.Cloud, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
+                text = "Cloud Garage Sync · Local only",
+                onClick = {
+                    note = "Cloud sync isn't connected yet. Your garage stays on this phone only — nothing is uploaded."
+                }
+            )
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            ProfileRow(
+                icon = { Icon(Icons.Default.Description, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
+                text = "Saved VINs & Receipts" +
+                    if (state.savedVinCount + state.receiptCount > 0)
+                        " · ${state.savedVinCount} VIN(s), ${state.receiptCount} receipt(s)" else "",
+                onClick = { viewModel.refreshLocal(); savedOpen = !savedOpen }
+            )
+            if (savedOpen) {
+                val lines = state.savedVins + state.receipts
+                if (lines.isEmpty()) {
+                    Text(
+                        "Nothing saved yet. Scan a VIN and tap Save to Garage, or run a scan to save a receipt.",
+                        color = ProfileMuted, fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 10.dp)
+                    )
+                } else {
+                    lines.take(12).forEach { line ->
+                        Text(line, color = ProfileSilver, fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 5.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        if (!setupOpen) {
+            if (!signedInLocal) {
+                // Continue with Google (liquid-glass capsule, exact concept)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF155E75), Color(0xFF7DD3FC), Color(0xFF155E75))
+                            )
+                        )
+                        .border(1.dp, ProfileAccent.copy(alpha = 0.8f), CircleShape)
+                        .clickable { setupMethod = "Google"; setupOpen = true; note = null },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Continue with Google", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Sign in with email",
+                    color = ProfileMuted, fontSize = 16.sp,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable { setupMethod = "email"; setupOpen = true; note = null }
+                        .padding(vertical = 12.dp)
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(CircleShape)
+                            .background(ProfileAccent.copy(alpha = 0.14f))
+                            .border(1.dp, ProfileAccent.copy(alpha = 0.65f), CircleShape)
+                            .clickable {
+                                nameInput = localName; emailInput = localEmail
+                                setupMethod = "local"; setupOpen = true; note = null
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.Edit, null, tint = ProfileAccent, modifier = Modifier.size(17.dp))
+                            Text("Edit profile", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, ProfileSilver.copy(alpha = 0.45f), CircleShape)
+                            .clickable {
+                                prefs.edit().remove("local_name").remove("local_email").apply()
+                                localName = ""; localEmail = ""
+                                note = "Signed out of the local profile. Saved VINs, receipts and credits stay on this phone."
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Sign out", color = ProfileSilver, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            // Local setup — honest: no real Google/email auth is wired yet.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .brushedMetalGlass(accentColor = ProfileAccent, cornerRadius = 14.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    if (setupMethod == "local") "Edit local profile" else "Set up your profile",
+                    color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Google and email sign-in aren't connected yet, so this creates a local profile on this phone only. Nothing syncs and no account is created.",
+                    color = ProfileMuted, fontSize = 14.sp
+                )
+                OutlinedTextField(
+                    value = nameInput, onValueChange = { nameInput = it },
+                    label = { Text("Name") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = emailInput, onValueChange = { emailInput = it },
+                    label = { Text("Email (optional, stored on this phone)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF155E75), Color(0xFF7DD3FC), Color(0xFF155E75))
+                            )
+                        )
+                        .clickable(enabled = nameInput.isNotBlank()) {
+                            localName = nameInput.trim()
+                            localEmail = emailInput.trim()
+                            prefs.edit()
+                                .putString("local_name", localName)
+                                .putString("local_email", localEmail)
+                                .apply()
+                            setupOpen = false
+                            note = "Local profile saved on this phone. Sync stays off until a real account service is connected."
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "Save local profile",
+                        color = if (nameInput.isNotBlank()) Color.White else Color.White.copy(alpha = 0.5f),
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    "Cancel", color = ProfileMuted, fontSize = 15.sp,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .heightIn(min = 48.dp)
+                        .clickable { setupOpen = false }
+                        .padding(vertical = 12.dp)
+                )
+            }
+        }
+
+        val shownNote = note
+        if (shownNote != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(shownNote, color = ProfileSilver, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ProfileRow(
+    icon: @Composable () -> Unit,
+    text: String,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        icon()
+        Text(text, color = Color.White, fontSize = 16.sp)
+    }
+}
+
+private fun initialsOf(name: String): String =
+    name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        .take(2).joinToString("") { it.first().uppercase() }.ifBlank { "?" }
+
+/** Avatar ring crop from the exact concept; initials once a local profile exists. */
+@Composable
+private fun AvatarRing(initials: String?) {
+    val context = LocalContext.current
+    val artwork by produceState<android.graphics.Bitmap?>(initialValue = null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val encoded = context.assets.open("card_profile.b64").bufferedReader().use { it.readText() }
+                val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+    val bmp = artwork
+    Box(
+        modifier = Modifier.size(248.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val r = size.minDimension / 2f
+            // micro-tick ring
+            for (i in 0 until 72) {
+                val a = i * (Math.PI * 2.0 / 72.0)
+                val inner = r * if (i % 6 == 0) 0.90f else 0.94f
+                drawLine(
+                    color = ProfileAccent.copy(alpha = if (i % 6 == 0) 0.75f else 0.35f),
+                    start = Offset(c.x + (cos(a) * inner).toFloat(), c.y + (sin(a) * inner).toFloat()),
+                    end = Offset(c.x + (cos(a) * r * 0.99f).toFloat(), c.y + (sin(a) * r * 0.99f).toFloat()),
+                    strokeWidth = 1.5f
+                )
+            }
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(ProfileAccent.copy(alpha = 0.22f), Color.Transparent),
+                    center = c, radius = r * 0.88f
+                ),
+                radius = r * 0.88f, center = c
+            )
+            drawCircle(
+                color = ProfileSilver.copy(alpha = 0.9f),
+                radius = r * 0.80f, center = c,
+                style = Stroke(width = 5f)
+            )
+        }
+        if (initials != null) {
+            Text(initials, color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Bold)
+        } else if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "Profile",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(196.dp)
+                    .clip(CircleShape)
+            )
+        } else {
+            Icon(Icons.Default.Person, null, tint = ProfileSilver, modifier = Modifier.size(110.dp))
+        }
+    }
+}

@@ -110,6 +110,7 @@ import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionUiSta
 import com.ais.vehiclediagnostics.presentation.screen.diagnostics.DiagnosticsScreen
 import com.ais.vehiclediagnostics.presentation.screen.livedata.LiveDataScreen
 import com.ais.vehiclediagnostics.presentation.screen.security.SecurityScreen
+import com.ais.vehiclediagnostics.presentation.screen.profile.ProfileScreen
 import com.ais.vehiclediagnostics.presentation.screen.settings.SettingsScreen
 import com.ais.vehiclediagnostics.presentation.screen.vinscan.VinScanScreen
 import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
@@ -132,7 +133,8 @@ private enum class HomeModule(
     PROGRAM_KEY("Key Programmer", "Add · Pair · Manage Keys", "card_key_programmer", Color(0xFF8B5CF6)),
     LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "card_live_data", Color(0xFF10B981)),
     VIN_SEARCH("VIN Search", "Scan Barcode · NHTSA Lookup", "card_vin_search", Color(0xFF14B8A6)),
-    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFCBD5E1))
+    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFCBD5E1)),
+    PROFILE("Profile", "Local Garage · Credits · Sync", "card_profile", Color(0xFF7DD3FC))
 }
 
 private fun wrappedOffset(index: Int, position: Float, count: Int): Float {
@@ -181,6 +183,7 @@ private fun hudStatsFor(module: HomeModule, s: DashboardUiState): Triple<String,
             "VIN: ${s.vehicleInfo.vin.takeLast(6).ifBlank { "—" }}"
         )
         HomeModule.SETTINGS -> Triple("ORION v1.0", "AMOLED DARK", "READY")
+        HomeModule.PROFILE -> Triple("PROFILE", "SYNC: OFF", "LOCAL")
     }
 }
 
@@ -233,6 +236,7 @@ fun DashboardScreen(
             "scan" -> HomeModule.SCAN; "key" -> HomeModule.PROGRAM_KEY
             "vin" -> HomeModule.VIN_SEARCH; "live" -> HomeModule.LIVE_DATA
             "connect" -> HomeModule.CONNECT; "garage", "settings" -> HomeModule.SETTINGS
+            "profile" -> HomeModule.PROFILE
             else -> null
         }
         if (m != null) {
@@ -585,6 +589,7 @@ fun DashboardScreen(
                                     HomeModule.LIVE_DATA -> listOf("Explain live readings", "Is charging healthy?", "Watch coolant temp")
                                     HomeModule.VIN_SEARCH -> listOf("Decode my VIN", "Check open recalls", "Save to garage")
                                     HomeModule.SETTINGS -> listOf("Notification channels", "Sound and haptics", "Garage vehicles")
+                                    HomeModule.PROFILE -> listOf("How many key credits do I have?", "Saved VINs and receipts", "Turn on cloud sync")
                                 },
                                 onEmbeddedRoute = { route ->
                                     val m = when {
@@ -592,6 +597,7 @@ fun DashboardScreen(
                                         route.contains("security", true) || route.contains("payperkey", true) -> HomeModule.PROGRAM_KEY
                                         route.contains("live", true) -> HomeModule.LIVE_DATA
                                         route.contains("vin", true) -> HomeModule.VIN_SEARCH
+                                        route.contains("profile", true) -> HomeModule.PROFILE
                                         route.contains("setting", true) -> HomeModule.SETTINGS
                                         route.contains("diagnostic", true) || route.contains("scan", true) -> HomeModule.SCAN
                                         else -> null
@@ -645,6 +651,7 @@ fun DashboardScreen(
                     HomeModule.LIVE_DATA -> LiveDataScreen(navController = navController)
                     HomeModule.VIN_SEARCH -> VinScanScreen(navController = navController)
                     HomeModule.SETTINGS -> SettingsScreen(navController = navController)
+                    HomeModule.PROFILE -> ProfileScreen()
                 }
                 }
             }
@@ -881,6 +888,10 @@ private fun MinimalMetallicFallbackArt(
                     style = Stroke(2.5.dp.toPx())
                 )
                 drawLine(accent.copy(alpha = 0.8f), Offset(c.x - rectW * 0.42f, c.y), Offset(c.x + rectW * 0.42f, c.y), 2.dp.toPx(), StrokeCap.Round)
+            }
+            HomeModule.PROFILE -> {
+                drawCircle(Color(0xFFE2E8F0), r * 0.20f, Offset(c.x, c.y - r * 0.22f), style = Stroke(3.dp.toPx()))
+                drawArc(accent, 200f, 140f, false, Offset(c.x - r * 0.42f, c.y - r * 0.05f), Size(r * 0.84f, r * 0.84f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
             }
             HomeModule.SETTINGS -> {
                 drawCircle(Color(0xFFE2E8F0), r * 0.36f, c, style = Stroke(3.dp.toPx()))
