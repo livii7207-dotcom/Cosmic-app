@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                                 animationSpec = tween(450, easing = FastOutSlowInEasing)
                             )
                         ) {
-                            SplashLogo(onDone = { showSplash = false })
+                            SplashLogo(onDone = { showSplash = false }, durationMs = if (localStore.hasAcceptedLegal()) 700L else 1_100L)
                         }
                     }
                 }

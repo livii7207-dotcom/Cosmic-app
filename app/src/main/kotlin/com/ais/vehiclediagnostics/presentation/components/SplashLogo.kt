@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun SplashLogo(onDone: () -> Unit) {
+fun SplashLogo(onDone: () -> Unit, durationMs: Long = 1_100L) {
     val introProgress = remember { Animatable(0f) }
     val wordAlpha = remember { Animatable(0f) }
     val tagAlpha = remember { Animatable(0f) }
@@ -54,7 +54,7 @@ fun SplashLogo(onDone: () -> Unit) {
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "orbit_angle"
@@ -63,7 +63,7 @@ fun SplashLogo(onDone: () -> Unit) {
         initialValue = 0.45f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "notch_pulse"
@@ -72,23 +72,23 @@ fun SplashLogo(onDone: () -> Unit) {
         initialValue = -180f,
         targetValue = 780f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wordmark_shimmer"
     )
 
     LaunchedEffect(Unit) {
-        launch { introProgress.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
+        launch { introProgress.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
         launch {
-            delay(140)
-            wordAlpha.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
+            delay(80)
+            wordAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
         }
         launch {
-            delay(280)
-            tagAlpha.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
+            delay(160)
+            tagAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
         }
-        delay(3_200)
+        delay(durationMs) // 1.1s first run; returning users <0.8s, black, no flash
         onDone()
     }
 
@@ -156,6 +156,17 @@ fun SplashLogo(onDone: () -> Unit) {
                 val tiltDeg = -18f
                 val normalized = ((orbitAngle % 360f) + 360f) % 360f
 
+                // Deterministic pinpoint stars on pure black (draw phase only).
+                for (i in 0 until 90) {
+                    val sx = ((i * 197) % 1000) / 1000f * size.width
+                    val sy = ((i * 389) % 1000) / 1000f * size.height
+                    drawCircle(Color.White.copy(alpha = 0.18f + (i % 5) * 0.09f), radius = if (i % 7 == 0) 1.6f else 0.9f, center = Offset(sx, sy))
+                }
+                // Slim arc sweep across the emblem, driven by intro progress.
+                drawArc(brush = orbitArcBrush, startAngle = 200f, sweepAngle = 140f * introProgress.value,
+                    useCenter = false, topLeft = Offset(center.x - dialRadius * 1.28f, center.y - dialRadius * 1.28f),
+                    size = Size(dialRadius * 2.56f, dialRadius * 2.56f),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
                 // 1. Back half of the ring + orbiting ball (180..360, behind the gauge)
                 rotate(degrees = tiltDeg, pivot = center) {
                     drawArc(

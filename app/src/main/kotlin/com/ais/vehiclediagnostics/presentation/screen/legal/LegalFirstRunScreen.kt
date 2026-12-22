@@ -47,6 +47,7 @@ import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.floorReflection
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
@@ -89,11 +90,11 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                         Offset(cx+(r2*cos(a)).toFloat(), cy+(r2*sin(a)*(arcH/arcW)).toFloat()), strokeWidth=1f)
                 }
             }
-            MiniTachEmblem(modifier = Modifier.size(64.dp))
+            MiniTachEmblem(modifier = Modifier.size(64.dp).staggerIn(0))
             Spacer(Modifier.height(14.dp))
             Text(
                 text = "Before you start",
-                style = CosmicCardTitleStyle.copy(fontSize = 26.sp, color = Color.White)
+                style = CosmicCardTitleStyle.copy(fontSize = 26.sp, color = Color.White), modifier = Modifier.staggerIn(1)
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -112,7 +113,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .floorReflection(CosmicTokens.AccentCyan)
+                            .staggerIn(2).floorReflection(CosmicTokens.AccentCyan)
                             .clip(RoundedCornerShape(14.dp))
                             .brushedMetalGlass(CosmicTokens.AccentCyan, 14.dp)
                             .padding(18.dp),
@@ -184,7 +185,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
 
             Spacer(Modifier.height(16.dp))
             Box(
-                modifier = Modifier
+                modifier = Modifier.staggerIn(3)
                     .fillMaxWidth()
                     .height(54.dp)
                     .clip(CircleShape)

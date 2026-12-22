@@ -230,6 +230,10 @@ fun DashboardScreen(
     var returnModule by remember { mutableStateOf<HomeModule?>(null) }
     // One continuous 350-400ms choreography: a single progress drives carousel
     // shrink-to-dock, slab rise, pill fade and arc sweep. No layout swap, no cuts.
+    var homeArrived by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { homeArrived = true }
+    val homeArrival by animateFloatAsState(if (homeArrived) 1f else 0f,
+        spring(dampingRatio = 0.82f, stiffness = 260f), label = "home_arrival")
     val orionProgress by animateFloatAsState(
         targetValue = if (isOrionExpanded) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
@@ -493,8 +497,8 @@ fun DashboardScreen(
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     val dockScale = 1f + (0.72f - 1f) * p
                                     val sc = dockScale * (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
-                                    translationX = offset * stepPx; scaleX = sc; scaleY = sc
-                                    alpha = if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
+                                    translationX = offset * stepPx; translationY = (1f - homeArrival) * 64f; scaleX = sc * (0.94f + 0.06f * homeArrival); scaleY = sc * (0.94f + 0.06f * homeArrival)
+                                    alpha = (if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)) * homeArrival
                                     rotationY = (-offset * 22f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
                                 }
                                 .clickable(
