@@ -328,6 +328,118 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(10.dp))
 
+        // ── ORION memory (VIN threads, local only) ───────────────────
+        SettingsRow(
+            title = "ORION memory",
+            detail = "Per-VIN chat + saved facts, on this phone",
+            color = SettingsSilver,
+            expanded = expanded == "orion-memory",
+            onToggle = { toggle("orion-memory") }
+        ) {
+            val memStore = remember {
+                com.ais.vehiclediagnostics.data.local.LocalStore(context) }
+            var memTick by remember { mutableStateOf(0) }
+            var selectedThread by remember {
+                mutableStateOf(memStore.activeOrionThreadKey()) }
+            var newFact by remember { mutableStateOf("") }
+            var confirmWipe by remember { mutableStateOf(false) }
+            // Re-read on every change tick.
+            val threads = remember(memTick) { memStore.getOrionThreadKeys() }
+            val facts = remember(memTick, selectedThread) {
+                memStore.getOrionFacts(selectedThread) }
+            Text("Threads attach to the active VIN. No car = General. " +
+                "Stored on this phone only.",
+                color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            threads.forEach { key ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (key == selectedThread)
+                        SettingsSilver.copy(alpha = 0.16f)
+                        else Color.White.copy(alpha = 0.04f))
+                    .clickable { selectedThread = key; confirmWipe = false }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (key == "GENERAL") "General" else key,
+                        color = CosmicTokens.TextPrimary, fontSize = 13.sp,
+                        modifier = Modifier.weight(1f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    if (key == memStore.activeOrionThreadKey())
+                        Text("active", color = SettingsSilver, fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            if (facts.isEmpty()) {
+                Text("No saved facts for this thread yet. Say " +
+                    "\"remember ...\" to ORION, or add one below.",
+                    color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+            }
+            facts.forEach { fact ->
+                var editing by remember(fact.id, memTick) {
+                    mutableStateOf(fact.value) }
+                Text(fact.label, color = SettingsSilver, fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = editing,
+                        onValueChange = { editing = it },
+                        singleLine = false,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp))
+                    SettingsAction("Save") {
+                        memStore.saveOrionFact(fact.copy(value = editing.trim()))
+                        memTick++
+                    }
+                    SettingsAction("Delete", Color(0xFFF87171)) {
+                        memStore.deleteOrionFact(selectedThread, fact.id)
+                        memTick++
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = newFact,
+                    onValueChange = { newFact = it },
+                    placeholder = { Text("Add a fact", fontSize = 13.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(50))
+                SettingsAction("Add") {
+                    if (newFact.isNotBlank()) {
+                        memStore.saveOrionFact(
+                            com.ais.vehiclediagnostics.data.local.OrionMemoryFact(
+                                id = "note-" + System.currentTimeMillis(),
+                                threadKey = selectedThread,
+                                label = "Note", value = newFact.trim()))
+                        newFact = ""; memTick++
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (!confirmWipe) {
+                SettingsAction("Wipe this thread", Color(0xFFF87171)) {
+                    confirmWipe = true }
+            } else {
+                Text("Wipe chat + facts for " +
+                    (if (selectedThread == "GENERAL") "General" else selectedThread) +
+                    "? Other cars stay.",
+                    color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsAction("Yes, wipe", Color(0xFFF87171)) {
+                        memStore.wipeOrionThread(selectedThread)
+                        confirmWipe = false; memTick++
+                    }
+                    SettingsAction("Cancel") { confirmWipe = false }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
         SettingsGroup("Legal & About")
         // ── Legal ─────────────────────────────────────────────────────
         SettingsRow(

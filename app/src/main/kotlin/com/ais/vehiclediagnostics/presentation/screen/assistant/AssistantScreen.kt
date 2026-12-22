@@ -337,8 +337,78 @@ fun AssistantScreen(
             // fills this area instead of a lone greeting bubble.
             // ONE ORION chat everywhere: same history, same bubbles,
             // same bottom talk bar — no separate empty-state screen.
+            // Chat search: filters + jump + highlight, this thread.
+            var searchQuery by remember { mutableStateOf("") }
+            var searchFilter by remember { mutableStateOf("All") }
+            var matchPos by remember { mutableIntStateOf(0) }
+            val dtcRegex = remember { Regex("\\b[PCBU][0-9]{4}\\b", RegexOption.IGNORE_CASE) }
+            val matches = remember(state.messages, searchQuery, searchFilter) {
+                val q = searchQuery.trim()
+                state.messages.filter { m ->
+                    val filterOk = when (searchFilter) {
+                        "You" -> m.role == com.ais.vehiclediagnostics.data.ai.MessageRole.USER
+                        "ORION" -> m.role == com.ais.vehiclediagnostics.data.ai.MessageRole.ASSISTANT
+                        "Codes" -> dtcRegex.containsMatchIn(m.content)
+                        "Media" -> m.attachments.isNotEmpty() ||
+                            m.imageUrls.isNotEmpty() || m.videoUrls.isNotEmpty()
+                        else -> true
+                    }
+                    filterOk && (q.isEmpty() || m.content.contains(q, true) ||
+                        m.cards.any { it.title.contains(q, true) || it.body.contains(q, true) } ||
+                        m.attachments.any { it.name.contains(q, true) })
+                }
+            }
+            val focusId = if (searchQuery.isBlank() && searchFilter == "All") null
+                else matches.getOrNull(
+                    if (matches.isEmpty()) 0 else matchPos.mod(matches.size))?.id
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it; matchPos = 0 },
+                        placeholder = { Text("Search this chat", fontSize = 13.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(50)
+                    )
+                    Text(
+                        if (matches.isEmpty()) "0" else
+                            (matchPos.mod(matches.size) + 1).toString() + "/" + matches.size,
+                        color = Color.White, fontSize = 12.sp)
+                    Box(Modifier.size(48.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable { if (matches.isNotEmpty()) matchPos-- },
+                        contentAlignment = Alignment.Center) {
+                        Text("‹", color = Color.White, fontSize = 20.sp) }
+                    Box(Modifier.size(48.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable { if (matches.isNotEmpty()) matchPos++ },
+                        contentAlignment = Alignment.Center) {
+                        Text("›", color = Color.White, fontSize = 20.sp) }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState())
+                    .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("All", "You", "ORION", "Codes", "Media").forEach { f ->
+                        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50))
+                            .background(if (searchFilter == f)
+                                Color(0xFF38BDF8).copy(alpha = 0.25f)
+                                else Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f),
+                                RoundedCornerShape(50))
+                            .clickable { searchFilter = f; matchPos = 0 }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(f, color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
             ChatHistory(
                 messages = state.messages,
+                highlightQuery = searchQuery,
+                focusMessageId = focusId,
                 isTyping = state.isTyping,
                 modifier = Modifier.weight(1f),
                 onOrionAction = { viewModel.onOrionAction(it) },

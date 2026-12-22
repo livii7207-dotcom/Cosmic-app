@@ -264,12 +264,15 @@ class AssistantViewModel @Inject constructor(
         // unconditionally, wiping a typed message that arrived via
         // the home sheet before this coroutine ran — leaving only the
         // greeting and endless thinking dots.
-        val restored = loadSavedChat()
+        val threadKey = localStore.activeOrionThreadKey()
+        refreshAutoFacts(threadKey)
+        val restored = loadSavedChat(threadKey)
         _uiState.update { state ->
             when {
                 state.messages.isNotEmpty() -> state
-                restored.isNotEmpty() -> state.copy(messages = restored)
+                restored.isNotEmpty() -> state.copy(messages = restored, threadKey = threadKey)
                 else -> state.copy(
+                    threadKey = threadKey,
                     messages = listOf(
                         ChatMessage(
                             MessageRole.ASSISTANT,
@@ -281,15 +284,71 @@ class AssistantViewModel @Inject constructor(
         }
         // Persist every change so leaving/restarting keeps the chat.
         viewModelScope.launch {
-            _uiState.map { it.messages }.distinctUntilChanged().collect { msgs ->
-                saveChat(msgs)
-            }
+            _uiState.map { it.threadKey to it.messages }.distinctUntilChanged()
+                .collect { (key, msgs) -> saveChat(key, msgs) }
         }
         }
     }
 
-    private fun loadSavedChat(): List<ChatMessage> = runCatching {
-        val json = localStore.getOrionChatJson() ?: return emptyList()
+
+    /** Auto facts from real local data only — never invented. */
+    private fun refreshAutoFacts(threadKey: String) {
+        runCatching {
+            localStore.getLastAdapter()?.name?.takeIf { it.isNotBlank() }?.let { name ->
+                localStore.saveOrionFact(com.ais.vehiclediagnostics.data.local.OrionMemoryFact(
+                    id = "auto-adapter", threadKey = threadKey,
+                    label = "Preferred adapter", value = name))
+            }
+            if (threadKey != "GENERAL") {
+                val keys = localStore.getSavedKeys().count {
+                    it.vin.equals(threadKey, ignoreCase = true) }
+                if (keys > 0) localStore.saveOrionFact(
+                    com.ais.vehiclediagnostics.data.local.OrionMemoryFact(
+                        id = "auto-key-count", threadKey = threadKey,
+                        label = "Saved keys", value = keys.toString()))
+                localStore.getReports().firstOrNull {
+                    it.vin.equals(threadKey, ignoreCase = true)
+                }?.let { report ->
+                    if (report.codes.isNotEmpty()) localStore.saveOrionFact(
+                        com.ais.vehiclediagnostics.data.local.OrionMemoryFact(
+                            id = "auto-last-dtcs", threadKey = threadKey,
+                            label = "Last DTCs",
+                            value = report.codes.joinToString(", ")))
+                }
+            }
+        }
+    }
+
+    /** Switch to the active car's thread when the VIN changes. */
+    fun refreshThread() {
+        val key = localStore.activeOrionThreadKey()
+        if (key == _uiState.value.threadKey) return
+        refreshAutoFacts(key)
+        val restored = loadSavedChat(key)
+        _uiState.update { state ->
+            state.copy(
+                threadKey = key,
+                messages = restored.ifEmpty {
+                    listOf(ChatMessage(MessageRole.ASSISTANT,
+                        "New thread for this car. Ask me anything — " +
+                            "I'll remember it under this VIN."))
+                }
+            )
+        }
+    }
+
+    private fun memoryPrefix(): String {
+        val facts = runCatching {
+            localStore.getOrionFacts(_uiState.value.threadKey)
+        }.getOrDefault(emptyList())
+        if (facts.isEmpty()) return ""
+        return "[ORION memory for " + _uiState.value.threadKey + ": " +
+            facts.take(12).joinToString("; ") { it.label + " = " + it.value } +
+            "]\n\n"
+    }
+
+    private fun loadSavedChat(threadKey: String): List<ChatMessage> = runCatching {
+        val json = localStore.getOrionChatJson(threadKey) ?: return emptyList()
         val arr = org.json.JSONArray(json)
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
@@ -347,7 +406,7 @@ class AssistantViewModel @Inject constructor(
         }.filter { it.content.isNotBlank() || it.cards.isNotEmpty() || it.attachments.isNotEmpty() }
     }.getOrDefault(emptyList())
 
-    private fun saveChat(msgs: List<ChatMessage>) {
+    private fun saveChat(threadKey: String, msgs: List<ChatMessage>) {
         runCatching {
             val arr = org.json.JSONArray()
             msgs.takeLast(50).forEach { m ->
@@ -392,7 +451,7 @@ class AssistantViewModel @Inject constructor(
                         .put("attachments", attachments)
                 )
             }
-            localStore.putOrionChatJson(arr.toString())
+            localStore.putOrionChatJson(threadKey, arr.toString())
         }
     }
 
@@ -403,6 +462,27 @@ class AssistantViewModel @Inject constructor(
     fun sendMessage(overrideText: String? = null, voiceTurn: Boolean = false) {
         val text = (overrideText ?: _uiState.value.inputText).trim()
         if (text.isBlank()) return
+        refreshThread()
+        // "Remember ..." saves an editable fact to this VIN thread.
+        if (text.startsWith("remember ", ignoreCase = true)) {
+            val note = text.drop(9).trim().trimEnd('.')
+            if (note.isNotBlank()) {
+                localStore.saveOrionFact(
+                    com.ais.vehiclediagnostics.data.local.OrionMemoryFact(
+                        id = "note-" + System.currentTimeMillis(),
+                        threadKey = _uiState.value.threadKey,
+                        label = "Note", value = note))
+                _uiState.update { state -> state.copy(
+                    inputText = "", isTyping = false,
+                    messages = state.messages +
+                        ChatMessage(MessageRole.USER, text) +
+                        ChatMessage(MessageRole.ASSISTANT,
+                            "Saved to this car's memory: " + note +
+                                ". Edit or delete it in Settings, ORION memory."))
+                }
+                return
+            }
+        }
 
         // Show the user's message in the chat immediately. It used to
         // be appended only together with ORION's reply, so a typed
@@ -435,7 +515,7 @@ class AssistantViewModel @Inject constructor(
                     "acknowledge what she said in one short sentence, " +
                     "then reply naturally. Keep it conversational.]\n\n"
             } else ""
-            val messageForAI = voicePrefix + if (metrics.isNotEmpty()) {
+            val messageForAI = memoryPrefix() + voicePrefix + if (metrics.isNotEmpty()) {
                 val prefix = "[Live OBD: ${metrics.entries.joinToString(", ") { "${it.key}: ${it.value}" }}]"
                 "$prefix\n\n$text"
             } else text

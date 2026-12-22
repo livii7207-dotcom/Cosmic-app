@@ -85,6 +85,15 @@ data class SavedReport(
 )
 
 /** Last adapter that connected successfully, for auto-connect. */
+/** One editable ORION memory fact, scoped to a VIN thread (or GENERAL). */
+data class OrionMemoryFact(
+    val id: String,
+    val threadKey: String,
+    val label: String,
+    val value: String,
+    val updatedAt: Long = 0L
+)
+
 data class LastAdapter(
     /** CLASSIC, BLE, WIFI or USB. */
     val type: String,
@@ -123,6 +132,10 @@ class LocalStore @Inject constructor(
         private const val KEY_LAST_ADAPTER = "last_adapter"
         private const val KEY_REPORTS = "saved_reports"
         private const val KEY_ORION_CHAT = "orion_chat_json"
+        private const val KEY_ORION_CHAT_PREFIX = "orion_chat_thread_"
+        private const val KEY_ORION_FACTS_PREFIX = "orion_facts_"
+        private const val KEY_ORION_THREADS = "orion_thread_keys"
+        const val ORION_GENERAL_THREAD = "GENERAL"
         const val MAX_REPORTS = 50
         const val MAX_TRIPS = 100
         /** Bump when the legal text changes — users must accept again. */
@@ -250,6 +263,82 @@ class LocalStore @Inject constructor(
     fun getOrionChatJson(): String? = prefs.getString(KEY_ORION_CHAT, null)
     fun putOrionChatJson(json: String) {
         prefs.edit().putString(KEY_ORION_CHAT, json).apply()
+    }
+
+    // ── ORION VIN-scoped memory (local-first, on-device only) ──
+    // Threads attach to the active VIN; no car = GENERAL thread.
+    // Legacy single chat migrates into GENERAL on first read.
+
+    fun orionThreadKey(vin: String?): String {
+        val clean = vin?.trim()?.uppercase().orEmpty()
+        return if (clean.length == 17) clean else ORION_GENERAL_THREAD
+    }
+
+    fun activeOrionThreadKey(): String =
+        orionThreadKey(getActiveProfile()?.vin)
+
+    fun getOrionThreadKeys(): List<String> {
+        val stored = readList<String>(KEY_ORION_THREADS,
+            object : TypeToken<List<String>>() {}.type)
+            .mapNotNull { it?.trim()?.uppercase()?.takeIf { k -> k.isNotEmpty() } }
+        return (listOf(ORION_GENERAL_THREAD) + stored).distinct()
+    }
+
+    private fun registerOrionThread(key: String) {
+        val keys = getOrionThreadKeys()
+        if (key !in keys) writeList(KEY_ORION_THREADS, keys + key)
+    }
+
+    fun getOrionChatJson(threadKey: String): String? {
+        val key = orionThreadKey(threadKey)
+        prefs.getString(KEY_ORION_CHAT_PREFIX + key, null)?.let { return it }
+        if (key == ORION_GENERAL_THREAD) return getOrionChatJson()
+        return null
+    }
+
+    fun putOrionChatJson(threadKey: String, json: String) {
+        val key = orionThreadKey(threadKey)
+        registerOrionThread(key)
+        prefs.edit().putString(KEY_ORION_CHAT_PREFIX + key, json).apply()
+    }
+
+    fun getOrionFacts(threadKey: String): List<OrionMemoryFact> {
+        val key = orionThreadKey(threadKey)
+        return readList<OrionMemoryFact>(KEY_ORION_FACTS_PREFIX + key,
+            object : TypeToken<List<OrionMemoryFact>>() {}.type)
+            .map { fact -> fact.copy(
+                id = fact.id ?: "", threadKey = key,
+                label = fact.label ?: "", value = fact.value ?: ""
+            ) }
+            .filter { it.id.isNotBlank() && it.value.isNotBlank() }
+            .sortedByDescending { it.updatedAt }
+    }
+
+    fun saveOrionFact(fact: OrionMemoryFact) {
+        val key = orionThreadKey(fact.threadKey)
+        registerOrionThread(key)
+        val clean = fact.copy(threadKey = key,
+            updatedAt = System.currentTimeMillis())
+        writeList(KEY_ORION_FACTS_PREFIX + key,
+            getOrionFacts(key).filter { it.id != clean.id } + clean)
+    }
+
+    fun deleteOrionFact(threadKey: String, factId: String) {
+        val key = orionThreadKey(threadKey)
+        writeList(KEY_ORION_FACTS_PREFIX + key,
+            getOrionFacts(key).filter { it.id != factId })
+    }
+
+    /** Wipe one thread's chat + facts; other cars untouched. */
+    fun wipeOrionThread(threadKey: String) {
+        val key = orionThreadKey(threadKey)
+        val edit = prefs.edit()
+            .remove(KEY_ORION_CHAT_PREFIX + key)
+            .remove(KEY_ORION_FACTS_PREFIX + key)
+        if (key == ORION_GENERAL_THREAD) edit.remove(KEY_ORION_CHAT)
+        edit.apply()
+        writeList(KEY_ORION_THREADS,
+            getOrionThreadKeys().filter { it != key })
     }
 
     fun getCachedVinDecode(vin: String): String? =

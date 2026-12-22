@@ -59,7 +59,9 @@ fun ChatHistory(
     isSpeaking: Boolean = false,
     onListen: (ChatMessage) -> Unit = {},
     onSave: (ChatMessage) -> Unit = {},
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    highlightQuery: String = "",
+    focusMessageId: String? = null
 ) {
     if (messages.isEmpty()) {
         Box(
@@ -82,6 +84,13 @@ fun ChatHistory(
             ?.timestamp
         val listState = rememberLazyListState()
         val scope = rememberCoroutineScope()
+        // Search jump: reversed list, newest first.
+        LaunchedEffect(focusMessageId, messages.size) {
+            val id = focusMessageId ?: return@LaunchedEffect
+            val reversed = messages.reversed().distinctBy { it.id }
+            val idx = reversed.indexOfFirst { it.id == id }
+            if (idx >= 0) listState.animateScrollToItem(idx)
+        }
         Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -110,6 +119,8 @@ fun ChatHistory(
                     onSave = { onSave(message) },
                     onRetry = onRetry,
                     streamText = message.timestamp == streamingTimestamp,
+                    highlightQuery = highlightQuery,
+                    focused = message.id == focusMessageId,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(280, easing = EaseOutCubic),
                         placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
@@ -140,7 +151,9 @@ fun ChatBubble(
     isSpeakingThis: Boolean = false,
     onListen: () -> Unit = {},
     onSave: () -> Unit = {},
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    highlightQuery: String = "",
+    focused: Boolean = false
 ) {
     val isUser = message.role == MessageRole.USER
     val shape = RoundedCornerShape(
@@ -193,7 +206,7 @@ fun ChatBubble(
                     )
                 )
                 .border(
-                    1.dp,
+                    if (focused) 2.dp else 1.dp,
                     Brush.linearGradient(
                         if (isUser) listOf(BubbleCyan, BubbleViolet)
                         else listOf(BubbleViolet, BubbleCyan)
@@ -204,7 +217,7 @@ fun ChatBubble(
         ) {
             Column {
                 Text(
-                    text = displayedText,
+                    text = highlightedText(displayedText, highlightQuery),
                     color = CosmicColors.textPrimary,
                     style = MaterialTheme.typography.bodyMedium,
                     fontSize = 14.sp,
@@ -672,4 +685,28 @@ private fun decodeSampledFile(path: String, maxSide: Int): Bitmap? {
     }
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     return BitmapFactory.decodeFile(path, opts)
+}
+
+
+private fun highlightedText(
+    text: String,
+    query: String
+): androidx.compose.ui.text.AnnotatedString {
+    val q = query.trim()
+    if (q.isEmpty()) return androidx.compose.ui.text.AnnotatedString(text)
+    val builder = androidx.compose.ui.text.AnnotatedString.Builder()
+    var start = 0
+    while (true) {
+        val idx = text.indexOf(q, start, ignoreCase = true)
+        if (idx < 0) { builder.append(text.substring(start)); break }
+        builder.append(text.substring(start, idx))
+        builder.pushStyle(androidx.compose.ui.text.SpanStyle(
+            background = Color(0xFFF59E0B).copy(alpha = 0.55f),
+            color = Color.White,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+        builder.append(text.substring(idx, idx + q.length))
+        builder.pop()
+        start = idx + q.length
+    }
+    return builder.toAnnotatedString()
 }
