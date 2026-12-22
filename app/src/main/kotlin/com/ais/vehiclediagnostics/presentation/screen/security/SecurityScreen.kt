@@ -66,6 +66,7 @@ import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
 import com.ais.vehiclediagnostics.data.security.ValidatedKeyProfiles
 import com.ais.vehiclediagnostics.data.security.VehicleOem
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
+import com.ais.vehiclediagnostics.domain.model.AdapterHardwareClass
 import com.ais.vehiclediagnostics.domain.model.IgnitionState
 import com.ais.vehiclediagnostics.domain.model.ImmobilizerState
 import com.ais.vehiclediagnostics.domain.model.KeyCodeResult
@@ -277,7 +278,9 @@ fun SecurityScreen(
             onClick = { navController.navigate("onboardkey") }
         )
         Text(
-            text = "Diagnostics adapter · read-only for keys\nNeeds full-tier STN hardware (e.g. OBDLink MX+).",
+            text = if (state.adapterCapability.hardwareClass == AdapterHardwareClass.ELM327_CLONE)
+                "ELM327 clone flagged · diagnostics only, read-only for keys\nNeeds full-tier STN hardware (e.g. OBDLink MX+)."
+            else "Diagnostics adapter · read-only for keys\nNeeds full-tier STN hardware (e.g. OBDLink MX+).",
             color = Color(0xFF94A3B8),
             fontSize = 12.sp,
             lineHeight = 17.sp,

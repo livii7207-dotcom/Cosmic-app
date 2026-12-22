@@ -216,6 +216,7 @@ fun DashboardScreen(
     var lastExpandedModule by remember { mutableStateOf<HomeModule?>(null) }
     var isOrionExpanded by remember { mutableStateOf(false) }
     var voiceStartSignal by remember { mutableStateOf(0) }
+    var orionContextModule by remember { mutableStateOf<HomeModule?>(null) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
 
@@ -519,7 +520,7 @@ fun DashboardScreen(
                                     indication = null
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context)
-                                    isOrionExpanded = false
+                                    centreOnModule(module); isOrionExpanded = false
                                 }
                         )
                     }
@@ -554,7 +555,7 @@ fun DashboardScreen(
                         Box(Modifier.weight(1f)) {
                             AssistantScreen(
                                 navController=navController, embedded=true, voiceStartSignal=voiceStartSignal,
-                                contextChips = when (activeHudModule) {
+                                contextChips = when (orionContextModule ?: activeHudModule) {
                                     HomeModule.SCAN -> listOf(dtcNow.firstOrNull()?.let { "Explain ${it.code}" } ?: "Run a full scan", "Is it safe to drive?", "Save snapshot before clearing")
                                     HomeModule.CONNECT -> listOf("Pair my adapter", "Where is my OBD-II port?", "Adapter not connecting")
                                     HomeModule.PROGRAM_KEY -> listOf("Can my car add a key?", "Check battery before key programming", "Add a key yourself")
@@ -590,7 +591,7 @@ fun DashboardScreen(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { expandedModule = null }
+                        onClick = { expandedModule?.let { centreOnModule(it) }; expandedModule = null }
                     )
             )
         }
@@ -610,7 +611,7 @@ fun DashboardScreen(
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
                 accentColor = if (module == HomeModule.SCAN) activeAccent else module.accent,
-                onDismiss = { expandedModule = null },
+                onDismiss = { centreOnModule(module); expandedModule = null },
                 modifier = Modifier.fillMaxSize()
             ) {
                 CompositionLocalProvider(LocalEmbeddedModule provides true) {
@@ -630,12 +631,12 @@ fun DashboardScreen(
         if (!isOrionExpanded) {
             AutomotiveIntelCapsule(
                 onClick = {
-                    expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
+                    orionContextModule = expandedModule ?: modules[snappedIndex]; orionContextModule = expandedModule ?: modules[snappedIndex]; expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
                     isOrionExpanded = true
                 },
-                onMicClick = { expandedModule=null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context); isOrionExpanded=true; voiceStartSignal++ },
+                onMicClick = { orionContextModule = expandedModule ?: modules[snappedIndex]; expandedModule=null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context); isOrionExpanded=true; voiceStartSignal++ },
                 onSwipeUp = {
-                    expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
+                    orionContextModule = expandedModule ?: modules[snappedIndex]; orionContextModule = expandedModule ?: modules[snappedIndex]; expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
                     isOrionExpanded = true
                 },
                 modifier = Modifier
