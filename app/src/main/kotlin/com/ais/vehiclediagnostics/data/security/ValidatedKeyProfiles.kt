@@ -95,7 +95,10 @@ object ValidatedKeyProfiles {
             path = KeyProgrammingPath.OBD_SECURITY_ACCESS_THEN_ONBOARD,
             onboardProcedureIds = listOf("gm-add-key", "gm-30min-relearn"),
             summary = "GM: OBD security access with the in-code GM math, " +
-                "then the GM onboard add-key steps. Turn-key PASS-Key III / III+ only.",
+                "then the GM onboard add-key steps. Turn-key PASS-Key III / III+ only. " +
+                "Push-button PEPS enrollment is not in code: documented GM fob learning " +
+                "runs through scan-tool/SPS online security authorization (and 2020+ " +
+                "CAN FD); Cosmic has no SPS authorization and invents no routine.",
             evidence = "BuiltInKnowns GM documented seed/key pairs + " +
                 "OnboardKeyProcedures gm-add-key / gm-30min-relearn, both already in code. " +
                 "Not yet proven on a real car in Cosmic."
@@ -105,7 +108,11 @@ object ValidatedKeyProfiles {
             path = KeyProgrammingPath.ONBOARD,
             onboardProcedureIds = listOf("ford-add-key", "ford-intelligent-access"),
             summary = "Ford/Lincoln: onboard spare-key procedure already in code " +
-                "(two working keys for turn-key; backup-slot procedure for push-button).",
+                "(two working keys for turn-key; backup-slot procedure for push-button). " +
+                "OBD PATS enrollment is not in code: documented Ford security access is " +
+                "either a vehicle-enforced ~10-minute timed access or coded access " +
+                "(outcode -> incode from an authorized generator); Cosmic has neither " +
+                "the incode algorithm nor a documented routine ID, so it invents none.",
             evidence = "OnboardKeyProcedures ford-add-key / ford-intelligent-access, already in code."
         ),
         InCodeKeyProcedure(
@@ -113,7 +120,10 @@ object ValidatedKeyProfiles {
             path = KeyProgrammingPath.ONBOARD,
             onboardProcedureIds = listOf("chrysler-add-key"),
             summary = "Chrysler/Dodge/Jeep/Ram: Customer Key Programming onboard " +
-                "procedure already in code (two working keys, turn-key Sentry Key).",
+                "procedure already in code (two working keys, turn-key Sentry Key). " +
+                "OBD enrollment is not in code: SKIM/SKREEM/WIN programming requires " +
+                "the vehicle-specific PIN from a credentialed lookup; Cosmic has no " +
+                "PIN source and guesses none. Push-button/RFH cars have no onboard path.",
             evidence = "OnboardKeyProcedures chrysler-add-key, already in code."
         ),
         InCodeKeyProcedure(
@@ -121,7 +131,10 @@ object ValidatedKeyProfiles {
             path = KeyProgrammingPath.ONBOARD,
             onboardProcedureIds = listOf("mazda-add-key", "ford-add-key"),
             summary = "Mazda: onboard PATS-style spare-key procedure already in code " +
-                "(two working keys, turn-key).",
+                "(two working keys, turn-key). OBD enrollment is not in code: " +
+                "PATS-era Mazdas need a rolling outcode answered by a matching incode " +
+                "from an authorized generator, newer cars a PIN/online authorization; " +
+                "Cosmic has neither and invents none. Push-button Mazdas: no onboard path.",
             evidence = "OnboardKeyProcedures mazda-add-key, already in code."
         )
     )

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.*
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
+import com.ais.vehiclediagnostics.domain.model.AdapterCompatibility
 import com.ais.vehiclediagnostics.domain.model.AdapterHardwareClass
 import com.ais.vehiclediagnostics.domain.model.AdapterTier
 import com.ais.vehiclediagnostics.domain.model.OBDProtocol
@@ -140,10 +141,30 @@ class UsbOBDManager @Inject constructor(
             writeEndpoint = outEp
             currentDevice = device
 
-            // Configure serial port (common settings: 38400 baud, 8N1)
-            configureSerialPort(connection, device)
+            // OBDLink EX (STN2230/31/32) is a USB STN adapter whose
+            // documented default baud is 115200 (OBDLink Family
+            // Reference Manual: USB OBDLink adapters 115200 bps).
+            // Probe for it by evidence — ATI/ST I identity — before
+            // falling back to the generic 38400 USB-cable setup. A
+            // plain FTDI cable never gets Full from its bridge chip.
+            val exIdentity = probeObdLinkEx(connection, device, inEp, outEp)
+            if (exIdentity == null) configureSerialPort(connection, device)
 
-            val capability = AdapterCapability(
+            val capability = if (exIdentity != null) AdapterCapability(
+                tier = AdapterTier.FULL,
+                supportsIsoTp = true,
+                supportsUds = true,
+                supportsMultiModule = true,
+                supportsFastLiveData = true,
+                adapterName = "OBDLink EX",
+                firmwareVersion = exIdentity,
+                maxProtocol = OBDProtocol.ISO_15765_4_CAN_11BIT_500K,
+                compatibility = AdapterCompatibility.FULL,
+                compatibilityNote = AdapterCompatibilityCatalog.noteFor(
+                    AdapterCompatibility.FULL
+                ) + " Connected over USB (STN2230, MS-CAN/HS-CAN).",
+                hardwareClass = AdapterHardwareClass.STN_OBDLINK
+            ) else AdapterCapability(
                 tier = AdapterTier.MID, // USB cables generally higher quality
                 supportsIsoTp = true,
                 supportsMultiModule = true,
@@ -163,6 +184,64 @@ class UsbOBDManager @Inject constructor(
         } catch (e: Exception) {
             _connectionState.value = ConnectionState.Error("USB connection failed: ${e.message}")
         }
+    }
+
+    /**
+     * Returns the EX identity string if this USB device answers as
+     * an OBDLink EX / STN223x at its documented 115200 baud, else
+     * null (caller then runs the generic 38400 setup). FTDI only:
+     * the EX presents through an FTDI bridge. Identity comes from
+     * the adapter's own ATI / ST I replies, never the USB name.
+     */
+    private fun probeObdLinkEx(
+        connection: UsbDeviceConnection,
+        device: UsbDevice,
+        inEp: UsbEndpoint,
+        outEp: UsbEndpoint
+    ): String? {
+        if (device.vendorId != 0x0403) return null
+        return try {
+            configureFtdi(connection, baudDivisor = 0x001A) // 115200
+            val ati = rawUsbCommand(connection, inEp, outEp, "ATI")
+            val sti = rawUsbCommand(connection, inEp, outEp, "ST I")
+            val identity = "$ati $sti"
+            val isEx = identity.contains("OBDLink EX", ignoreCase = true) ||
+                identity.contains("STN2230", ignoreCase = true) ||
+                identity.contains("STN2231", ignoreCase = true) ||
+                identity.contains("STN2232", ignoreCase = true)
+            if (isEx) identity.trim() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun rawUsbCommand(
+        connection: UsbDeviceConnection,
+        inEp: UsbEndpoint,
+        outEp: UsbEndpoint,
+        command: String
+    ): String {
+        val bytes = "$command\r".toByteArray()
+        connection.bulkTransfer(outEp, bytes, bytes.size, 500)
+        val buffer = ByteArray(4096)
+        val sb = StringBuilder()
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 700) {
+            val received = connection.bulkTransfer(inEp, buffer, buffer.size, 100)
+            if (received > 0) {
+                // FTDI prepends 2 modem-status bytes per packet.
+                val offset = if (received > 2) 2 else 0
+                sb.append(String(buffer, offset, received - offset))
+                if (sb.contains('>')) break
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun configureFtdi(connection: UsbDeviceConnection, baudDivisor: Int) {
+        connection.controlTransfer(0x40, 0x00, 0x0000, 0, null, 0, 0) // Reset
+        connection.controlTransfer(0x40, 0x03, baudDivisor, 0, null, 0, 0)
+        connection.controlTransfer(0x40, 0x04, 0x0008, 0, null, 0, 0) // 8N1
     }
 
     private fun configureSerialPort(connection: UsbDeviceConnection, device: UsbDevice) {

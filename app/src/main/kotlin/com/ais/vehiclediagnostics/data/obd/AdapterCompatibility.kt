@@ -25,7 +25,10 @@ object AdapterCompatibilityCatalog {
     /** Fully compatible (best choice) — everything the app needs. */
     val fullAdapters: List<String> = listOf(
         "OBDLink MX+ (Bluetooth + BLE)",
-        "OBDLink LX (Bluetooth classic only)"
+        "OBDLink LX (Bluetooth classic only)",
+        // STN2230/2231/2232 silicon, USB, MS-CAN + HS-CAN electronic
+        // switching (OBDLink Family Reference Manual; scantool.net).
+        "OBDLink EX (USB, STN2230)"
     )
 
     /** Compatible for diagnostics only — not stable enough for programming. */
@@ -54,6 +57,13 @@ object AdapterCompatibilityCatalog {
         return when {
             text.contains("MX+", ignoreCase = true) -> AdapterCompatibility.FULL
             text.contains("OBDLink LX", ignoreCase = true) -> AdapterCompatibility.FULL
+            // EX identity must be explicit: model name or its STN chip
+            // id from ST I. A generic OBDLink/FTDI cable is not an EX.
+            text.contains("OBDLink EX", ignoreCase = true) ||
+                text.contains("STN2230", ignoreCase = true) ||
+                text.contains("STN2231", ignoreCase = true) ||
+                text.contains("STN2232", ignoreCase = true) ->
+                AdapterCompatibility.FULL
             text.contains("OBDLink", ignoreCase = true) -> AdapterCompatibility.DIAGNOSTICS_ONLY
             text.contains("vLinker", ignoreCase = true) -> AdapterCompatibility.DIAGNOSTICS_ONLY
             text.contains("Vgate", ignoreCase = true) ||
@@ -83,12 +93,12 @@ object AdapterCompatibilityCatalog {
             "Fully compatible — key programming, UDS and stable ISO-TP."
         AdapterCompatibility.DIAGNOSTICS_ONLY ->
             "Diagnostics only — live data, DTCs and VIN reads work, but key " +
-                "programming needs a Full adapter (OBDLink LX or MX+)."
+                "programming needs a Full adapter (OBDLink LX, MX+ or EX)."
         AdapterCompatibility.NOT_COMPATIBLE ->
             "Not compatible — this adapter breaks ISO-TP multi-frame, VIN " +
-                "reads and UDS. Use an OBDLink LX or MX+ instead."
+                "reads and UDS. Use an OBDLink LX, MX+ or EX instead."
         AdapterCompatibility.UNKNOWN ->
             "Unverified adapter — treated as basic. Key programming is " +
-                "disabled until a known Full adapter (OBDLink LX / MX+) is connected."
+                "disabled until a known Full adapter (OBDLink LX / MX+ / EX) is connected."
     }
 }

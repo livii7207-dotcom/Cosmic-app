@@ -238,7 +238,7 @@ class ImmobilizerWorkflows @Inject constructor(
         return when (context.workflowName) {
             WorkflowNames.KEY_PROGRAMMING -> listOf(
                 "You are about to program a key for ${context.vehicle.vin.ifBlank { "this vehicle" }}.",
-                "Only proceed with a blank key / fob for this vehicle. A credit is spent only if the key programs successfully."
+                "Only proceed with a blank key / fob for this vehicle. Free test mode: no charge and no credit is spent, success or failure."
             ) + listOfNotNull(
                 ValidatedKeyProfiles.procedureFor(
                     OemSeedKeyCalculator.detectFromVin(context.vehicle.vin)

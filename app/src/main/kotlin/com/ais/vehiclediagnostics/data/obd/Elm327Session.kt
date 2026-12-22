@@ -90,6 +90,8 @@ class Elm327Session(private val adapter: ObdAdapter) {
             deviceInfo.contains("OBDLink LX", ignoreCase = true) ||
                 (deviceName?.contains("LX", ignoreCase = true) == true &&
                     deviceInfo.contains("OBDLink", ignoreCase = true)) -> "OBDLink LX"
+            deviceInfo.contains("OBDLink EX", ignoreCase = true) ||
+                stnInfo.contains("STN223", ignoreCase = true) -> "OBDLink EX"
             deviceInfo.contains("OBDLink", ignoreCase = true) -> "OBDLink"
             deviceInfo.contains("vLinker", ignoreCase = true) -> "vLinker"
             deviceInfo.contains("Vgate", ignoreCase = true) ||
@@ -103,7 +105,7 @@ class Elm327Session(private val adapter: ObdAdapter) {
         }
 
         // Orion_2.pdf: compatibility decides the tier. Only the
-        // named Full adapters (OBDLink LX / MX+) get Full; Vgate,
+        // named Full adapters (OBDLink LX / MX+ / EX) get Full; Vgate,
         // UniCarScan and vLinker are diagnostics-only (MID); cheap
         // clones (v1.5 / v2.1) and unrecognised adapters are BASIC.
         val compatibility = AdapterCompatibilityCatalog.classify(
