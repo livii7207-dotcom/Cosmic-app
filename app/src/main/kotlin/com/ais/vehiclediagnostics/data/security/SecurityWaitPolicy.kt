@@ -18,11 +18,14 @@ package com.ais.vehiclediagnostics.data.security
  */
 object SecurityWaitPolicy {
 
-    /** Seconds to wait after security authorization, by OEM. */
-    fun waitSecondsForOem(oem: VehicleOem): Int = when (oem) {
-        VehicleOem.GM, VehicleOem.FORD -> 600
-        else -> 0
-    }
+    /** Seconds to wait after security authorization, by OEM.
+     *  Liv (2026-12-21): no relearn wait. The app imposes no
+     *  artificial 10-minute countdown — GM runs OBD security
+     *  access then the fast add-key swap; Ford/Chrysler/Mazda
+     *  car-learn in seconds. If a specific car itself refuses
+     *  and demands its own relearn, that run fails honestly
+     *  with no charge in free test mode. */
+    fun waitSecondsForOem(oem: VehicleOem): Int = 0
 
     /** Seconds to wait for the vehicle identified by [vin]. */
     fun waitSecondsForVin(vin: String): Int =
@@ -31,11 +34,9 @@ object SecurityWaitPolicy {
     /** Plain-English explanation shown while the countdown runs. */
     fun explanationForOem(oem: VehicleOem): String = when (oem) {
         VehicleOem.GM ->
-            "GM vehicles make you wait about 10 minutes before they'll accept a new key. " +
-                "Keep the ignition on and the adapter plugged in — the app will continue on its own."
+            "No relearn wait: GM security access runs over OBD, then the fast add-key swap."
         VehicleOem.FORD ->
-            "Ford vehicles make you wait about 10 minutes before they'll accept a new key. " +
-                "Keep the ignition on and the adapter plugged in — the app will continue on its own."
+            "No relearn wait: Ford car-learn steps take seconds with two working keys."
         else -> ""
     }
 

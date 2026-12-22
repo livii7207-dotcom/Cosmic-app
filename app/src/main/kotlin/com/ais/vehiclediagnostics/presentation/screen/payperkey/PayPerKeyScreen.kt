@@ -129,12 +129,13 @@ fun PayPerKeyScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "This runs the real key-programming workflow, not a guide, " +
-                            "for GM, Ford/Lincoln, Chrysler/Dodge/Jeep/Ram and Mazda " +
-                            "procedures in the app. It needs a Full-tier STN adapter " +
-                            "(e.g. OBDLink MX+) plugged into the car, battery 12.1V or " +
-                            "more, and the working key(s) the procedure requires. " +
-                            "Other makes stop honestly — no charge in free test mode.",
+                        "No relearn wait and no charge. GM: the app sends OBD " +
+                            "security access (10 03, 27 03, 27 04) with a Full-tier " +
+                            "STN adapter (OBDLink MX+ or LX), then the fast add-key " +
+                            "swap. Ford/Lincoln, Chrysler/Dodge/Jeep/Ram and Mazda: " +
+                            "no OBD enrollment routine is in code — the car itself " +
+                            "learns the key in seconds with the working keys required. " +
+                            "Battery 12.1V or more. Other makes stop honestly.",
                         style = MaterialTheme.typography.bodySmall,
                         color = CosmicColors.textSecondary, textAlign = TextAlign.Center
                     )
