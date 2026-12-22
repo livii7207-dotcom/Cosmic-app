@@ -148,10 +148,13 @@ private fun hudStatsFor(module: HomeModule, s: DashboardUiState): Triple<String,
     val rpm = s.liveValues[PID.ENGINE_RPM]?.value
     val dtcCount = s.scanResult?.allDTCs?.size ?: 0
     return when (module) {
-        HomeModule.SCAN -> Triple(
+        HomeModule.SCAN -> if (s.scanResult != null && !s.isLoading) Triple(
+            "SCAN COMPLETE", "$dtcCount DTCs",
+            if (volts != null && volts > 0) "${"%.1f".format(volts)}V" else "—V"
+        ) else Triple(
             when { s.isLoading -> "SCANNING"; s.isConnected -> "READY"; else -> "NOT READY" },
             "BATT: ${if (volts != null && volts > 0) "${"%.1f".format(volts)}V" else "—"}",
-            if (s.scanResult != null) "DTC: $dtcCount" else "DTC: NOT READ"
+            "DTC: NOT READ"
         )
         HomeModule.CONNECT -> Triple(
             if (s.isConnected) "CONNECTED" else "DISCONNECTED",
@@ -257,10 +260,13 @@ fun DashboardScreen(
     val activeHudModule = expandedModule ?: modules[snappedIndex]
     val faultPulse = dtcNow.isNotEmpty() || uiState.scanResult?.milOn == true
     val batteryLow = voltsNow != null && voltsNow > 0 && voltsNow < 11.8
+    val scanClear = uiState.scanResult?.let { it.dtcsRead && it.totalDTCs == 0 && it.milOn != true } == true
+    val scanCritical = uiState.scanResult?.hasCritical == true
     val activeAccent = when {
         pairFlash -> Color(0xFF10B981)
-        batteryLow -> Color(0xFFEF4444)
+        batteryLow || scanCritical -> Color(0xFFEF4444)
         faultPulse -> Color(0xFFF59E0B)
+        activeHudModule == HomeModule.SCAN && scanClear -> Color(0xFF10B981)
         isOrionExpanded && expandedModule == null -> CosmicTokens.AccentCyan
         else -> activeHudModule.accent
     }
@@ -519,11 +525,6 @@ fun DashboardScreen(
             }
         }
 
-        if (uiState.scanResult != null && expandedModule == null && !isOrionExpanded) {
-            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=86.dp, end=14.dp).size(48.dp).clip(CircleShape).background(Color.White.copy(alpha=0.10f)).border(1.dp, Color(0xFFF59E0B).copy(alpha=0.6f), CircleShape).clickable { shareHealthCard(context, uiState) }, contentAlignment=Alignment.Center) {
-                Text("⤴", color=Color.White, fontSize=20.sp)
-            }
-        }
         // Tap-outside dismiss scrim between dimmed carousel and spatial floating card
         if (expandedModule != null) {
             Box(
@@ -552,7 +553,7 @@ fun DashboardScreen(
         ) {
             val module = expandedModule ?: lastExpandedModule ?: return@AnimatedVisibility
             SpatialFloatingCard(
-                accentColor = module.accent,
+                accentColor = if (module == HomeModule.SCAN) activeAccent else module.accent,
                 onDismiss = { expandedModule = null },
                 modifier = Modifier.fillMaxSize()
             ) {

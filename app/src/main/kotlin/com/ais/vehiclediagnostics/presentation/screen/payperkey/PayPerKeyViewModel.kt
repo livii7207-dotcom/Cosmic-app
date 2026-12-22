@@ -48,7 +48,9 @@ data class PayPerKeyUiState(
     /** Null until a programming attempt actually checks coverage by VIN. */
     val vehicleCoverage: KeyCoverage? = null,
     /** True while waiting for the user to test the new key alone. */
-    val awaitingKeyTest: Boolean = false
+    val awaitingKeyTest: Boolean = false,
+    /** True only after workflow success (new key tested alone + credit spent). */
+    val keyReady: Boolean = false
 )
 
 /**
@@ -138,7 +140,7 @@ class PayPerKeyViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isWorking = true, resultMessage = null, errorMessage = null) }
+            _uiState.update { it.copy(isWorking = true, resultMessage = null, errorMessage = null, keyReady = false) }
             try {
                 // Key programming needs UDS security access, which only a
                 // Full-tier adapter supports. Fail clearly up front instead
@@ -268,7 +270,8 @@ class PayPerKeyViewModel @Inject constructor(
                             isWorking = false,
                             pendingContext = null,
                             securityWaitRemainingSeconds = 0,
-                            resultMessage = message
+                            resultMessage = message,
+                            keyReady = true
                         )
                     }
                     notifications.keyProgrammingResult(success = true, message = message)
@@ -307,6 +310,8 @@ class PayPerKeyViewModel @Inject constructor(
     fun dismissConfirmation() {
         _uiState.update { it.copy(confirmationWarnings = null, pendingContext = null) }
     }
+
+    fun dismissKeyReady() { _uiState.update { it.copy(keyReady = false) } }
 
     fun dismissMessages() {
         _uiState.update { it.copy(resultMessage = null, errorMessage = null) }

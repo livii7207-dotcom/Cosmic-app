@@ -30,7 +30,9 @@ data class DiagnosticsUiState(
     /** Multi-ECU discovery results (Orion_2.pdf), null until run. */
     val discoveredEcus: List<VehicleDiscovery.EcuDiscoveryResult>? = null,
     val isDiscovering: Boolean = false,
-    val discoveryError: String? = null
+    val discoveryError: String? = null,
+    val emissionsStatus: EmissionsStatus? = null,
+    val batteryVolts: Double? = null
 )
 
 enum class DTCTabType(val label: String) {
@@ -80,10 +82,14 @@ class DiagnosticsViewModel @Inject constructor(
                 // VIN for the mechanic summary / share text; a failure here
                 // must not fail the scan itself.
                 val vehicle = runCatching { obdRepository.fetchVehicleInfo() }.getOrNull()
+                val emissions = runCatching { obdRepository.getEmissionsStatus() }.getOrNull()
+                val volts = runCatching { obdRepository.readLiveValues(listOf(PID.CONTROL_MODULE_VOLTAGE))[PID.CONTROL_MODULE_VOLTAGE]?.value }.getOrNull()
                 _uiState.update {
                     it.copy(
                         scanResult = result,
                         vehicleInfo = vehicle ?: it.vehicleInfo,
+                        emissionsStatus = emissions ?: it.emissionsStatus,
+                        batteryVolts = volts ?: it.batteryVolts,
                         isScanning = false
                     )
                 }

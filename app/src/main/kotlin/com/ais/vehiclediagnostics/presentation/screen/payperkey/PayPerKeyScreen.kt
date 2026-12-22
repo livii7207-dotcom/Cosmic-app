@@ -25,6 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontStyle
+import com.ais.vehiclediagnostics.presentation.components.FloatingHero
+import com.ais.vehiclediagnostics.presentation.components.SlimOrbitalGaugeArc
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -381,6 +385,15 @@ fun PayPerKeyScreen(
         }
     }
 
+    if (state.keyReady) {
+        KeyReadyScreen(
+            keyTypeLabel = if (state.selectedKeyType == com.ais.vehiclediagnostics.data.security.KeyType.PUSH_START) "Smart Fob" else "Transponder Key",
+            creditsLeft = state.keyCredits,
+            onDone = { viewModel.dismissKeyReady(); navController.popBackStack() },
+            onAnother = { viewModel.dismissKeyReady() }
+        )
+    }
+
     // Orion workflow confirmation: the ViewModel builds the context
     // and warnings first; nothing is programmed until the user
     // confirms here.
@@ -448,6 +461,58 @@ fun PayPerKeyScreen(
                 }
             }
         )
+    }
+}
+
+
+@Composable
+private fun KeyReadyScreen(keyTypeLabel: String, creditsLeft: Int, onDone: () -> Unit, onAnother: () -> Unit) {
+    val emerald = Color(0xFF10B981)
+    Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        SlimOrbitalGaugeArc(hudKey = "KEY_READY", accentColor = emerald,
+            stats = Triple("KEY READY", "PAIRED: —", "VERIFIED"),
+            carouselProgress = 0f, snappedIndex = 0, moduleCount = 3, pulse = false)
+        Spacer(Modifier.height(10.dp))
+        Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF0B1118).copy(alpha = 0.92f))
+            .border(1.dp, emerald.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(44.dp).height(4.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.30f)))
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.clip(RoundedCornerShape(50)).background(emerald.copy(alpha = 0.16f))
+                .border(1.dp, emerald.copy(alpha = 0.65f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 7.dp)) {
+                Text("✓  SYNC VERIFIED", color = emerald, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Key Ready", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic)
+            Text("$keyTypeLabel · Paired & Active", color = Color(0xFFCBD5E1), fontSize = 14.sp)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.size(268.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(50))
+                    .border(3.dp, Brush.sweepGradient(listOf(emerald, Color(0xFF22D3EE), Color(0xFF8B5CF6), emerald)), RoundedCornerShape(50)))
+                FloatingHero("hero_key_ready", emerald, Modifier.fillMaxSize(0.88f), 236.dp)
+            }
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.05f))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(16.dp)) {
+                Text("✓  Immobilizer handshake verified", color = Color.White, fontSize = 15.sp)
+                Spacer(Modifier.height(12.dp))
+                Text("✓  Credit used · $creditsLeft left (success only)", color = Color.White, fontSize = 15.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(50))
+                .background(Brush.linearGradient(listOf(emerald, Color(0xFF14B8A6), Color(0xFF8B5CF6))))
+                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
+                .clickable { onDone() },
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Text("Done", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Program another key", color = Color(0xFFCBD5E1), fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onAnother() }.padding(horizontal = 16.dp, vertical = 12.dp))
+        }
     }
 }
 

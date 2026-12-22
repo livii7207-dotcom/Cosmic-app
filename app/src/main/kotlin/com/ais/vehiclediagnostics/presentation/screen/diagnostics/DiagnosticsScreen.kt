@@ -65,7 +65,9 @@ import com.ais.vehiclediagnostics.domain.model.ScanResult
 import com.ais.vehiclediagnostics.domain.model.Urgency
 import com.ais.vehiclediagnostics.presentation.components.CosmicRing
 import com.ais.vehiclediagnostics.presentation.components.GradientPrimaryButton
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
 import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
@@ -87,6 +89,7 @@ fun DiagnosticsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showClearDialog by remember { mutableStateOf(false) }
     var showModules by remember { mutableStateOf(false) }
+    var showFullReport by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val result = state.scanResult
     val firstCode = result?.allDTCs?.firstOrNull()?.code
@@ -114,6 +117,28 @@ fun DiagnosticsScreen(
             orionHint = firstCode?.let { "Ask ORION about $it…" }
                 ?: "Ask ORION anything…"
         ) {
+            val scanDone = result != null && !state.isScanning
+            if (scanDone && result != null) {
+                ScanCompleteSummary(
+                    result = result,
+                    vehicle = vehicleSubtitle,
+                    readinessReady = state.emissionsStatus?.isReadyForInspection,
+                    readinessRead = state.emissionsStatus?.monitorsRead == true,
+                    batteryVolts = state.batteryVolts,
+                    showFullReport = showFullReport,
+                    onToggleReport = { showFullReport = !showFullReport },
+                    onShare = {
+                        val summary = ShareHelper.mechanicSummary(
+                            vehicle = state.vehicleInfo, scan = result,
+                            batteryVolts = state.batteryVolts, coolantTempC = null,
+                            incompleteReadiness = state.emissionsStatus?.takeIf { it.monitorsRead }?.incompleteMonitors?.size
+                        )
+                        ShareHelper.shareText(context, "Share Health Card", summary)
+                    }
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+            if (!scanDone || showFullReport) {
             FloatingHero("hero_scan", Color(0xFFF59E0B), Modifier.staggerIn(0), 252.dp)
             Spacer(Modifier.height(14.dp))
 
@@ -231,7 +256,8 @@ fun DiagnosticsScreen(
                 onClick = { navController.navigate("sounddiagnosis") }
             )
 
-            if (result != null) {
+            }
+            if (result != null && showFullReport) {
                 Spacer(Modifier.height(CosmicTokens.CardGap))
                 StatusRows(result)
 
@@ -460,6 +486,74 @@ fun DiagnosticsScreen(
                 }
             }
         )
+    }
+}
+
+
+@Composable
+private fun ScanCompleteSummary(
+    result: ScanResult, vehicle: String?, readinessReady: Boolean?, readinessRead: Boolean,
+    batteryVolts: Double?, showFullReport: Boolean, onToggleReport: () -> Unit, onShare: () -> Unit
+) {
+    val clear = result.dtcsRead && result.totalDTCs == 0 && result.milOn != true
+    val accent = when {
+        result.hasCritical || (batteryVolts != null && batteryVolts in 0.1..11.79) -> Color(0xFFEF4444)
+        !clear -> Color(0xFFF59E0B)
+        else -> Color(0xFF10B981)
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.clip(CircleShape).background(accent.copy(alpha = 0.16f)).border(1.dp, accent.copy(alpha = 0.65f), CircleShape).padding(horizontal = 16.dp, vertical = 7.dp)) {
+            Text(when { clear -> "✓  ALL CLEAR"; result.hasCritical -> "⚠  CRITICAL FAULT"; !result.dtcsRead -> "⚠  CODES NOT READ"; else -> "⚠  FAULTS FOUND" },
+                color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Scan Complete", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic)
+        Text(listOfNotNull(vehicle, "${result.totalDTCs} Fault Code${if (result.totalDTCs == 1) "" else "s"}").joinToString(" · "),
+            color = Color(0xFFCBD5E1), fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        // Engine hero with state underglow (emerald clear / amber fault / red critical).
+        Box(Modifier.fillMaxWidth()) {
+            FloatingHero("hero_scan_complete", accent, Modifier.staggerIn(0), 248.dp)
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.72f).height(26.dp)
+                .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.55f), Color.Transparent))))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryTile("Readiness", when { !readinessRead -> "Not read"; readinessReady == true -> "Ready"; else -> "Not ready" },
+                if (readinessReady == true) accent else Color(0xFFF59E0B), Modifier.weight(1f))
+            SummaryTile("Battery", if (batteryVolts != null && batteryVolts > 0) "${"%.1f".format(batteryVolts)}  V" else "—  V",
+                if (batteryVolts != null && batteryVolts < 11.8) Color(0xFFEF4444) else accent, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryTile("Active DTCs", if (result.storedDtcsRead) "${result.storedDTCs.size}" else "—", accent, Modifier.weight(1f))
+            SummaryTile("Pending", if (result.pendingDtcsRead) "${result.pendingDTCs.size}" else "—", accent, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(accent, Color(0xFF14B8A6))))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+            .clickable { onShare() },
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text("⤴  Share Health Card", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(if (showFullReport) "Hide full report ↑" else "View full report →",
+            color = Color(0xFFCBD5E1), fontSize = 14.sp,
+            modifier = Modifier.clip(CircleShape).clickable { onToggleReport() }.padding(horizontal = 16.dp, vertical = 12.dp))
+    }
+}
+
+@Composable
+private fun SummaryTile(label: String, value: String, dot: Color, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.05f))
+        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Color(0xFFCBD5E1), fontSize = 13.sp)
+            Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     }
 }
 
