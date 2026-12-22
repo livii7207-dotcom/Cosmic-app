@@ -3,7 +3,6 @@ package com.ais.vehiclediagnostics.presentation.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -19,10 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FlashlightOff
-import androidx.compose.material.icons.filled.FlashlightOn
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.FlipCameraAndroid
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -37,7 +38,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.ais.vehiclediagnostics.data.ai.OrionPin
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -61,13 +61,7 @@ fun OrionLiveView(
     frameCapture: LiveFrameCapture,
     onClose: () -> Unit,
     onWhatAmILookingAt: () -> Unit,
-    modifier: Modifier = Modifier,
-    pins: List<OrionPin> = emptyList(),
-    soundRecording: Boolean = false,
-    soundSeconds: Float = 0f,
-    soundLevel: Float = 0f,
-    soundAnalyzing: Boolean = false,
-    onDiagnoseSound: () -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -79,11 +73,11 @@ fun OrionLiveView(
     }
     val imageCapture = remember { ImageCapture.Builder().build() }
     var cameraError by remember { mutableStateOf<String?>(null) }
-    var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
-    var hasFlashUnit by remember { mutableStateOf(false) }
+    var frontCamera by remember { mutableStateOf(false) }
+    var cameraControl by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, frontCamera) {
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
         future.addListener({
@@ -93,14 +87,10 @@ fun OrionLiveView(
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 provider?.unbindAll()
-                camera = provider?.bindToLifecycle(
-                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
+                cameraControl = provider?.bindToLifecycle(
+                    lifecycleOwner, if (frontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA,
                     preview, imageCapture
-                )
-                hasFlashUnit = camera?.cameraInfo?.hasFlashUnit() == true
-                if (torchOn && hasFlashUnit) {
-                    camera?.cameraControl?.enableTorch(true)
-                }
+                )?.cameraControl
             }.onFailure { cameraError = it.message }
         }, ContextCompat.getMainExecutor(context))
 
@@ -124,7 +114,6 @@ fun OrionLiveView(
         }
         onDispose {
             frameCapture.capture = null
-            runCatching { camera?.cameraControl?.enableTorch(false) }
             runCatching { provider?.unbindAll() }
         }
     }
@@ -138,6 +127,15 @@ fun OrionLiveView(
             .border(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.55f), RoundedCornerShape(20.dp))
     ) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        Canvas(Modifier.fillMaxSize()) {
+            val w=size.width*0.78f; val h=size.height*0.42f; val x=(size.width-w)/2f; val y=(size.height-h)/2f; val arm=28.dp.toPx(); val c=Color(0xFF2DD4BF)
+            listOf(Offset(x,y) to Offset(x+arm,y), Offset(x,y) to Offset(x,y+arm), Offset(x+w,y) to Offset(x+w-arm,y), Offset(x+w,y) to Offset(x+w,y+arm), Offset(x,y+h) to Offset(x+arm,y+h), Offset(x,y+h) to Offset(x,y+h-arm), Offset(x+w,y+h) to Offset(x+w-arm,y+h), Offset(x+w,y+h) to Offset(x+w,y+h-arm)).forEach { drawLine(c,it.first,it.second,3.dp.toPx()) }
+            drawCircle(c, 4.dp.toPx(), Offset(size.width/2f,size.height/2f))
+        }
+        Row(Modifier.align(Alignment.TopEnd).padding(end=52.dp, top=8.dp), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.55f)).clickable{ torchOn=!torchOn; cameraControl?.enableTorch(torchOn) },contentAlignment=Alignment.Center){ Icon(Icons.Filled.FlashOn,"Torch",tint=if(torchOn) Color(0xFFF59E0B) else Color.White,modifier=Modifier.size(20.dp)) }
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.55f)).clickable{ frontCamera=!frontCamera },contentAlignment=Alignment.Center){ Icon(Icons.Filled.FlipCameraAndroid,"Flip camera",tint=Color.White,modifier=Modifier.size(20.dp)) }
+        }
         Row(
             modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -149,40 +147,14 @@ fun OrionLiveView(
                 fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp
             )
         }
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                .size(34.dp).clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable { onClose() },
+            contentAlignment = Alignment.Center
         ) {
-            if (hasFlashUnit) {
-                Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape)
-                        .background(
-                            if (torchOn) Color(0xFF2DD4BF).copy(alpha = 0.92f)
-                            else Color.Black.copy(alpha = 0.55f)
-                        )
-                        .clickable {
-                            torchOn = !torchOn
-                            camera?.cameraControl?.enableTorch(torchOn)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (torchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
-                        contentDescription = if (torchOn) "Turn flashlight off" else "Turn flashlight on",
-                        tint = if (torchOn) Color(0xFF04211C) else Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            Box(
-                modifier = Modifier.size(34.dp).clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { onClose() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Close, contentDescription = "Close live view", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
+            Icon(Icons.Filled.Close, contentDescription = "Close live view", tint = Color.White, modifier = Modifier.size(18.dp))
         }
         if (cameraError != null) {
             Text(
@@ -191,112 +163,17 @@ fun OrionLiveView(
                 modifier = Modifier.align(Alignment.Center).padding(16.dp)
             )
         }
-        // Pointer overlay: ORION's pins from the captured frame,
-        // drawn on the live preview so Liv sees where he means.
-        // Approximate on the moving preview (crop differs from the
-        // still); the captured still in chat carries exact pins.
-        if (pins.isNotEmpty()) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                pins.forEach { pin ->
-                    val px = maxWidth * (pin.x / 1000f)
-                    val py = maxHeight * (pin.y / 1000f)
-                    Box(
-                        Modifier.offset(x = px - 13.dp, y = py - 13.dp)
-                            .size(26.dp).clip(CircleShape)
-                            .background(Color(0xFFF59E0B).copy(alpha = 0.28f))
-                            .border(2.dp, Color(0xFFF59E0B), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            Modifier.size(7.dp).clip(CircleShape)
-                                .background(Color(0xFFF59E0B))
-                        )
-                    }
-                    Text(
-                        pin.label,
-                        color = Color.White, fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.offset(x = px + 16.dp, y = py - 9.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.Black.copy(alpha = 0.68f))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-            }
-        }
-        if (soundRecording) {
-            Text(
-                "Recording car noise — not your voice  " +
-                    "%.1fs".format(soundSeconds),
-                color = Color.White, fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .padding(top = 42.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFFE5484D).copy(alpha = 0.88f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = 58.dp)
-                    .fillMaxWidth(0.72f).height(6.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.25f))
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(soundLevel.coerceIn(0.02f, 1f))
-                        .height(6.dp).clip(RoundedCornerShape(50))
-                        .background(Color(0xFFF59E0B))
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp, start = 10.dp, end = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF2DD4BF).copy(alpha = 0.92f))
+                .clickable { onWhatAmILookingAt() }
+                .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
-            Box(
-                modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(Color(0xFF2DD4BF).copy(alpha = 0.92f))
-                    .clickable(enabled = !soundRecording && !soundAnalyzing) {
-                        onWhatAmILookingAt()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    "What am I looking at?", color = Color(0xFF04211C),
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold
-                )
-            }
-            Row(
-                modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(
-                        if (soundRecording) Color(0xFFE5484D)
-                        else Color(0xFF7C3AED).copy(alpha = 0.94f)
-                    )
-                    .clickable(enabled = !soundAnalyzing) { onDiagnoseSound() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    if (soundRecording) Icons.Filled.Stop
-                    else Icons.Filled.GraphicEq,
-                    contentDescription = if (soundRecording)
-                        "Stop recording and diagnose" else "Diagnose car sound",
-                    tint = Color.White, modifier = Modifier.size(17.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    when {
-                        soundAnalyzing -> "ORION is listening…"
-                        soundRecording -> "Stop  %.1fs".format(soundSeconds)
-                        else -> "Diagnose sound"
-                    },
-                    color = Color.White, fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                "What am I looking at?", color = Color(0xFF04211C),
+                fontSize = 14.sp, fontWeight = FontWeight.Bold
+            )
         }
     }
 }

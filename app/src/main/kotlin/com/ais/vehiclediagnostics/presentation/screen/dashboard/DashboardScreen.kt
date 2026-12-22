@@ -500,11 +500,13 @@ fun DashboardScreen(
                         Box(Modifier.weight(1f)) {
                             AssistantScreen(
                                 navController=navController, embedded=true, voiceStartSignal=voiceStartSignal,
-                                contextChips = buildList {
-                                    dtcNow.take(3).forEach { add("Explain ${it.code}") }
-                                    if (dtcNow.isNotEmpty()) add("Can I drive with ${dtcNow.first().code}?")
-                                    if (batteryLow) add("Battery ${"%.1f".format(voltsNow)}V — what now?")
-                                    if (uiState.scanResult != null && dtcNow.isEmpty()) add("Scan is clear — what next?")
+                                contextChips = when (activeHudModule) {
+                                    HomeModule.SCAN -> listOf(dtcNow.firstOrNull()?.let { "Explain ${it.code}" } ?: "Run a full scan", "Is it safe to drive?", "Save snapshot before clearing")
+                                    HomeModule.CONNECT -> listOf("Pair my adapter", "Where is my OBD-II port?", "Adapter not connecting")
+                                    HomeModule.PROGRAM_KEY -> listOf("Can my car add a key?", "Check battery before key programming", "Add a key yourself")
+                                    HomeModule.LIVE_DATA -> listOf("Explain live readings", "Is charging healthy?", "Watch coolant temp")
+                                    HomeModule.VIN_SEARCH -> listOf("Decode my VIN", "Check open recalls", "Save to garage")
+                                    HomeModule.SETTINGS -> listOf("Notification channels", "Sound and haptics", "Garage vehicles")
                                 },
                                 onEmbeddedRoute={ route ->
                                     val m=when {

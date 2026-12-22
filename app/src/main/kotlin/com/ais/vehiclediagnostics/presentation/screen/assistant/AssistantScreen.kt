@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.MonitorHeart
@@ -39,7 +38,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -61,8 +59,6 @@ import com.ais.vehiclediagnostics.data.report.ShareHelper
 import com.ais.vehiclediagnostics.data.voice.VoiceInputState
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
-import com.ais.vehiclediagnostics.presentation.screen.sound.AxleModelView
-import com.ais.vehiclediagnostics.presentation.screen.sound.HighlightPart
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
@@ -84,8 +80,8 @@ fun AssistantScreen(
     startInVoiceChat: Boolean = false,
     embedded: Boolean = false,
     voiceStartSignal: Int = 0,
-    onEmbeddedRoute: ((String) -> Unit)? = null,
     contextChips: List<String> = emptyList(),
+    onEmbeddedRoute: ((String) -> Unit)? = null,
     viewModel: AssistantViewModel = hiltViewModel()
 ) {
     // A query handed over from the home ORION sheet is sent once.
@@ -120,6 +116,12 @@ fun AssistantScreen(
     LaunchedEffect(voiceStartSignal) {
         if (voiceStartSignal > 0) openVoiceChat()
     }
+    // Keep screen awake while voice/live camera active.
+    val activity = LocalContext.current as? android.app.Activity
+    DisposableEffect(state.voiceState.isSpeaking) {
+        if (state.voiceState.isSpeaking) activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     val context = LocalContext.current
 
     // A mechanic summary, once built, goes straight to the share sheet.
@@ -136,7 +138,7 @@ fun AssistantScreen(
     LaunchedEffect(state.pendingRoute) {
         state.pendingRoute?.let { route ->
             // Never let a bad route crash the chat.
-            runCatching { if (embedded) onEmbeddedRoute?.invoke(route) else navController?.navigate(route) }
+            if (onEmbeddedRoute != null) onEmbeddedRoute(route) else runCatching { navController?.navigate(route) }
             viewModel.consumePendingRoute()
         }
     }
@@ -151,24 +153,6 @@ fun AssistantScreen(
             viewModel.sendMessageWithImage("Turn on live view", null)
         }
         pendingLiveStart = false
-    }
-    // Live camera + conversation at the same time: while the live
-    // view is open, voice turns carry the current camera frame,
-    // and opening it starts ORION listening (mic permission asked
-    // just-in-time). Closing returns to the same chat — transcript,
-    // captions and voice conversation all stay.
-    LaunchedEffect(liveViewOn) {
-        if (liveViewOn) {
-            viewModel.setLiveFrameProvider { frameCapture.capture?.invoke() }
-            if (!state.voiceState.isSpeaking &&
-                state.voiceState.inputState != VoiceInputState.LISTENING
-            ) openVoiceChat()
-        } else {
-            viewModel.setLiveFrameProvider(null)
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose { viewModel.setLiveFrameProvider(null) }
     }
     fun toggleLiveView() {
         if (liveViewOn) { liveViewOn = false; return }
@@ -188,6 +172,7 @@ fun AssistantScreen(
     // Attachments: pics, videos, PDFs/docs — copied into app
     // storage so chat history survives restart, then ORION
     // analyses them immediately (proactive, no follow-up needed).
+    var showAttachMenu by remember { mutableStateOf(false) }
     fun copyAttachments(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
@@ -247,9 +232,53 @@ fun AssistantScreen(
     val videoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
     ) { uris -> copyAttachments(uris) }
+    // "+" menu Upload: pics, documents and videos in one picker.
+    val uploadPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
+    ) { uris -> copyAttachments(uris) }
     val docPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> copyAttachments(uris) }
+    if (showAttachMenu) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showAttachMenu = false },
+            title = { Text("Attach for ORION") },
+            text = { Text("ORION will look at it right away and tell you what it sees.") },
+            confirmButton = {
+                Column {
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false; photoPicker.launch("image/*")
+                    }) { Text("Photos") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false; videoPicker.launch("video/*")
+                    }) { Text("Videos") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false
+                        docPicker.launch(
+                            arrayOf(
+                                "application/pdf", "text/plain", "text/csv",
+                                "text/markdown", "application/msword",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            )
+                        )
+                    }) { Text("PDF / documents") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        showAttachMenu = false
+                        navController?.navigate("sounddiagnosis")
+                    }) { Text("Diagnose by Sound — record the noise") }
+                    androidx.compose.material3.TextButton(onClick = { showAttachMenu=false; toggleLiveView() }) { Text("Live camera") }
+                    androidx.compose.material3.TextButton(onClick = { showAttachMenu=false; viewModel.sendMessage("Create a labeled diagram card in chat for: " + state.inputText.ifBlank { "the part we are discussing" }) }) { Text("Create diagram") }
+                    androidx.compose.material3.TextButton(onClick = { showAttachMenu=false; viewModel.sendMessage("Create a video of: " + state.inputText.ifBlank { "this repair" } + ". If Cosmic cannot render video yet, say so honestly and give exact scenes, shots, on-screen text and script. Do not claim a video file exists.") }) { Text("Create video") }
+                    androidx.compose.material3.TextButton(onClick = { showAttachMenu=false; viewModel.sendMessage("Create an image of: " + state.inputText.ifBlank { "the part we are discussing" } + ". If no image generator is available in Cosmic, say so honestly instead of claiming an image was made.") }) { Text("Create image") }
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showAttachMenu = false }
+                ) { Text("Cancel") }
+            }
+        )
+    }
     var showMenu by remember { mutableStateOf(false) }
     var currentNotification by remember { mutableStateOf<NotificationData?>(null) }
 
@@ -267,15 +296,15 @@ fun AssistantScreen(
     // a connection with a local toggle and a "Vehicle diagnostics ready"
     // notification while no adapter was connected at all.
     val onConnectClick: () -> Unit = {
-        if (embedded) onEmbeddedRoute?.invoke("connection") else navController?.navigate("connection")
+        navController?.navigate("connection")
     }
 
     // Suggestion chips — PROGRAM KEY opens the pay-per-key screen,
     // the rest go to the ViewModel. Used by the empty state below.
     val onSuggestionClick: (String) -> Unit = { suggestion ->
         when (suggestion) {
-            "PROGRAM KEY" -> if (embedded) onEmbeddedRoute?.invoke("security") else navController?.navigate("payperkey")
-            else -> viewModel.selectFloatingSuggestion(suggestion)
+            "PROGRAM KEY" -> navController?.navigate("payperkey")
+            else -> if (contextChips.contains(suggestion)) viewModel.sendMessage(suggestion) else viewModel.selectFloatingSuggestion(suggestion)
         }
     }
 
@@ -288,13 +317,13 @@ fun AssistantScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (embedded) Color.Transparent else CosmicColors.background)
+            .background(CosmicColors.background)
     ) {
         if (!embedded) CosmicBackdrop(motionOn = true, modifier = Modifier.fillMaxSize())
             Column(modifier = Modifier.fillMaxSize()) {
             // No header/title — just the floating back button overlaid
             // below, always reachable while the chat scrolls.
-            Spacer(Modifier.height(if (embedded) 2.dp else 60.dp).then(if (embedded) Modifier else Modifier.statusBarsPadding()))
+            if (!embedded) Spacer(Modifier.statusBarsPadding().height(60.dp))
 
             // Chat — always visible, no swipe-to-reveal, no orb in the way.
             // Before the first real exchange, the centered empty state
@@ -310,28 +339,12 @@ fun AssistantScreen(
                 isSpeaking = state.voiceState.isSpeaking,
                 onListen = { viewModel.toggleListen(it) }
             )
-            // Search animation: ORION's web search (Google Search
-            // grounding) runs inside the AI call, so while a
-            // search-style question is being answered, show the
-            // little searching row. It stops the moment the
-            // reply lands (isTyping flips false).
-            if (state.isTyping && looksLikeSearchQuestion(
-                    state.messages.lastOrNull()?.content.orEmpty()
-                )
-            ) {
-                OrionSearchingRow()
-            }
-            if (contextChips.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    contextChips.take(3).forEach { chip -> SuggestionChip(label=chip) { viewModel.sendMessage(chip) } }
-                }
-            }
-            if (isEmptyState) {
+            if (isEmptyState || contextChips.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    state.floatingSuggestions.take(3).forEach { suggestion ->
+                    (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions).take(3).forEach { suggestion ->
                         SuggestionChip(label = suggestion) { onSuggestionClick(suggestion) }
                     }
                 }
@@ -342,38 +355,18 @@ fun AssistantScreen(
                     frameCapture = frameCapture,
                     onClose = { liveViewOn = false },
                     onWhatAmILookingAt = { askWithLiveView("What am I looking at?") },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    pins = state.liveSoundResult?.pins.orEmpty(),
-                    soundRecording = state.liveSoundRecording,
-                    soundSeconds = state.liveSoundSeconds,
-                    soundLevel = state.liveSoundLevel,
-                    soundAnalyzing = state.liveSoundAnalyzing,
-                    onDiagnoseSound = {
-                        if (micPermission.status.isGranted) {
-                            viewModel.toggleLiveSoundDiagnosis()
-                        } else {
-                            pendingVoiceStart = true
-                            micPermission.launchPermissionRequest()
-                        }
-                    }
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
-                state.liveSoundError?.let { err ->
-                    Text(
-                        err, color = Color(0xFFF59E0B), fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-                state.liveSoundResult?.let { result ->
-                    LiveSoundResultCard(
-                        result = result,
-                        onDismiss = { viewModel.clearLiveSoundResult() }
-                    )
-                }
             }
 
+            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=4.dp), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf("Timer" to "Start a timer card for this step and tell me when to act.", "Preflight" to "Run a preflight checklist card for this job: battery, adapter, ignition, safety.", "Key" to "Show key programming preflight: voltage, working keys, procedure, credit only on success.", "Note" to "Save a garage note from this chat with vehicle, codes and next step.").forEach { (label, prompt) ->
+                    OutlinedButton(onClick={ viewModel.sendMessage(prompt) }, modifier=Modifier.weight(1f), shape=RoundedCornerShape(20.dp), contentPadding=PaddingValues(vertical=6.dp)) { Text(label, fontSize=12.sp) }
+                }
+            }
             // Talk to a mechanic / find shops — one quiet row above the
             // input. Sharing opens the share sheet; shops open Maps.
-            if (!embedded) Row(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -405,9 +398,7 @@ fun AssistantScreen(
             // Inline voice state — same chat, no other screen.
             val voice = state.voiceState
             if (voice.inputState == VoiceInputState.LISTENING ||
-                voice.inputState == VoiceInputState.PROCESSING ||
-                voice.isSpeaking || voice.errorMessage.isNotBlank() ||
-                (state.isTyping && voice.recognizedText.isNotBlank())
+                voice.isSpeaking || voice.errorMessage.isNotBlank()
             ) {
                 Row(
                     modifier = Modifier
@@ -434,12 +425,9 @@ fun AssistantScreen(
                             voice.errorMessage.isNotBlank() ->
                                 voice.errorMessage
                             voice.isSpeaking -> "ORION is speaking — tap the mic to interrupt"
-                            voice.inputState == VoiceInputState.PROCESSING ||
-                                state.isTyping ->
-                                "You said: " + voice.recognizedText
                             voice.recognizedText.isNotBlank() ->
                                 voice.recognizedText
-                            else -> "Listening… take your time, I'll send it when you finish"
+                            else -> "Listening… take your time, tap the mic when you're done"
                         },
                         color = Color.White,
                         fontSize = 14.sp,
@@ -453,7 +441,7 @@ fun AssistantScreen(
                     .fillMaxWidth()
                     .imePadding()
                     .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = if (embedded) 8.dp else 16.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
             ) {
                 InputBar(
                     text = state.inputText,
@@ -463,42 +451,9 @@ fun AssistantScreen(
                         else viewModel.sendMessage()
                     },
                     liveViewOn = liveViewOn,
-                    onPhotosClick = { photoPicker.launch("image/*") },
-                    onVideosClick = { videoPicker.launch("video/*") },
-                    onFilesClick = {
-                        docPicker.launch(
-                            arrayOf(
-                                "application/pdf", "text/plain", "text/csv",
-                                "text/markdown", "application/msword",
-                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                                "*/*"
-                            )
-                        )
-                    },
+                    onAttachmentsClick = { showAttachMenu = true },
                     onLiveCameraClick = { toggleLiveView() },
-                    onCreateDiagramClick = {
-                        val topic = state.inputText.trim()
-                        if (topic.isBlank()) {
-                            viewModel.updateInput("Create a diagram of ")
-                        } else {
-                            viewModel.sendMessage(
-                                "Create a labeled diagram of: $topic. " +
-                                    "Show the diagram card in this chat and explain each labeled part."
-                            )
-                        }
-                    },
-                    onCreateVideoClick = {
-                        val topic = state.inputText.trim()
-                        if (topic.isBlank()) {
-                            viewModel.updateInput("Create a video of ")
-                        } else {
-                            viewModel.sendMessage(
-                                "Create a video plan for: $topic. Cosmic cannot render video yet, " +
-                                    "so give me the exact scenes, shots, on-screen text, and spoken script " +
-                                    "in order, ready to record. Do not claim a video file was created."
-                            )
-                        }
-                    },
+                    onUploadClick = { uploadPicker.launch("*/*") },
                     isLoading = state.isTyping,
                     onMicClick = onMicClick,
                     isSpeaking = state.voiceState.isSpeaking,
@@ -508,7 +463,7 @@ fun AssistantScreen(
             }
         }
 
-        if (!embedded) FloatingBackButton(
+        FloatingBackButton(
             onBack = { navController?.popBackStack() },
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -516,13 +471,13 @@ fun AssistantScreen(
                 .padding(start = 16.dp, top = 12.dp)
         )
 
-        if (!embedded) TopNotificationSystem(
+        TopNotificationSystem(
             notification = currentNotification,
             onDismiss = { currentNotification = null },
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
         )
 
-        if (!embedded) SideMenu(
+        SideMenu(
             isOpen = showMenu,
             onClose = { showMenu = false },
             navController = navController,
@@ -610,227 +565,3 @@ private fun VoiceRoundButton(
         )
     }
 }
-
-/** Search-style question heuristic for the searching animation. */
-private fun looksLikeSearchQuestion(text: String): Boolean {
-    val t = text.lowercase()
-    return listOf(
-        "search", "look up", "lookup", "google", "latest", "current",
-        "today", "news", "price", "cost", "near me", "nearby",
-        "weather", "recall", "tsb", "how much", "where can i",
-        "who sells", "in stock", "hours", "open now", "2025", "2026"
-    ).any { it in t }
-}
-
-/**
- * Little ORION searching animation: a magnifier orbiting a violet
- * ring with pulsing dots, Cosmic style. Layer/draw-phase only —
- * no recomposition per frame. Shown only while searching.
- */
-@Composable
-private fun OrionSearchingRow() {
-    val transition = rememberInfiniteTransition(label = "orion_search")
-    val orbit = transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing)
-        ),
-        label = "search_orbit"
-    )
-    val pulse = transition.animateFloat(
-        initialValue = 0.35f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "search_pulse"
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF171A2E).copy(alpha = 0.92f))
-            .border(1.dp, Color(0xFF7C6CFF).copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawArc(
-                    color = Color(0xFF7C6CFF).copy(alpha = 0.25f),
-                    startAngle = 0f, sweepAngle = 360f, useCenter = false,
-                    style = Stroke(width = 2.5f)
-                )
-                drawArc(
-                    color = Color(0xFF4DD8FF),
-                    startAngle = orbit.value, sweepAngle = 110f,
-                    useCenter = false,
-                    style = Stroke(width = 2.5f)
-                )
-            }
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = "ORION is searching",
-                tint = Color(0xFFB388FF),
-                modifier = Modifier
-                    .size(17.dp)
-                    .graphicsLayer {
-                        val a = Math.toRadians(orbit.value.toDouble())
-                        translationX = (kotlin.math.cos(a) * 3f).toFloat()
-                        translationY = (kotlin.math.sin(a) * 3f).toFloat()
-                    }
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "ORION is searching…",
-            color = Color.White,
-            fontSize = 14.sp,
-            modifier = Modifier.graphicsLayer { alpha = 0.55f + 0.45f * pulse.value }
-        )
-    }
-}
-
-/**
- * Live camera + sound result: best-guess part, honest uncertainty,
- * and the existing 3D axle model with the likely part highlighted
- * amber. Pointer pins live on the camera preview above; exact
- * pins are on the captured still in chat.
- */
-@Composable
-private fun LiveSoundResultCard(
-    result: LiveSoundDiagnosisUi,
-    onDismiss: () -> Unit
-) {
-    var yaw by remember { mutableFloatStateOf(-0.45f) }
-    var pitch by remember { mutableFloatStateOf(0.32f) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    val playhead = remember { mutableFloatStateOf(0f) }
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .heightIn(max = 430.dp)
-            .verticalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF171A2E).copy(alpha = 0.94f))
-            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-            .padding(14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Likely part: ${result.part}",
-                color = Color.White, fontSize = 16.sp,
-                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
-            )
-            Box(
-                Modifier.size(30.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .clickable { onDismiss() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.Close, contentDescription = "Dismiss diagnosis",
-                    tint = Color.White, modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-        Text(
-            "Best guess from sound" +
-                if (result.pins.isNotEmpty()) " + frame — pinned on your live camera. "
-                else " + frame — not pinned, it may not be in view. " +
-                "Not a mechanic verdict; confirm before replacing parts.",
-            color = Color(0xFFF59E0B), fontSize = 12.sp,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-        if (result.plain.isNotBlank()) {
-            Text(result.plain, color = Color.White, fontSize = 14.sp,
-                modifier = Modifier.padding(top = 6.dp))
-        }
-        if (result.why.isNotBlank()) {
-            Text("Why: ${result.why}", color = Color.White.copy(alpha = 0.82f),
-                fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-        }
-        if (result.confidence.isNotBlank()) {
-            Text("Confidence: ${result.confidence}",
-                color = Color(0xFF2DD4BF), fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        if (result.alternatives.isNotBlank()) {
-            Text("Could also be: ${result.alternatives}",
-                color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        if (result.checkNext.isNotBlank()) {
-            Text("Check first: ${result.checkNext}",
-                color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Used-car cost report — information only, estimates not quotes",
-            color = Color(0xFF2DD4BF), fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
-        )
-        if (result.vehicleLabel.isNotBlank()) {
-            Text("Vehicle: ${result.vehicleLabel}",
-                color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        if (result.severity.isNotBlank()) {
-            Text("Severity: ${result.severity}",
-                color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        if (result.partsCost.isNotBlank()) {
-            Text("Parts estimate: ${result.partsCost}",
-                color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        if (result.totalCost.isNotBlank()) {
-            Text("Total repair estimate (parts + labor): ${result.totalCost}",
-                color = Color.White, fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        if (result.waitEstimate.isNotBlank()) {
-            Text("How long it can wait: ${result.waitEstimate}",
-                color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp))
-        }
-        Text(
-            "Ranges only — a shop quote and inspection decide the " +
-                "real number. No exact breakdown date can be " +
-                "predicted from a noise. Cosmic provides information " +
-                "only; the decision is yours.",
-            color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (result.highlight == HighlightPart.NONE) {
-                "ORION named a part that is not on this axle model, " +
-                    "so nothing is highlighted. Drag to turn the model."
-            } else {
-                "The amber part on the 3D axle is the likely part. " +
-                    "Drag to turn it, pinch to zoom."
-            },
-            color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp
-        )
-        AxleModelView(
-            highlight = result.highlight,
-            highlightLabel = result.part,
-            markers = result.markers,
-            playheadSec = playhead,
-            playing = false,
-            yaw = yaw, pitch = pitch, zoom = zoom,
-            onOrbit = { dy, dp, dz ->
-                yaw += dy
-                pitch = (pitch + dp).coerceIn(-1.1f, 1.1f)
-                zoom = (zoom * dz).coerceIn(0.6f, 2.4f)
-            }
-        )
-    }
-}
-
