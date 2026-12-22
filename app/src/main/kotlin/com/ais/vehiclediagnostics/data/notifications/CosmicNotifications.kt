@@ -38,8 +38,6 @@ class CosmicNotifications @Inject constructor(
 ) {
 
     companion object {
-        const val CHANNEL_GENERAL = "cosmic_general"
-        const val CHANNEL_CAR_ALERTS = "cosmic_car_alerts"
         const val CHANNEL_LIVE_SESSION = "cosmic_live_session"
         const val CHANNEL_FAULT_BATTERY = "cosmic_fault_battery"
         const val CHANNEL_GARAGE = "cosmic_garage"
@@ -55,33 +53,42 @@ class CosmicNotifications @Inject constructor(
         const val ID_BATTERY = 1007
         const val ID_VIN = 1008
         const val ID_READINESS = 1009
+        const val ID_GARAGE = 1010
     }
 
-    /** Creates both channels. Safe to call repeatedly; Android keeps user edits. */
+    /**
+     * Exactly 4 channels (Liv spec), managed in Settings ->
+     * Notifications & Fault Alerts. Safe to call repeatedly; Android
+     * keeps user edits. Legacy general/car-alerts channels are deleted
+     * so only these four ever show in system settings.
+     */
     fun ensureChannels() {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_GENERAL,
-                "Cosmic",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Scan and key-programming results"
-            }
-        )
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_LIVE_SESSION, "Live Session", NotificationManager.IMPORTANCE_LOW).apply { description = "Silent ongoing adapter session"; setSound(null, null); enableVibration(false) })
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_FAULT_BATTERY, "Fault & Battery", NotificationManager.IMPORTANCE_HIGH).apply { description = "Fault codes, coolant and low battery alerts" })
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_GARAGE, "Garage", NotificationManager.IMPORTANCE_LOW).apply { description = "Garage and readiness reminders" })
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_TASK_COMPLETE, "Task Complete", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Scan, VIN and key task results" })
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_CAR_ALERTS,
-                "Car alerts",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Connection to your car lost or restored"
-            }
-        )
+        manager.deleteNotificationChannel("cosmic_general")
+        manager.deleteNotificationChannel("cosmic_car_alerts")
+        // Live Session: silent, ongoing.
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_LIVE_SESSION, "Live Session", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Silent ongoing session while plugged in, scanning, streaming or key timer runs"
+            setSound(null, null); enableVibration(false); lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+        // Fault & Battery Alerts: high priority, double-pulse.
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_FAULT_BATTERY, "Fault & Battery Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Battery under 12.2V, adapter dropped mid-run, new fault codes"
+            enableVibration(true); vibrationPattern = longArrayOf(0, 120, 80, 120)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        })
+        // Task Complete: default priority, ascending pulse.
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_TASK_COMPLETE, "Task Complete", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Scan finished or key session complete"
+            enableVibration(true); vibrationPattern = longArrayOf(0, 60, 60, 90, 60, 140)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        })
+        // Garage Reminders: low priority, silent, opt-in, never promo.
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_GARAGE, "Garage Reminders", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Saved VIN, recall and maintenance check-ins (opt-in)"
+            setSound(null, null); enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        })
     }
 
     /** True only when the Settings toggle is on AND the system permission is granted. */
@@ -95,43 +102,54 @@ class CosmicNotifications @Inject constructor(
 
     fun scanComplete(codeCount: Int) {
         val body = when {
-            codeCount <= 0 -> "No fault codes found."
-            codeCount == 1 -> "1 fault code found. Tap to see it."
-            else -> "$codeCount fault codes found. Tap to see them."
+            codeCount <= 0 -> "ALL CLEAR | 0 DTCs"
+            codeCount == 1 -> "1 DTC found"
+            else -> "$codeCount DTCs found"
         }
-        post(ID_SCAN_COMPLETE, CHANNEL_TASK_COMPLETE, "Scan complete", body)
+        post(ID_SCAN_COMPLETE, CHANNEL_TASK_COMPLETE, "Scan Complete", body)
     }
 
     fun keyProgrammingResult(success: Boolean, message: String) {
-        val title = if (success) "Key programmed" else "Key programming failed"
+        val title = if (success) "KEY READY" else "Key programming failed"
         post(ID_KEY_RESULT, CHANNEL_TASK_COMPLETE, title, message)
     }
 
     fun faultAlert(count: Int, firstCode: String?) {
         if (count <= 0) return
-        post(ID_FAULT, CHANNEL_FAULT_BATTERY, "Fault code${if (count>1) "s" else ""} found", "$count DTC(s)${firstCode?.let { " · first $it" } ?: ""}. Tap to view.", high = true)
+        post(ID_FAULT, CHANNEL_FAULT_BATTERY, "Fault code${if (count>1) "s" else ""} found", "$count DTC${firstCode?.let { " | $it" } ?: ""}", high = true)
     }
     fun coolantAlert(celsius: Double) {
         if (celsius < 110.0) return
-        post(ID_COOLANT, CHANNEL_FAULT_BATTERY, "Coolant hot", "Coolant ${"%.0f".format(celsius)}°C. Tap to view live data.", high = true)
+        post(ID_COOLANT, CHANNEL_FAULT_BATTERY, "Coolant hot", "Coolant ${"%.0f".format(celsius)}°C", high = true)
     }
     fun batteryLow(volts: Double) {
-        if (volts <= 0 || volts >= 11.8) return
-        post(ID_BATTERY, CHANNEL_FAULT_BATTERY, "Battery low", "Battery ${"%.1f".format(volts)}V (below 11.8V).", high = true)
+        if (volts <= 0 || volts >= 12.2) return
+        post(ID_BATTERY, CHANNEL_FAULT_BATTERY, "Battery low", "Battery ${"%.1f".format(volts)}V | below 12.2V", high = true)
     }
     fun vinDecoded(vinLast6: String) {
-        post(ID_VIN, CHANNEL_TASK_COMPLETE, "VIN decoded", "VIN …$vinLast6 decoded. Tap to view.")
+        // Lock screen never shows more than the last 4 when masking is on
+        // (default); the public version shows no VIN digits at all.
+        val shown = if (localStore.maskVinOnLockScreen()) "••••" + vinLast6.takeLast(4) else "…$vinLast6"
+        post(ID_VIN, CHANNEL_TASK_COMPLETE, "VIN decoded", "VIN $shown", publicBody = "VIN decoded")
+    }
+
+    /** Garage reminder for a saved VIN / recall / maintenance note. Opt-in only. */
+    fun garageReminder(title: String, body: String, vin: String? = null) {
+        if (!localStore.garageRemindersEnabled()) return
+        val masked = vin?.let { "VIN " + if (localStore.maskVinOnLockScreen()) "••••" + it.takeLast(4) else "…" + it.takeLast(6) }
+        post(ID_GARAGE, CHANNEL_GARAGE, title, listOfNotNull(body, masked).joinToString(" | "), publicBody = title)
     }
     fun readinessNudge(incomplete: Int) {
         if (!localStore.readinessNudgeEnabled() || incomplete <= 0) return
-        post(ID_READINESS, CHANNEL_GARAGE, "Readiness not finished", "$incomplete emissions check(s) still incomplete.")
+        post(ID_READINESS, CHANNEL_GARAGE, "Garage Reminder", "Readiness | $incomplete check(s) incomplete", publicBody = "Garage Reminder")
     }
     fun connectionLost() {
         post(
             ID_CONNECTION_LOST,
             CHANNEL_FAULT_BATTERY,
-            "Connection to your car lost",
-            "Cosmic disconnected from the adapter. Tap to reconnect."
+            "Adapter disconnected",
+            "Adapter dropped mid-run",
+            high = true
         )
     }
 
@@ -143,22 +161,23 @@ class CosmicNotifications @Inject constructor(
      * appears under Active apps) while the service keeps running.
      * [stopIntent] is the service's own Stop action.
      */
-    fun buildConnectionNotification(stopIntent: PendingIntent, pauseIntent: PendingIntent? = null): Notification {
+    fun buildConnectionNotification(stopIntent: PendingIntent, pauseIntent: PendingIntent? = null, volts: Double? = null, timerLeft: String? = null): Notification {
         ensureChannels()
         return NotificationCompat.Builder(context, CHANNEL_LIVE_SESSION)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Cosmic Live Session")
-            .setContentText("Keeping the adapter connection alive in the background.")
+            .setContentTitle("Live Session")
+            .setContentText(listOfNotNull("CONNECTED", volts?.takeIf { it > 0 }?.let { "%.1fV".format(it) }, timerLeft?.let { "$it left" }).joinToString(" | "))
             .setContentIntent(openAppIntent(ID_FOREGROUND_CONNECTION))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(0, "Open", openAppIntent(ID_FOREGROUND_CONNECTION))
             .apply { if (pauseIntent != null) addAction(0, "Pause", pauseIntent) }
             .addAction(0, "Disconnect", stopIntent)
             .build()
     }
 
-    private fun post(id: Int, channelId: String, title: String, body: String, high: Boolean = false) {
+    private fun post(id: Int, channelId: String, title: String, body: String, high: Boolean = false, publicBody: String? = null) {
         if (!canPost()) return
         ensureChannels()
         val notification = NotificationCompat.Builder(context, channelId)
@@ -172,6 +191,16 @@ class CosmicNotifications @Inject constructor(
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(openAppIntent(id))
             .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .apply {
+                if (publicBody != null) setPublicVersion(
+                    NotificationCompat.Builder(context, channelId)
+                        .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                        .setContentTitle(title)
+                        .setContentText(publicBody)
+                        .build()
+                )
+            }
             .setPriority(if (high) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
         try {
@@ -191,6 +220,8 @@ class CosmicNotifications @Inject constructor(
                 ID_VIN -> "vin"
                 ID_COOLANT -> "live"
                 ID_CONNECTION_LOST, ID_BATTERY -> "connect"
+                ID_READINESS, ID_GARAGE -> "garage"
+                ID_FOREGROUND_CONNECTION -> "live"
                 else -> null
             })
         }

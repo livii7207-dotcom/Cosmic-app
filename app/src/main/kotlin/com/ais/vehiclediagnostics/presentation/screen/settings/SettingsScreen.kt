@@ -219,6 +219,50 @@ fun SettingsScreen(
                 }
             )
             Spacer(Modifier.height(16.dp))
+            // Exactly 4 channels; each row opens that channel in Android
+            // settings so Live Session / Fault & Battery / Task Complete /
+            // Garage Reminders are silenced independently.
+            Text("Notification channels", color = CosmicTokens.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            listOf(
+                "Live Session — silent, ongoing" to com.ais.vehiclediagnostics.data.notifications.CosmicNotifications.CHANNEL_LIVE_SESSION,
+                "Fault & Battery Alerts — high" to com.ais.vehiclediagnostics.data.notifications.CosmicNotifications.CHANNEL_FAULT_BATTERY,
+                "Task Complete — default" to com.ais.vehiclediagnostics.data.notifications.CosmicNotifications.CHANNEL_TASK_COMPLETE,
+                "Garage Reminders — low, silent" to com.ais.vehiclediagnostics.data.notifications.CosmicNotifications.CHANNEL_GARAGE
+            ).forEach { (label, channelId) ->
+                SettingsAction(label) {
+                    runCatching {
+                        com.ais.vehiclediagnostics.data.notifications.CosmicNotifications(
+                            context, com.ais.vehiclediagnostics.data.local.LocalStore(context)
+                        ).ensureChannels()
+                        context.startActivity(
+                            Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                                .putExtra(AndroidSettings.EXTRA_CHANNEL_ID, channelId)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            run {
+                val store = remember { com.ais.vehiclediagnostics.data.local.LocalStore(context) }
+                var garageOn by remember { mutableStateOf(store.garageRemindersEnabled()) }
+                var maskVin by remember { mutableStateOf(store.maskVinOnLockScreen()) }
+                SettingsToggle(
+                    title = "Garage Reminders",
+                    detail = "Saved VIN, recall, maintenance and readiness check-ins. Opt-in, no promo.",
+                    checked = garageOn,
+                    onCheckedChange = { garageOn = it; store.setGarageRemindersEnabled(it) }
+                )
+                Spacer(Modifier.height(16.dp))
+                SettingsToggle(
+                    title = "Mask VIN on lock screen",
+                    detail = "Notifications show only the last 4 VIN digits, none on the lock screen.",
+                    checked = maskVin,
+                    onCheckedChange = { maskVin = it; store.setMaskVinOnLockScreen(it) }
+                )
+            }
+            Spacer(Modifier.height(16.dp))
             SettingsToggle(
                 title = "Auto-Sanitize",
                 detail = "Automatically clears minor, non-critical fault codes " +

@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,14 +25,26 @@ import com.ais.vehiclediagnostics.presentation.navigation.AppNavigation
 import com.ais.vehiclediagnostics.presentation.theme.AISTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject
     lateinit var localStore: LocalStore
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Warm notification tap: Dashboard collects this and opens the
+        // matching floating card / payoff without restarting the app.
+        intent.getStringExtra(EXTRA_PAYOFF)?.let { _deepLink.value = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent?.getStringExtra(EXTRA_PAYOFF)?.let { _deepLink.value = it }
         enableEdgeToEdge()
 
         // No permission barrage at launch. Each permission is asked
@@ -69,4 +82,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    companion object {
+        const val EXTRA_PAYOFF = "payoff"
+        private val _deepLink = MutableStateFlow<String?>(null)
+        val deepLink: StateFlow<String?> = _deepLink.asStateFlow()
+        fun consumeDeepLink() { _deepLink.value = null }
+    }
 }

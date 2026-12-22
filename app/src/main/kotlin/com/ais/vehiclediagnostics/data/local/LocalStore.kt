@@ -178,6 +178,20 @@ class LocalStore @Inject constructor(
     fun setReadinessNudgeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("readiness_nudge_enabled", enabled).apply()
     }
+    // Garage reminders (saved-VIN / recall / maintenance / readiness):
+    // opt-in only, default OFF, never promo.
+    fun garageRemindersEnabled(): Boolean =
+        prefs.getBoolean("garage_reminders_enabled", false)
+    fun setGarageRemindersEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("garage_reminders_enabled", enabled).apply()
+        setReadinessNudgeEnabled(enabled)
+    }
+    // Mask full VINs on the lock screen. Default ON.
+    fun maskVinOnLockScreen(): Boolean =
+        prefs.getBoolean("mask_vin_lock_screen", true)
+    fun setMaskVinOnLockScreen(enabled: Boolean) {
+        prefs.edit().putBoolean("mask_vin_lock_screen", enabled).apply()
+    }
 
     fun backgroundConnectionEnabled(): Boolean =
         prefs.getBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, true)

@@ -225,6 +225,21 @@ fun DashboardScreen(
     var expandedModule by remember { mutableStateOf(payoffModule) }
     var lastExpandedModule by remember { mutableStateOf(payoffModule) }
     var isOrionExpanded by remember { mutableStateOf(false) }
+    // Warm deep link (notification tap while app already open).
+    val deepLink by com.ais.vehiclediagnostics.MainActivity.deepLink.collectAsStateWithLifecycle()
+    LaunchedEffect(deepLink) {
+        val m = when (deepLink) {
+            "scan" -> HomeModule.SCAN; "key" -> HomeModule.PROGRAM_KEY
+            "vin" -> HomeModule.VIN_SEARCH; "live" -> HomeModule.LIVE_DATA
+            "connect" -> HomeModule.CONNECT; "garage", "settings" -> HomeModule.SETTINGS
+            else -> null
+        }
+        if (m != null) {
+            isOrionExpanded = false
+            lastExpandedModule = m; expandedModule = m
+            com.ais.vehiclediagnostics.MainActivity.consumeDeepLink()
+        }
+    }
     var voiceStartSignal by remember { mutableStateOf(0) }
     var orionContextModule by remember { mutableStateOf<HomeModule?>(null) }
     var returnModule by remember { mutableStateOf<HomeModule?>(null) }
@@ -294,7 +309,7 @@ fun DashboardScreen(
         val n = runCatching { com.ais.vehiclediagnostics.data.notifications.CosmicNotifications(context, com.ais.vehiclediagnostics.data.local.LocalStore(context)) }.getOrNull()
         if (dtcNow.isNotEmpty() && !alertedFault) { n?.faultAlert(dtcNow.size, dtcNow.firstOrNull()?.code); alertedFault = true }
         if (dtcNow.isEmpty()) alertedFault = false
-        val low = voltsNow != null && voltsNow > 0 && voltsNow < 11.8
+        val low = voltsNow != null && voltsNow > 0 && voltsNow < 12.2
         if (low && !alertedBattery) { n?.batteryLow(voltsNow!!); alertedBattery = true }
         if (!low) alertedBattery = false
         val hot = coolantNow != null && coolantNow >= 110.0
