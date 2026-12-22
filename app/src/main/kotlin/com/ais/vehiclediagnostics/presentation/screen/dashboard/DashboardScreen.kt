@@ -216,7 +216,7 @@ fun DashboardScreen(
     var isOrionExpanded by remember { mutableStateOf(false) }
     var voiceStartSignal by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 196.dp, spring(dampingRatio=0.82f, stiffness=260f), label="dock_height")
+    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -455,7 +455,7 @@ fun DashboardScreen(
                                 .height(cardH)
                                 .graphicsLayer {
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    val sc = (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
+                                    val sc = 0.72f * (1f - absOff * 0.16f).coerceIn(0.68f, 1f)
                                     translationX = offset * stepPx; scaleX = sc; scaleY = sc
                                     alpha = if (absOff > 1.55f) 0f else (1f - absOff * 0.42f).coerceIn(0.18f, 1f)
                                     rotationY = (-offset * 22f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
@@ -464,7 +464,7 @@ fun DashboardScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context)
                                     isOrionExpanded = false
                                 }
                         )
@@ -474,8 +474,8 @@ fun DashboardScreen(
                 // Smoked brushed metal-glass ORION chat panel fills remaining space with ONLY ONE input bar
                 AnimatedVisibility(
                     visible = isOrionExpanded,
-                    enter = slideInVertically(spring(dampingRatio=0.70f, stiffness=200f)) { it / 3 } + scaleIn(spring(dampingRatio=0.72f, stiffness=200f), initialScale=0.92f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
-                    exit = slideOutVertically(spring(dampingRatio=0.86f, stiffness=320f)) { it / 3 } + scaleOut(spring(dampingRatio=0.86f, stiffness=320f), targetScale=0.96f) + fadeOut(),
+                    enter = slideInVertically(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow)) { it / 3 } + scaleIn(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), initialScale=0.92f) + fadeIn(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow)),
+                    exit = slideOutVertically(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow)) { it / 3 } + scaleOut(spring(dampingRatio=0.78f, stiffness=Spring.StiffnessMediumLow), targetScale=0.96f) + fadeOut(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -487,13 +487,13 @@ fun DashboardScreen(
                             .brushedMetalGlass(accentColor=CosmicTokens.AccentCyan, cornerRadius=22.dp)
                             .padding(top=6.dp)
                     ) {
-                        Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha=0.30f)).clickable{isOrionExpanded=false})
+                        Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha=0.30f)).clickable{haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context); isOrionExpanded=false})
                         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=6.dp), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
                             Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.AutoAwesome,null,tint=CosmicTokens.AccentCyan,modifier=Modifier.size(18.dp))
                                 Text("ORION", style=CosmicCardTitleStyle.copy(color=Color.White,fontSize=19.sp))
                             }
-                            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha=0.08f)).clickable{isOrionExpanded=false},contentAlignment=Alignment.Center){
+                            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha=0.08f)).clickable{haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); playTick(context); isOrionExpanded=false},contentAlignment=Alignment.Center){
                                 Icon(Icons.Default.Close,"Close ORION",tint=Color(0xFFCBD5E1),modifier=Modifier.size(16.dp))
                             }
                         }
@@ -574,12 +574,12 @@ fun DashboardScreen(
         if (!isOrionExpanded) {
             AutomotiveIntelCapsule(
                 onClick = {
-                    expandedModule = null
+                    expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
                     isOrionExpanded = true
                 },
-                onMicClick = { expandedModule=null; isOrionExpanded=true; voiceStartSignal++ },
+                onMicClick = { expandedModule=null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context); isOrionExpanded=true; voiceStartSignal++ },
                 onSwipeUp = {
-                    expandedModule = null
+                    expandedModule = null; haptics.performHapticFeedback(HapticFeedbackType.LongPress); playTick(context)
                     isOrionExpanded = true
                 },
                 modifier = Modifier
