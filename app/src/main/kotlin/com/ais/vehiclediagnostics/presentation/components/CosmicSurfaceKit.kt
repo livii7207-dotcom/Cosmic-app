@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -155,10 +156,10 @@ fun Modifier.floorReflection(
     accentColor: Color,
     cornerRadius: Dp = 14.dp
 ): Modifier = this.drawWithCache {
-    val h = 42.dp.toPx()
+    val h = 68.dp.toPx()
     val reflectionBrush = Brush.verticalGradient(
         colors = listOf(
-            accentColor.copy(alpha = 0.24f),
+            accentColor.copy(alpha = 0.34f),
             Color.White.copy(alpha = 0.09f),
             Color.Transparent
         ),
@@ -227,8 +228,12 @@ fun SlimOrbitalGaugeArc(
     hudKey: Any,
     accentColor: Color,
     stats: Triple<String, String, String>,
+    carouselProgress: Float = 0f,
+    snappedIndex: Int = 0,
+    moduleCount: Int = 6,
     modifier: Modifier = Modifier
 ) {
+    val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.82f, stiffness = 260f), label = "arc_accent")
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -254,9 +259,9 @@ fun SlimOrbitalGaugeArc(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        accentColor.copy(alpha = 0.22f),
-                        accentColor.copy(alpha = 0.45f),
-                        accentColor.copy(alpha = 0.22f),
+                        accent.copy(alpha = 0.22f),
+                        accent.copy(alpha = 0.45f),
+                        accent.copy(alpha = 0.22f),
                         Color.Transparent
                     )
                 ),
@@ -269,9 +274,9 @@ fun SlimOrbitalGaugeArc(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.04f),
-                        accentColor.copy(alpha = 0.85f),
+                        accent.copy(alpha = 0.85f),
                         Color.White.copy(alpha = 0.96f),
-                        accentColor.copy(alpha = 0.85f),
+                        accent.copy(alpha = 0.85f),
                         Color.White.copy(alpha = 0.04f)
                     )
                 ),
@@ -279,6 +284,8 @@ fun SlimOrbitalGaugeArc(
             )
 
             // Calibrated micro-ticks distributed smoothly across the curve
+            val frac = carouselProgress - kotlin.math.round(carouselProgress)
+            val needleT = (0.5f + frac * 0.36f).coerceIn(0.18f, 0.82f)
             val tickCount = 31
             for (i in 0 until tickCount) {
                 val t = i.toFloat() / (tickCount - 1)
@@ -286,11 +293,12 @@ fun SlimOrbitalGaugeArc(
                 val x = 2f * inv * t * (w * 0.5f) + t * t * w
                 val y = inv * inv * startY + 2f * inv * t * controlY + t * t * startY
                 val major = i % 5 == 0
-                val tickLen = if (major) 7.dp.toPx() else 3.5.dp.toPx()
+                val nearNeedle = abs(t - needleT) < 0.035f
+                val tickLen = if (nearNeedle) 10.dp.toPx() else if (major) 7.dp.toPx() else 3.5.dp.toPx()
                 val edgeFade = (1f - abs(t - 0.5f) * 1.65f).coerceIn(0.12f, 1f)
                 drawLine(
-                    color = (if (major) accentColor else Color.White)
-                        .copy(alpha = edgeFade * if (major) 0.90f else 0.42f),
+                    color = (if (major || nearNeedle) accent else Color.White)
+                        .copy(alpha = edgeFade * if (nearNeedle) 1f else if (major) 0.90f else 0.42f),
                     start = Offset(x, y + 2.dp.toPx()),
                     end = Offset(x, y + 2.dp.toPx() + tickLen),
                     strokeWidth = if (major) 1.5.dp.toPx() else 0.9.dp.toPx(),
@@ -298,25 +306,24 @@ fun SlimOrbitalGaugeArc(
                 )
             }
 
-            // Center peak indicator triangle
-            val peakX = w * 0.5f
-            val peakY = 0.25f * startY + 0.5f * controlY + 0.25f * startY
+            // Needle triangle moves with carousel progress along arc.
+            val peakX = 2f * (1f - needleT) * needleT * (w * 0.5f) + needleT * needleT * w
+            val peakY = (1f - needleT) * (1f - needleT) * startY + 2f * (1f - needleT) * needleT * controlY + needleT * needleT * startY
             val tri = Path().apply {
                 moveTo(peakX, peakY - 2.dp.toPx())
                 lineTo(peakX - 4.5.dp.toPx(), peakY - 8.dp.toPx())
                 lineTo(peakX + 4.5.dp.toPx(), peakY - 8.dp.toPx())
                 close()
             }
-            drawPath(path = tri, color = accentColor)
+            drawPath(path = tri, color = accent)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 2.dp, bottom = 3.dp)) {
-            repeat(3) { i -> Box(Modifier.size(if (i == 0) 7.dp else 6.dp).clip(CircleShape).background(if (i == 0) accentColor else Color.White.copy(alpha = 0.32f))) }
+            repeat(3) { i -> val activeDot = ((snappedIndex % moduleCount) + moduleCount) % moduleCount % 3; Box(Modifier.size(if (i == activeDot) 7.dp else 6.dp).clip(CircleShape).background(if (i == activeDot) accent else Color.White.copy(alpha = 0.32f))) }
         }
         AnimatedContent(
             targetState = Pair(hudKey, stats),
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
-            contentKey = { it.first },
+            transitionSpec = { if (initialState.first != targetState.first) fadeIn(tween(150)) togetherWith fadeOut(tween(100)) else fadeIn(tween(0)) togetherWith fadeOut(tween(0)) },
             label = "hud_stats_fade",
             modifier = Modifier
                 .fillMaxWidth()

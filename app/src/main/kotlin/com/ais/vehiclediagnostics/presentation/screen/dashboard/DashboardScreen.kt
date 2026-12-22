@@ -147,9 +147,9 @@ private fun hudStatsFor(module: HomeModule, s: DashboardUiState): Triple<String,
     val dtcCount = s.scanResult?.allDTCs?.size ?: 0
     return when (module) {
         HomeModule.SCAN -> Triple(
-            if (s.isLoading) "SCANNING" else "SCANNER: IDLE",
-            "DTCs: ${if (dtcCount > 0) dtcCount else "—"}",
-            if (s.isConnected && volts != null) "${"%.1f".format(volts)}V" else "READY"
+            when { s.isLoading -> "SCANNING"; s.isConnected -> "READY"; else -> "NOT READY" },
+            "BATT: ${if (volts != null && volts > 0) "${"%.1f".format(volts)}V" else "—"}",
+            if (s.scanResult != null) "DTC: $dtcCount" else "DTC: NOT READ"
         )
         HomeModule.CONNECT -> Triple(
             if (s.isConnected) "CONNECTED" else "DISCONNECTED",
@@ -259,6 +259,9 @@ fun DashboardScreen(
                 hudKey = if (isOrionExpanded && expandedModule == null) "ORION" else activeHudModule,
                 accentColor = activeAccent,
                 stats = activeStats,
+                carouselProgress = carouselPos.value,
+                snappedIndex = if (isOrionExpanded && expandedModule == null) snappedIndex else modules.indexOf(activeHudModule),
+                moduleCount = count,
                 modifier = Modifier.padding(top = 6.dp)
             )
 
@@ -306,16 +309,16 @@ fun DashboardScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    val cardW = (maxWidth * 0.74f).coerceIn(252.dp, 316.dp)
-                    val cardH = (maxHeight * 0.78f).coerceIn(360.dp, 496.dp)
-                    val stepPx = with(LocalDensity.current) { (cardW * 0.74f).toPx() }
+                    val cardW = (maxWidth * 0.62f).coerceIn(238.dp, 302.dp)
+                    val cardH = (maxHeight * 0.84f).coerceIn(420.dp, 548.dp)
+                    val stepPx = with(LocalDensity.current) { (cardW * 0.86f).toPx() }
 
                     for (idx in modules.indices) {
                         val module = modules[idx]
 
                         CoverCard(
                             module = module,
-                            compact = false, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 1.5f).coerceIn(0f, 1f) },
+                            compact = false, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 0.22f).coerceIn(0.74f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
@@ -391,7 +394,7 @@ fun DashboardScreen(
 
                         CoverCard(
                             module = module,
-                            compact = true, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 1.5f).coerceIn(0f, 1f) },
+                            compact = true, titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count)) * 0.22f).coerceIn(0.74f, 1f) },
                             modifier = Modifier
                                 .width(cardW)
                                 .height(cardH)
@@ -564,9 +567,13 @@ private fun CoverCard(
             .floorReflection(accentColor = module.accent, cornerRadius = 18.dp)
             .clip(RoundedCornerShape(18.dp))
             .brushedMetalGlass(accentColor = module.accent, cornerRadius = 18.dp)
+            .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
     ) {
-        // Artwork IS the card: edge-to-edge background, no inner image box/padding.
+        // Diagonal glass sheen over tall card (exact home image).
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
+        // IRL artwork fills lower two-thirds, fading into glass at top.
         val bmp = artworkBitmap
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.68f)) {
         when {
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
@@ -586,6 +593,8 @@ private fun CoverCard(
                     modifier = Modifier.size(if (compact) 74.dp else 172.dp)
                 )
             }
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0A0D13), Color.Transparent), startY=0f, endY=260f)))
         }
         // Top scrim so overlaid title stays readable over the artwork.
         Box(
@@ -609,11 +618,11 @@ private fun CoverCard(
                 text = module.title,
                 style = CosmicCardTitleStyle.copy(
                     color = Color.White,
-                    fontSize = if (compact) 13.sp else 22.sp,
-                    lineHeight = if (compact) 15.sp else 26.sp
+                    fontSize = if (compact) 13.sp else 27.sp,
+                    lineHeight = if (compact) 15.sp else 31.sp
                 ),
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -622,7 +631,7 @@ private fun CoverCard(
                 Text(
                     text = module.subtitle,
                     color = module.accent.copy(alpha = 0.92f),
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
