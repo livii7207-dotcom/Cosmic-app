@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -97,7 +98,6 @@ import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.SlimOrbitalGaugeArc
 import com.ais.vehiclediagnostics.presentation.components.SpatialFloatingCard
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
-import com.ais.vehiclediagnostics.presentation.components.floorReflection
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
 import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
@@ -444,18 +444,20 @@ fun DashboardScreen(
                 val p = orionProgress.coerceIn(0f, 1f)
                 val chatH = ((maxHeight - dockHeight - 16.dp).coerceAtLeast(0.dp)) * p
                 val carouselH = maxHeight - chatH
-                // Reference proportions: centre card ~50% of screen width, tall
-                // portrait filling HUD-to-pill with glossy reflection space below
-                // (92dp reserved for reflection + pill overlay). Docked cards are
-                // sized directly (168dp wide, dockHeight tall) with NO extra
-                // 0.72 shrink, so docked titles/art stay readable.
-                val homeCardW = (maxWidth * 0.50f).coerceIn(190.dp, 280.dp)
+                // Reference proportions: cards a little wider (~55% of screen
+                // width, all same size), step narrower than card width so side
+                // cards overlap slightly behind the centre card and are cut
+                // off at the screen edges (exact home image). Tall portrait
+                // with mirrored reflection space below. Docked cards are
+                // sized directly with NO extra 0.72 shrink, so docked
+                // titles/art stay readable.
+                val homeCardW = (maxWidth * 0.55f).coerceIn(205.dp, 300.dp)
                 // maxHeight == carouselH at rest; using it keeps homeCardH stable
                 // while the dock animation shrinks carouselH (no mid-flight squash).
                 val homeCardH = (maxHeight * 0.60f).coerceIn(320.dp, 560.dp)
                 val cardW = homeCardW + (132.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = maxWidth * 0.50f
+                val homeStep = maxWidth * 0.44f
                 val stepPx = with(LocalDensity.current) { (homeStep + (104.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -512,6 +514,7 @@ fun DashboardScreen(
                         CoverCard(
                             module = module,
                             compact = p > 0.5f,
+                            reflectionAlpha = (1f - p).coerceIn(0f, 1f),
                             badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
                             titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
@@ -693,6 +696,7 @@ fun DashboardScreen(
 private fun CoverCard(
     module: HomeModule,
     compact: Boolean,
+    reflectionAlpha: Float = 1f,
     badge: String? = null,
     titleAlpha: () -> Float = { 1f },
     modifier: Modifier = Modifier
@@ -716,13 +720,50 @@ private fun CoverCard(
         }
     }
 
-    Box(
-        modifier = modifier
-            .floorReflection(accentColor = module.accent, cornerRadius = 14.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
-            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
-    ) {
+    Box(modifier = modifier) {
+        // Real mirrored reflection: the card artwork's bottom slice flipped
+        // vertically beneath the card, fading into the black floor. Not a
+        // blank gradient slab. Fades out as ORION docks the carousel.
+        if (reflectionAlpha > 0.01f) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 66.dp)
+                    .fillMaxWidth(0.96f)
+                    .height(64.dp)
+                    .graphicsLayer { alpha = reflectionAlpha }
+                    .clip(RoundedCornerShape(14.dp))
+            ) {
+                val reflBmp = artworkBitmap
+                when {
+                    resId != 0 -> Image(
+                        painter = painterResource(id = resId),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.BottomCenter,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.32f }
+                    )
+                    reflBmp != null -> Image(
+                        bitmap = reflBmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.BottomCenter,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.32f }
+                    )
+                    else -> Box(Modifier.fillMaxSize())
+                }
+                // Accent sheen + fade to pure black floor.
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.10f), Color.Transparent))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.82f), Color.Black))))
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(14.dp))
+                .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
+                .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
+        ) {
         // Diagonal glass sheen over tall card (exact home image).
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
         // IRL artwork fills lower two-thirds, fading into glass at top.
@@ -795,6 +836,7 @@ private fun CoverCard(
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 6.dp else 14.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.72f)).border(1.dp, module.accent.copy(alpha=0.65f), CircleShape).padding(horizontal=10.dp, vertical=4.dp)) {
                 Text(badge, color=Color.White, fontSize=if (compact) 10.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
             }
+        }
         }
     }
 }
