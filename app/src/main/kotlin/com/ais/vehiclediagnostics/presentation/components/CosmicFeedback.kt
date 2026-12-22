@@ -72,6 +72,12 @@ object CosmicFeedback {
     fun detent(context: Context, heavy: Boolean) {
         runCatching {
             if (!LocalStore(context).uiHapticsEnabled()) return
+            // Respect the system-wide touch/haptic feedback setting.
+            val systemHaptics = android.provider.Settings.System.getInt(
+                context.contentResolver,
+                android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1
+            )
+            if (systemHaptics == 0) return
             val vib: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
             } else {

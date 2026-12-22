@@ -105,6 +105,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
+import com.ais.vehiclediagnostics.presentation.components.CosmicFeedback
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.SlimOrbitalGaugeArc
 import com.ais.vehiclediagnostics.presentation.components.SpatialFloatingCard
@@ -276,6 +277,15 @@ fun DashboardScreen(
     // Bug #1 fix: drive top HUD strictly from snappedIndex (never raw float)
     val snappedIndex by remember(count) {
         derivedStateOf { snappedModuleIndex(carouselPos.value, count) }
+    }
+    // Detent haptic: one subtle tick each time scrolling/flinging
+    // crosses into a new card. Only while the user's finger/fling is
+    // driving the carousel (programmatic centring already has its
+    // tap feedback). CosmicFeedback.detent respects the in-app
+    // haptics toggle and the system haptic setting.
+    var carouselScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(snappedIndex) {
+        if (carouselScrolling) CosmicFeedback.detent(context, heavy = false)
     }
     // Preserve carousel position when Connect leaves/returns: keep the
     // same card centred (or its nearest neighbour if Connect was centred).
@@ -594,7 +604,8 @@ fun DashboardScreen(
                             if (expandedModule != null) return@pointerInput
                             val tracker = VelocityTracker()
                             detectHorizontalDragGestures(
-                                onDragStart = { tracker.resetTracking() },
+                                onDragStart = { tracker.resetTracking(); carouselScrolling = true },
+                                onDragCancel = { carouselScrolling = false },
                                 onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
                                     tracker.addPosition(change.uptimeMillis, change.position)
@@ -606,10 +617,14 @@ fun DashboardScreen(
                                     val momentum = (-vx / 5200f).coerceIn(-0.65f, 0.65f)
                                     val target = (carouselPos.value + momentum).roundToInt().toFloat()
                                     scope.launch {
-                                        carouselPos.animateTo(
-                                            targetValue = target,
-                                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f)
-                                        )
+                                        try {
+                                            carouselPos.animateTo(
+                                                targetValue = target,
+                                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f)
+                                            )
+                                        } finally {
+                                            carouselScrolling = false
+                                        }
                                     }
                                 }
                             )
@@ -1041,10 +1056,12 @@ private fun CoverCard(
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
                 .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
-            // Compact: non-live icon card (Liv's pick). Icon artwork
-            // sits WHOLE inside with breathing room, edges alpha-faded
-            // into glass tinted to the icon's own background color, so
-            // no image rectangle/border shows.
+            // Compact: non-live icon card (Liv's pick). Reserved
+            // title/subtitle block at the top, icon artwork WHOLE
+            // inside BELOW it — words and icon can never overlap on
+            // any card, whatever the title length or phone width.
+            // Icon edges alpha-fade into glass tinted to the icon's
+            // own background color, so no image rectangle shows.
             if (ep < 0.98f) {
                 val iconContext = LocalContext.current
                 val resId = remember(module.drawableName) {
@@ -1052,41 +1069,84 @@ private fun CoverCard(
                 }
                 val artworkBitmap = rememberCardArtwork(module)
                 val bmp = artworkBitmap
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(if (compact) 0.78f else 0.80f)
-                        .padding(
-                            horizontal = if (compact) 10.dp else 20.dp,
-                            vertical = if (compact) 4.dp else 8.dp
-                        )
-                        .graphicsLayer { alpha = (1f - ep * 1.6f).coerceIn(0f, 1f) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = (1f - ep * 1.6f).coerceIn(0f, 1f) },
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    when {
-                        resId != 0 -> {
-                            val painter = painterResource(id = resId)
-                            val intrinsic = painter.intrinsicSize
-                            val aspect = if (intrinsic.width > 0f && intrinsic.height > 0f &&
-                                intrinsic.width.isFinite() && intrinsic.height.isFinite()
-                            ) intrinsic.width / intrinsic.height else null
-                            Image(
-                                painter = painter,
-                                contentDescription = module.title,
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.Center,
-                                modifier = Modifier.fillMaxSize().fadeArtEdges(aspect)
+                    // Title words directly on glass, collapsed only.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = if (compact) 8.dp else 12.dp,
+                                vertical = if (compact) 8.dp else 14.dp
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = module.title,
+                            style = CosmicCardTitleStyle.copy(
+                                color = Color.White,
+                                fontSize = if (compact) 13.sp else 20.sp,
+                                lineHeight = if (compact) 15.sp else 23.sp,
+                                shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (!compact) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = module.subtitle,
+                                color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        bmp != null -> Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = module.title,
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.Center,
-                            modifier = Modifier.fillMaxSize()
-                                .fadeArtEdges(bmp.width.toFloat() / bmp.height.toFloat())
-                        )
-                        else -> MinimalMetallicFallbackArt(module, Modifier.fillMaxSize())
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(
+                                horizontal = if (compact) 10.dp else 20.dp,
+                                vertical = if (compact) 2.dp else 6.dp
+                            )
+                    ) {
+            when {
+                resId != 0 -> {
+                    val painter = painterResource(id = resId)
+                    val intrinsic = painter.intrinsicSize
+                    val aspect = if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                        intrinsic.width.isFinite() && intrinsic.height.isFinite()
+                    ) intrinsic.width / intrinsic.height else null
+                    Image(
+                        painter = painter,
+                        contentDescription = module.title,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize().fadeArtEdges(aspect)
+                    )
+                }
+                bmp != null -> Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = module.title,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                        .fadeArtEdges(bmp.width.toFloat() / bmp.height.toFloat())
+                )
+                else -> MinimalMetallicFallbackArt(module, Modifier.fillMaxSize())
+            }
                     }
                 }
             }
@@ -1115,43 +1175,6 @@ private fun CoverCard(
             // interface becomes fully interactive.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - ep }
                 .background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.08f), Color.Transparent, module.accent.copy(alpha=0.08f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
-            // Title words directly on glass, collapsed only.
-            if (ep < 0.98f) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = (1f - ep * 1.6f).coerceIn(0f, 1f) }
-                        .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 9.dp else 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = module.title,
-                        style = CosmicCardTitleStyle.copy(
-                            color = Color.White,
-                            fontSize = if (compact) 14.sp else 24.sp,
-                            lineHeight = if (compact) 17.sp else 28.sp,
-                            shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
-                        ),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (!compact) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = module.subtitle,
-                            color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
             if (!badge.isNullOrBlank() && ep < 0.5f) {
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 6.dp else 14.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.72f)).border(1.dp, module.accent.copy(alpha=0.65f), CircleShape).padding(horizontal=10.dp, vertical=4.dp)) {
                     Text(badge, color=Color.White, fontSize=if (compact) 10.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)
