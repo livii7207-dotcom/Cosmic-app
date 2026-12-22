@@ -21,6 +21,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FlipCameraAndroid
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
+import com.ais.vehiclediagnostics.data.ai.OrionPin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -61,7 +67,11 @@ fun OrionLiveView(
     frameCapture: LiveFrameCapture,
     onClose: () -> Unit,
     onWhatAmILookingAt: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Only real identified coordinates from ORION's frame analysis.
+    // Invalid/out-of-range pins are never drawn or clamped into place.
+    pins: List<OrionPin> = emptyList(),
+    onPinTap: (OrionPin) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -124,13 +134,87 @@ fun OrionLiveView(
             .height(270.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(Color.Black)
-            .border(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .border(1.dp, Color(0xFF14B8A6).copy(alpha = 0.55f), RoundedCornerShape(20.dp))
     ) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
         Canvas(Modifier.fillMaxSize()) {
-            val w=size.width*0.78f; val h=size.height*0.42f; val x=(size.width-w)/2f; val y=(size.height-h)/2f; val arm=28.dp.toPx(); val c=Color(0xFF2DD4BF)
-            listOf(Offset(x,y) to Offset(x+arm,y), Offset(x,y) to Offset(x,y+arm), Offset(x+w,y) to Offset(x+w-arm,y), Offset(x+w,y) to Offset(x+w,y+arm), Offset(x,y+h) to Offset(x+arm,y+h), Offset(x,y+h) to Offset(x,y+h-arm), Offset(x+w,y+h) to Offset(x+w-arm,y+h), Offset(x+w,y+h) to Offset(x+w,y+h-arm)).forEach { drawLine(c,it.first,it.second,3.dp.toPx()) }
+            val w=size.width*0.78f; val h=size.height*0.42f; val x=(size.width-w)/2f; val y=(size.height-h)/2f; val arm=22.dp.toPx(); val c=Color(0xFF14B8A6)
+            listOf(Offset(x,y) to Offset(x+arm,y), Offset(x,y) to Offset(x,y+arm), Offset(x+w,y) to Offset(x+w-arm,y), Offset(x+w,y) to Offset(x+w,y+arm), Offset(x,y+h) to Offset(x+arm,y+h), Offset(x,y+h) to Offset(x,y+h-arm), Offset(x+w,y+h) to Offset(x+w-arm,y+h), Offset(x+w,y+h) to Offset(x+w,y+h-arm)).forEach { drawLine(c,it.first,it.second,3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round) }
             drawCircle(c, 4.dp.toPx(), Offset(size.width/2f,size.height/2f))
+        }
+        // Pointer overlay: amber #F59E0B, damped spring in, soft pulse,
+        // labels clamped on-screen, 48dp tap target saves to garage.
+        val validPins = pins.filter { it.x in 0..1000 && it.y in 0..1000 && it.label.isNotBlank() }
+        if (validPins.isNotEmpty()) {
+            val motionOn = motionEnabled()
+            var shown by remember(validPins) { mutableStateOf(false) }
+            LaunchedEffect(validPins) { shown = true }
+            val enter by animateFloatAsState(
+                if (shown) 1f else 0f,
+                spring(dampingRatio = 0.88f, stiffness = 300f),
+                label = "pin_overlay_damping"
+            )
+            val pulseClock = remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(motionOn, validPins) {
+                if (motionOn) {
+                    while (true) {
+                        withFrameMillis { pulseClock.floatValue = (it % 1600L) / 1600f }
+                    }
+                } else pulseClock.floatValue = 0f
+            }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                validPins.forEachIndexed { index, pin ->
+                    val cx = maxWidth.value * pin.x / 1000f
+                    val cy = maxHeight.value * pin.y / 1000f
+                    val labelW = 150f
+                    val labelX = (cx - labelW / 2f).coerceIn(8f, (maxWidth.value - labelW - 8f).coerceAtLeast(8f))
+                    val labelY = if (cy > 64f) cy - 58f else cy + 30f
+                    var saved by remember(pin) { mutableStateOf(false) }
+                    // Pulse ring (draw phase only)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val phase = pulseClock.floatValue
+                        drawCircle(
+                            color = Color(0xFFF59E0B).copy(alpha = (1f - phase) * 0.45f * enter),
+                            radius = (14f + phase * 16f).dp.toPx(),
+                            center = Offset(cx.dp.toPx(), cy.dp.toPx()),
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .offset(x = (cx - 24f).dp, y = (cy - 24f).dp)
+                            .size(48.dp)
+                            .graphicsLayer { alpha = enter; scaleX = 0.8f + 0.2f * enter; scaleY = 0.8f + 0.2f * enter }
+                            .clickable { onPinTap(pin); saved = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier.size(26.dp).clip(CircleShape)
+                                .background(Color(0xFFF59E0B))
+                                .border(2.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${index + 1}", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .offset(x = labelX.dp, y = labelY.dp)
+                            .width(labelW.dp)
+                            .graphicsLayer { alpha = enter }
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .clickable { onPinTap(pin); saved = true }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            if (saved) "Saved · ${pin.label}" else pin.label,
+                            color = Color.White, fontSize = 12.sp, maxLines = 2
+                        )
+                    }
+                }
+            }
         }
         Row(Modifier.align(Alignment.TopEnd).padding(end=52.dp, top=8.dp), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.55f)).clickable{ torchOn=!torchOn; cameraControl?.enableTorch(torchOn) },contentAlignment=Alignment.Center){ Icon(Icons.Filled.FlashOn,"Torch",tint=if(torchOn) Color(0xFFF59E0B) else Color.White,modifier=Modifier.size(20.dp)) }
@@ -166,7 +250,7 @@ fun OrionLiveView(
         Box(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color(0xFF2DD4BF).copy(alpha = 0.92f))
+                .background(Color(0xFF14B8A6).copy(alpha = 0.92f))
                 .clickable { onWhatAmILookingAt() }
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {

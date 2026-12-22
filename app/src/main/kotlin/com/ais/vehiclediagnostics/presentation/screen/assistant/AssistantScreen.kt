@@ -440,7 +440,13 @@ fun AssistantScreen(
                     frameCapture = frameCapture,
                     onClose = { liveViewOn = false },
                     onWhatAmILookingAt = { askWithLiveView("What am I looking at?") },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    pins = state.messages.lastOrNull { it.pins.isNotEmpty() }?.pins ?: emptyList(),
+                    onPinTap = { pin ->
+                        viewModel.saveMessageToGarage(
+                            "Live camera pin: ${pin.label} (x=${pin.x}, y=${pin.y} of 1000)"
+                        )
+                    }
                 )
             }
 

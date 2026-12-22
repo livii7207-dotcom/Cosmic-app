@@ -496,19 +496,19 @@ private fun CapturedFrameView(base64: String, pins: List<com.ais.vehiclediagnost
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
-            pins.forEachIndexed { index, pin ->
+            pins.filter { it.x in 0..1000 && it.y in 0..1000 && it.label.isNotBlank() }.forEachIndexed { index, pin ->
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val x = (maxWidth.value * pin.x / 1000f - 13).dp
                     val y = (maxHeight.value * pin.y / 1000f - 13).dp
                     Box(
                         Modifier.offset(x = x, y = y).size(26.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFE5484D))
+                            .background(Color(0xFFF59E0B))
                             .border(2.dp, Color.White, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "${index + 1}", color = Color.White,
+                            "${index + 1}", color = Color.Black,
                             fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                         )
                     }
