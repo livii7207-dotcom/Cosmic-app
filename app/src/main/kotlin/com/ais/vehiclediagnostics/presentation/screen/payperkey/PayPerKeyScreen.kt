@@ -474,9 +474,9 @@ private fun KeyReadyScreen(keyTypeLabel: String, creditsLeft: Int, onDone: () ->
             stats = Triple("KEY READY", "PAIRED: —", "VERIFIED"),
             carouselProgress = 0f, snappedIndex = 0, moduleCount = 3, pulse = false)
         Spacer(Modifier.height(10.dp))
-        Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp))
+        Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF0B1118).copy(alpha = 0.92f))
-            .border(1.dp, emerald.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .border(1.dp, emerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.width(44.dp).height(4.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.30f)))

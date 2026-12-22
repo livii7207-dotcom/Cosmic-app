@@ -216,7 +216,7 @@ fun DashboardScreen(
     var isOrionExpanded by remember { mutableStateOf(false) }
     var voiceStartSignal by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 196.dp, spring(dampingRatio=0.82f, stiffness=260f), label="dock_height")
+    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.82f, stiffness=260f), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -231,12 +231,12 @@ fun DashboardScreen(
     }
     var firstSnap by remember { mutableStateOf(true) }
     LaunchedEffect(snappedIndex) {
-        if (firstSnap) firstSnap = false else playTick(context)
+        if (firstSnap) firstSnap = false else com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.tick(context)
     }
     var hadVin by remember { mutableStateOf(uiState.vehicleInfo.hasVin) }
     LaunchedEffect(uiState.vehicleInfo.hasVin) {
         if (uiState.vehicleInfo.hasVin && !hadVin) {
-            playVinChirp(context)
+            com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.chirp(context)
             runCatching { com.ais.vehiclediagnostics.data.notifications.CosmicNotifications(context, com.ais.vehiclediagnostics.data.local.LocalStore(context)).vinDecoded(uiState.vehicleInfo.vin.takeLast(6)) }
         }
         hadVin = uiState.vehicleInfo.hasVin
@@ -271,7 +271,7 @@ fun DashboardScreen(
         else -> activeHudModule.accent
     }
     val activeStats = if (isOrionExpanded && expandedModule == null) {
-        Triple("ORION: ACTIVE", if (uiState.isConnected) "LIVE VEHICLE" else "STANDBY", "READY")
+        Triple("ORION: ACTIVE", "DTCs: ${if (uiState.scanResult?.dtcsRead == true) dtcNow.size.toString() else "—"}", if (uiState.isConnected) "LIVE" else "STANDBY")
     } else {
         hudStatsFor(activeHudModule, uiState)
     }
@@ -290,7 +290,7 @@ fun DashboardScreen(
                 targetValue = carouselPos.value + delta,
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f)
             )
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.detent(context, heavy = true)
         }
     }
 
@@ -328,12 +328,12 @@ fun DashboardScreen(
                         .fillMaxWidth()
                         .weight(1f)
                         .graphicsLayer {
-                            val s = 1f - 0.14f * backdropProgress
+                            val s = 1f - 0.20f * backdropProgress
                             scaleX = s
                             scaleY = s
-                            alpha = 1f - 0.38f * backdropProgress
+                            alpha = 1f - 0.55f * backdropProgress
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropProgress > 0.01f) {
-                                val r = 10f * backdropProgress
+                                val r = 14f * backdropProgress
                                 renderEffect = android.graphics.RenderEffect.createBlurEffect(
                                     r, r, android.graphics.Shader.TileMode.CLAMP
                                 ).asComposeRenderEffect()
@@ -388,7 +388,7 @@ fun DashboardScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.detent(context, heavy = true)
                                     // Bug #3 fix: rotate to center first; centered tap opens ACTUAL screen
                                     if (abs(wrappedOffset(idx, carouselPos.value, count)) < 0.25f) {
                                         lastExpandedModule = module; expandedModule = module
@@ -464,7 +464,7 @@ fun DashboardScreen(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.detent(context, heavy = false)
                                     isOrionExpanded = false
                                 }
                         )
@@ -482,9 +482,9 @@ fun DashboardScreen(
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Column(
-                        Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF0B0F16).copy(alpha=0.88f))
-                            .brushedMetalGlass(accentColor=CosmicTokens.AccentCyan, cornerRadius=22.dp)
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF0B0F16))
+                            .brushedMetalGlass(accentColor=CosmicTokens.AccentCyan, cornerRadius=14.dp)
                             .padding(top=6.dp)
                     ) {
                         Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha=0.30f)).clickable{isOrionExpanded=false})
@@ -626,10 +626,10 @@ private fun CoverCard(
 
     Box(
         modifier = modifier
-            .floorReflection(accentColor = module.accent, cornerRadius = 18.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 18.dp)
-            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(18.dp))
+            .floorReflection(accentColor = module.accent, cornerRadius = 14.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
+            .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
     ) {
         // Diagonal glass sheen over tall card (exact home image).
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.10f), Color.Transparent, module.accent.copy(alpha=0.10f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
@@ -640,13 +640,13 @@ private fun CoverCard(
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
                 contentDescription = module.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
             bmp != null -> Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = module.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
             else -> Box(Modifier.fillMaxSize())
@@ -713,19 +713,6 @@ private fun badgeFor(m: HomeModule, adapter: String?, dtc: Int, scanned: Boolean
     else -> null
 }
 
-private fun playTick(context: android.content.Context) {
-    val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-    if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
-    runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 28).startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 35) }
-}
-private fun playVinChirp(context: android.content.Context) {
-    val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-    if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
-    runCatching {
-        val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 45)
-        tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 120)
-    }
-}
 
 @Composable
 private fun MinimalMetallicFallbackArt(

@@ -114,6 +114,8 @@ class LocalStore @Inject constructor(
         private const val KEY_GAS_PRICE = "gas_price_per_gallon"
         private const val KEY_LEGAL_VERSION = "legal_accepted_version"
         private const val KEY_THEME_DARK = "theme_dark"
+        private const val KEY_UI_SOUNDS = "ui_sounds_enabled"
+        private const val KEY_UI_HAPTICS = "ui_haptics_enabled"
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         private const val KEY_BACKGROUND_CONNECTION_ENABLED = "background_connection_enabled"
         private const val KEY_VIN_DECODE_PREFIX = "vin_decode_"
@@ -137,6 +139,11 @@ class LocalStore @Inject constructor(
     fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_THEME_DARK, true)
 
     fun themeFlow(): StateFlow<Boolean> = themeFlowState.asStateFlow()
+
+    fun uiSoundsEnabled(): Boolean = prefs.getBoolean(KEY_UI_SOUNDS, true)
+    fun setUiSoundsEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_UI_SOUNDS, enabled).apply() }
+    fun uiHapticsEnabled(): Boolean = prefs.getBoolean(KEY_UI_HAPTICS, true)
+    fun setUiHapticsEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_UI_HAPTICS, enabled).apply() }
 
     fun setDarkTheme(dark: Boolean) {
         prefs.edit().putBoolean(KEY_THEME_DARK, dark).apply()

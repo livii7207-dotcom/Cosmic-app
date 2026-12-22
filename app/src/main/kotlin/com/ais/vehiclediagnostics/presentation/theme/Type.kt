@@ -25,7 +25,7 @@ val CosmicSansFamily: FontFamily = FontFamily.Default
 val CosmicMonoFamily: FontFamily = FontFamily.Monospace
 
 val CosmicCardTitleStyle = TextStyle(
-    fontFamily = CosmicSansFamily,
+    fontFamily = OrbitronFamily,
     fontWeight = FontWeight.ExtraBold,
     fontStyle = FontStyle.Italic,
     fontSize = 22.sp,
@@ -34,7 +34,7 @@ val CosmicCardTitleStyle = TextStyle(
 )
 
 val CosmicMonoReadoutStyle = TextStyle(
-    fontFamily = CosmicMonoFamily,
+    fontFamily = RajdhaniFamily,
     fontWeight = FontWeight.SemiBold,
     fontSize = 16.sp,
     lineHeight = 20.sp,

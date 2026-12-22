@@ -252,6 +252,23 @@ fun SettingsScreen(
                     viewModel.setDarkTheme(false)
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            val feedbackStore = remember { com.ais.vehiclediagnostics.data.local.LocalStore(context) }
+            var uiSounds by remember { mutableStateOf(feedbackStore.uiSoundsEnabled()) }
+            var uiHaptics by remember { mutableStateOf(feedbackStore.uiHapticsEnabled()) }
+            SettingsToggle(
+                title = "UI sounds",
+                detail = "Carousel tick and VIN scan chirp. Silent mode still silences them.",
+                checked = uiSounds,
+                onCheckedChange = { uiSounds = it; feedbackStore.setUiSoundsEnabled(it) }
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsToggle(
+                title = "Haptics",
+                detail = "Click as each card snaps to center; heavier detent when a card or ORION opens.",
+                checked = uiHaptics,
+                onCheckedChange = { uiHaptics = it; feedbackStore.setUiHapticsEnabled(it) }
+            )
         }
         Spacer(Modifier.height(10.dp))
 

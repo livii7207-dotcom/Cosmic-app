@@ -98,9 +98,9 @@ fun Modifier.brushedMetalGlass(
     val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
     val baseFill = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF141821).copy(alpha = 0.82f),
-            Color(0xFF0A0D13).copy(alpha = 0.86f),
-            Color(0xFF05070B).copy(alpha = 0.90f)
+            Color(0xFF141821),
+            Color(0xFF0A0D13),
+            Color(0xFF05070B)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)
@@ -514,9 +514,8 @@ fun FloatingHero(asset: String, accent: Color, modifier: Modifier = Modifier, he
         }
     }
     val image = bmp
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(18.dp))) {
-        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
+    Box(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, accent, Color.Transparent))))
     }
 }

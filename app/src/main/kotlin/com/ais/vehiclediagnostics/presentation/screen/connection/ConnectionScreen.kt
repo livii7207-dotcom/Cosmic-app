@@ -208,7 +208,7 @@ fun ConnectionScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (!hasConnectPermission || !hasScanPermission) 196.dp else 110.dp))
+            Spacer(modifier = Modifier.height(if (!hasConnectPermission || !hasScanPermission) 228.dp else 132.dp))
         }
         if (!LocalEmbeddedModule.current) FloatingBackButton(
             onBack = {
@@ -232,6 +232,7 @@ fun ConnectionScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .background(Color(0xFF05070B))
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
