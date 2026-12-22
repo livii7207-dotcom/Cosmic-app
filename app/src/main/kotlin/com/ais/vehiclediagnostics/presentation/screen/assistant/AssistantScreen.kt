@@ -305,7 +305,10 @@ fun AssistantScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CosmicColors.background)
+            // Embedded chat blends open (Liv): no opaque background
+            // strip behind the grabber/header area; stars and dock
+            // show through. Standalone keeps its own background.
+            .background(if (embedded) Color.Transparent else CosmicColors.background)
     ) {
         if (!embedded) CosmicBackdrop(motionOn = motionEnabled(), modifier = Modifier.fillMaxSize())
             Column(modifier = Modifier.fillMaxSize()) {

@@ -126,15 +126,20 @@ private enum class HomeModule(
     val title: String,
     val subtitle: String,
     val drawableName: String,
-    val accent: Color
+    val accent: Color,
+    // Liv: card glass tinted to the icon image's own background color
+    // (sampled dark-background median of each card artwork), so the
+    // icon rectangle disappears into the card. Metal grain, sheen,
+    // rim, and reflection stay exactly as they were.
+    val glassTint: Color
 ) {
-    SCAN("Vehicle Scan", "Read DTCs · Live Diagnostics", "card_vehicle_scan", Color(0xFFF59E0B)),
-    CONNECT("Connect Adapter", "Pair · Bluetooth · OBD-II", "card_connect_adapter", Color(0xFF38BDF8)),
-    PROGRAM_KEY("Key Programmer", "Add · Pair · Manage Keys", "card_key_programmer", Color(0xFF8B5CF6)),
-    LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "card_live_data", Color(0xFF10B981)),
-    VIN_SEARCH("VIN Search", "Scan Barcode · NHTSA Lookup", "card_vin_search", Color(0xFF14B8A6)),
-    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFCBD5E1)),
-    PROFILE("Profile", "Local Garage · Credits · Sync", "card_profile", Color(0xFF7DD3FC))
+    SCAN("Vehicle Scan", "Read DTCs · Live Diagnostics", "card_vehicle_scan", Color(0xFFF59E0B), Color(0xFF2D2314)),
+    CONNECT("Connect Adapter", "Pair · Bluetooth · OBD-II", "card_connect_adapter", Color(0xFF38BDF8), Color(0xFF03070A)),
+    PROGRAM_KEY("Key Programmer", "Add · Pair · Manage Keys", "card_key_programmer", Color(0xFF8B5CF6), Color(0xFF13111B)),
+    LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "card_live_data", Color(0xFF10B981), Color(0xFF141819)),
+    VIN_SEARCH("VIN Search", "Scan Barcode · NHTSA Lookup", "card_vin_search", Color(0xFF14B8A6), Color(0xFF171B2A)),
+    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFCBD5E1), Color(0xFF020314)),
+    PROFILE("Profile", "Local Garage · Credits · Sync", "card_profile", Color(0xFF7DD3FC), Color(0xFF24343E))
 }
 
 private fun wrappedOffset(index: Int, position: Float, count: Int): Float {
@@ -447,14 +452,17 @@ fun DashboardScreen(
                 // with mirrored reflection space below. Docked cards are
                 // sized directly with NO extra 0.72 shrink, so docked
                 // titles/art stay readable.
-                val homeCardW = (maxWidth * 0.60f).coerceIn(230.dp, 340.dp)
-                // maxHeight == carouselH at rest; using it keeps homeCardH stable
-                // while the dock animation shrinks carouselH (no mid-flight squash).
-                // Shorter/wider ratio (~0.75) per Liv's GIF target.
-                val homeCardH = (maxHeight * 0.53f).coerceIn(300.dp, 520.dp)
+                // Liv: home cards exactly like the AI-chat dock cards she
+                // called perfect — same proportions/spacing/overlap,
+                // scaled up. Dock card is 120x132dp with a 96dp step
+                // (height = 1.10x width, step = 0.80x width, slight
+                // overlap, side cards cut at the edges). Home keeps
+                // that exact ratio; reflection/gauge/pill unchanged.
+                val homeCardW = (maxWidth * 0.62f).coerceIn(240.dp, 350.dp)
+                val homeCardH = homeCardW * 1.10f
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = maxWidth * 0.50f
+                val homeStep = homeCardW * 0.80f
                 val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -607,17 +615,16 @@ fun DashboardScreen(
                             .height(chatH)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .graphicsLayer {
-                                // Slab (and its single input bar) fades in only after
+                                // Chat (and its single input bar) fades in only after
                                 // the Home pill has faded out: never a double bar.
                                 alpha = ((p - 0.30f) / 0.70f).coerceIn(0f, 1f)
                                 translationY = (1f - p) * 72f + grabOffset.value
                             }
-                            .clip(RoundedCornerShape(18.dp))
-                            // Blended open, less closed off: stars/dock
-                            // show through the chat glass.
-                            .background(Color(0xFF0B0F16).copy(alpha = 0.45f))
-                            .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 18.dp, translucency = 0.55f)
-                            .padding(top = 6.dp)
+                            // Liv: no header strip / slab top edge. Chat
+                            // blends open over the stars and dock; the
+                            // grabber below floats on transparent
+                            // background. Swipe-down close unchanged.
+                            .padding(top = 2.dp)
                     ) {
                         Box(
                             Modifier.fillMaxWidth().height(30.dp)
@@ -854,7 +861,7 @@ private fun CoverCard(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(14.dp))
-                .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
+                .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
                 .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
         // Icon artwork sits WHOLE inside the card with breathing room on
@@ -868,28 +875,37 @@ private fun CoverCard(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .fillMaxHeight(if (compact) 0.74f else 0.76f)
+                .fillMaxHeight(if (compact) 0.78f else 0.80f)
                 .padding(
-                    // Icon ~70% of card width, whole with breathing room
-                    // on both sides (Liv GIF target), never edge to edge.
-                    horizontal = if (compact) 16.dp else 36.dp,
-                    vertical = if (compact) 6.dp else 14.dp
+                    // Liv: icons a bit bigger, still WHOLE inside the
+                    // card with breathing room, never cut off or
+                    // edge to edge.
+                    horizontal = if (compact) 10.dp else 20.dp,
+                    vertical = if (compact) 4.dp else 8.dp
                 )
         ) {
         when {
-            resId != 0 -> Image(
-                painter = painterResource(id = resId),
-                contentDescription = module.title,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize().fadeArtEdges()
-            )
+            resId != 0 -> {
+                val painter = painterResource(id = resId)
+                val intrinsic = painter.intrinsicSize
+                val aspect = if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                    intrinsic.width.isFinite() && intrinsic.height.isFinite()
+                ) intrinsic.width / intrinsic.height else null
+                Image(
+                    painter = painter,
+                    contentDescription = module.title,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize().fadeArtEdges(aspect)
+                )
+            }
             bmp != null -> Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = module.title,
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize().fadeArtEdges()
+                modifier = Modifier.fillMaxSize()
+                    .fadeArtEdges(bmp.width.toFloat() / bmp.height.toFloat())
             )
             else -> Box(Modifier.fillMaxSize())
         }
@@ -940,32 +956,53 @@ private fun CoverCard(
 }
 
 /**
- * Alpha-fades artwork edges into the glass card: short fades at the top,
- * bottom, and both sides, so the image never shows a rectangular edge or
- * border while the whole icon stays solid and readable inside the card.
+ * Alpha-fades artwork edges into the glass card so the image never shows
+ * a rectangular edge or border, while the whole icon stays solid inside.
+ * The fade is measured on the picture's ACTUAL fitted rect (ContentScale
+ * .Fit letterboxes inside the box; fading the box missed the picture's
+ * real edges, which is why the rectangle showed). Card glass is also
+ * tinted to each icon's background color (HomeModule.glassTint), so
+ * feathered edges land on the same color they came from.
  */
-private fun Modifier.fadeArtEdges(): Modifier = this
+private fun Modifier.fadeArtEdges(sourceAspect: Float?): Modifier = this
     .graphicsLayer { alpha = 0.99f }
     .drawWithContent {
         drawContent()
-        // Top/bottom fades: transparent at the art's edges -> solid inside.
+        // Fitted picture rect inside this box (Fit, centered).
+        val boxAspect = if (size.height > 0f) size.width / size.height else 1f
+        val aspect = sourceAspect?.takeIf { it > 0f && it.isFinite() } ?: boxAspect
+        val picW = if (aspect >= boxAspect) size.width else size.height * aspect
+        val picH = if (aspect >= boxAspect) size.width / aspect else size.height
+        val left = (size.width - picW) / 2f
+        val top = (size.height - picH) / 2f
+        val feather = arrayOf(
+            0f to Color.Transparent,
+            0.07f to Color.Black.copy(alpha = 0.45f),
+            0.16f to Color.Black,
+            0.84f to Color.Black,
+            0.93f to Color.Black.copy(alpha = 0.45f),
+            1f to Color.Transparent
+        )
+        // Top/bottom melt across the picture's real height.
         drawRect(
             brush = Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.10f to Color.Black,
-                0.94f to Color.Black,
-                1f to Color.Transparent
+                colorStops = feather,
+                startY = top,
+                endY = top + picH
             ),
+            topLeft = Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(picW, picH),
             blendMode = BlendMode.DstIn
         )
-        // Side fades: transparent at both edges -> solid inside 7%.
+        // Side melt across the picture's real width.
         drawRect(
             brush = Brush.horizontalGradient(
-                0f to Color.Transparent,
-                0.07f to Color.Black,
-                0.93f to Color.Black,
-                1f to Color.Transparent
+                colorStops = feather,
+                startX = left,
+                endX = left + picW
             ),
+            topLeft = Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(picW, picH),
             blendMode = BlendMode.DstIn
         )
     }
