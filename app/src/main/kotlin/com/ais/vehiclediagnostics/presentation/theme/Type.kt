@@ -9,10 +9,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.R
 
+// Bundled exact: orbitron_regular/semibold/bold.ttf +
+// rajdhani_regular/medium/semibold.ttf in res/font (verified in repo).
+// Orbitron ships no ExtraBold/Italic file: ExtraBold maps to the bold
+// file and Italic maps to the same files (Compose applies the slant),
+// so card titles never fall back to a different family.
 val OrbitronFamily = FontFamily(
     Font(R.font.orbitron_regular, FontWeight.Normal),
     Font(R.font.orbitron_semibold, FontWeight.SemiBold),
     Font(R.font.orbitron_bold, FontWeight.Bold),
+    Font(R.font.orbitron_bold, FontWeight.ExtraBold),
+    Font(R.font.orbitron_regular, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.orbitron_semibold, FontWeight.SemiBold, FontStyle.Italic),
+    Font(R.font.orbitron_bold, FontWeight.Bold, FontStyle.Italic),
+    Font(R.font.orbitron_bold, FontWeight.ExtraBold, FontStyle.Italic),
 )
 
 val RajdhaniFamily = FontFamily(

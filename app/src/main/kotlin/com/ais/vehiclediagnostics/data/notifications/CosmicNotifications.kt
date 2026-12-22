@@ -164,7 +164,7 @@ class CosmicNotifications @Inject constructor(
     fun buildConnectionNotification(stopIntent: PendingIntent, pauseIntent: PendingIntent? = null, volts: Double? = null, timerLeft: String? = null): Notification {
         ensureChannels()
         return NotificationCompat.Builder(context, CHANNEL_LIVE_SESSION)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(com.ais.vehiclediagnostics.R.drawable.ic_stat_cosmic)
             .setContentTitle("Live Session")
             .setContentText(listOfNotNull("CONNECTED", volts?.takeIf { it > 0 }?.let { "%.1fV".format(it) }, timerLeft?.let { "$it left" }).joinToString(" | "))
             .setContentIntent(openAppIntent(ID_FOREGROUND_CONNECTION))
@@ -181,11 +181,8 @@ class CosmicNotifications @Inject constructor(
         if (!canPost()) return
         ensureChannels()
         val notification = NotificationCompat.Builder(context, channelId)
-            // No monochrome notification drawable exists yet (the launcher
-            // foreground is a coloured vector, which renders as a blob
-            // silhouette in the status bar), so use a system stat icon.
-            // TODO: add res/drawable/ic_stat_cosmic.xml (white-on-transparent).
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            // Monochrome stat icon (white tach arc on transparent).
+            .setSmallIcon(com.ais.vehiclediagnostics.R.drawable.ic_stat_cosmic)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -195,7 +192,7 @@ class CosmicNotifications @Inject constructor(
             .apply {
                 if (publicBody != null) setPublicVersion(
                     NotificationCompat.Builder(context, channelId)
-                        .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                        .setSmallIcon(com.ais.vehiclediagnostics.R.drawable.ic_stat_cosmic)
                         .setContentTitle(title)
                         .setContentText(publicBody)
                         .build()

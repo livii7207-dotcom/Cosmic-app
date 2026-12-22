@@ -1199,7 +1199,7 @@ private fun DecodedVinCard(
     val decoded = state.decodedInfo.takeIf {
         it.vin.equals(state.scannedVin, ignoreCase = true)
     }
-    val cardShape = RoundedCornerShape(28.dp)
+    val cardShape = RoundedCornerShape(14.dp)
     // ── Decoded info inside the card ────────────────────────
     Column(
         modifier = Modifier
