@@ -216,7 +216,7 @@ fun DashboardScreen(
     var isOrionExpanded by remember { mutableStateOf(false) }
     var voiceStartSignal by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.82f, stiffness=260f), label="dock_height")
+    val dockHeight by animateDpAsState(if (imeVisible) 118.dp else 176.dp, spring(dampingRatio=0.90f, stiffness=240f), label="dock_height")
 
     BackHandler(enabled = expandedModule != null || isOrionExpanded) {
         when {
@@ -278,7 +278,7 @@ fun DashboardScreen(
 
     val backdropProgress by animateFloatAsState(
         targetValue = if (expandedModule != null) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = 220f),
         label = "backdrop_depth"
     )
 
@@ -288,7 +288,7 @@ fun DashboardScreen(
         scope.launch {
             carouselPos.animateTo(
                 targetValue = carouselPos.value + delta,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = 320f)
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f)
             )
             com.ais.vehiclediagnostics.presentation.components.CosmicFeedback.detent(context, heavy = true)
         }
@@ -474,7 +474,7 @@ fun DashboardScreen(
                 // Smoked brushed metal-glass ORION chat panel fills remaining space with ONLY ONE input bar
                 AnimatedVisibility(
                     visible = isOrionExpanded,
-                    enter = slideInVertically(spring(dampingRatio=0.70f, stiffness=200f)) { it / 3 } + scaleIn(spring(dampingRatio=0.72f, stiffness=200f), initialScale=0.92f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
+                    enter = slideInVertically(spring(dampingRatio=0.88f, stiffness=220f)) { it / 4 } + scaleIn(spring(dampingRatio=0.90f, stiffness=220f), initialScale=0.96f) + fadeIn(spring(dampingRatio=0.86f, stiffness=300f)),
                     exit = slideOutVertically(spring(dampingRatio=0.86f, stiffness=320f)) { it / 3 } + scaleOut(spring(dampingRatio=0.86f, stiffness=320f), targetScale=0.96f) + fadeOut(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -542,8 +542,8 @@ fun DashboardScreen(
         // Bug #3 fix: Render ACTUAL live screen composable directly inside SpatialFloatingCard
         AnimatedVisibility(
             visible = expandedModule != null,
-            enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 300f)) + scaleIn(spring(dampingRatio = 0.68f, stiffness = 220f), initialScale = 0.78f) + slideInVertically(spring(dampingRatio = 0.70f, stiffness = 220f)) { it / 7 },
-            exit = fadeOut(spring(dampingRatio = 0.90f, stiffness = 380f)) + scaleOut(spring(dampingRatio = 0.86f, stiffness = 340f), targetScale = 0.80f) + slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 340f)) { it / 7 },
+            enter = fadeIn(spring(dampingRatio = 0.90f, stiffness = 260f)) + scaleIn(spring(dampingRatio = 0.90f, stiffness = 230f), initialScale = 0.94f) + slideInVertically(spring(dampingRatio = 0.88f, stiffness = 230f)) { it / 10 },
+            exit = fadeOut(spring(dampingRatio = 0.92f, stiffness = 320f)) + scaleOut(spring(dampingRatio = 0.90f, stiffness = 300f), targetScale = 0.94f) + slideOutVertically(spring(dampingRatio = 0.90f, stiffness = 300f)) { it / 10 },
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxSize()

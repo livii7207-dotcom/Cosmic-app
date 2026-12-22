@@ -45,6 +45,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -193,17 +196,30 @@ fun SpatialFloatingCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Finger-tracking grabber: slab follows the finger 1:1 (graphicsLayer
+    // only, no recompose), weighted damped spring back, dismiss past 96px.
+    val dragY = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 10.dp)
+            .graphicsLayer { translationY = dragY.value; alpha = 1f - (dragY.value / 900f).coerceIn(0f, 0.35f) }
             .clip(RoundedCornerShape(14.dp))
             .brushedMetalGlass(accentColor = accentColor, cornerRadius = 14.dp)
             .pointerInput(Unit) {
-                var pulled = 0f
-                detectVerticalDragGestures(onDragStart = { pulled = 0f }) { _, dragAmount ->
-                    pulled += dragAmount
-                    if (pulled > 64f) onDismiss()
+                detectVerticalDragGestures(
+                    onDragStart = { scope.launch { dragY.stop() } },
+                    onDragEnd = {
+                        if (dragY.value > 96f) onDismiss()
+                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 260f)) }
+                    },
+                    onDragCancel = {
+                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 260f)) }
+                    }
+                ) { change, dragAmount ->
+                    change.consume()
+                    scope.launch { dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f)) }
                 }
             }
             .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -247,7 +263,7 @@ fun SlimOrbitalGaugeArc(
         ),
         label = "arc_pulse_a"
     )
-    val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.82f, stiffness = 260f), label = "arc_accent")
+    val accent by animateColorAsState(accentColor, spring(dampingRatio = 0.90f, stiffness = 240f), label = "arc_accent")
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -496,7 +512,7 @@ fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {
 fun Modifier.staggerIn(index: Int): Modifier {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(index * 70L); shown = true }
-    val p by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = 300f), label = "stagger$index")
+    val p by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.90f, stiffness = 260f), label = "stagger$index")
     return this.graphicsLayer { alpha = p; translationY = (1f - p) * 42f; scaleX = 0.97f + 0.03f * p; scaleY = 0.97f + 0.03f * p }
 }
 
