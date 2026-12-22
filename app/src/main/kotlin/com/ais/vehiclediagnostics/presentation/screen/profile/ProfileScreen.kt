@@ -59,6 +59,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.rememberCoroutineScope
 import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
+import com.ais.vehiclediagnostics.data.cloud.SupabaseClient
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
@@ -88,7 +89,8 @@ data class ProfileUiState(
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     private val payPerKeyManager: PayPerKeyManager,
-    private val localStore: LocalStore
+    private val localStore: LocalStore,
+    val supabase: SupabaseClient
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
@@ -129,14 +131,15 @@ class ProfileViewModel @Inject constructor(
  * Profile floating card (exact concept): PROFILE | SYNC: OFF | LOCAL.
  *
  * Honest auth: "Continue with Google" runs the real Credential
- * Manager Google flow when Liv's Google Cloud WEB client ID is
- * configured (BuildConfig.GOOGLE_WEB_CLIENT_ID); with no client ID
- * it says exactly that and offers the local profile instead — never
- * a fake Google account. A passkey needs a Cosmic account server
- * (challenge + relying-party domain) that does not exist yet, so
- * the passkey row states that blocker plainly. Nothing syncs until
- * a real account service is connected. Credits, saved VINs and
- * receipts are the real on-device values.
+ * Manager Google flow, then exchanges the Google ID token for a
+ * Cosmic cloud session on Liv's Supabase project (needs the Google
+ * provider enabled there — docs/supabase-setup.md; if it isn't,
+ * the note says so and the profile stays local). Email + password
+ * accounts are real Supabase Auth. Profile/garage/reports sync
+ * under row-level security. A passkey still needs a verified
+ * relying-party domain + challenge endpoints, so the passkey row
+ * states that blocker plainly. Credits, saved VINs and receipts
+ * are the real on-device values.
  */
 @Composable
 fun ProfileScreen(
@@ -153,6 +156,9 @@ fun ProfileScreen(
     var setupMethod by remember { mutableStateOf("Google") }
     var nameInput by remember { mutableStateOf(localName) }
     var emailInput by remember { mutableStateOf(localEmail) }
+    var passwordInput by remember { mutableStateOf("") }
+    var cloudBusy by remember { mutableStateOf(false) }
+    var cloudSession by remember { mutableStateOf(viewModel.supabase.currentSession()) }
     var savedOpen by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -177,7 +183,10 @@ fun ProfileScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(Icons.Default.CheckCircle, null, tint = ProfileAccent, modifier = Modifier.size(16.dp))
-            Text("LOCAL GARAGE", color = ProfileSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (cloudSession != null) "CLOUD GARAGE" else "LOCAL GARAGE",
+                color = ProfileSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+            )
         }
         Spacer(Modifier.height(10.dp))
         if (signedInLocal || !LocalEmbeddedModule.current) Text(
@@ -187,6 +196,7 @@ fun ProfileScreen(
         )
         Text(
             when {
+                cloudSession != null -> "${cloudSession!!.email.ifBlank { localEmail }} · Cloud sync on"
                 signedInLocal && localEmail.isNotBlank() -> "$localEmail · Sync off"
                 signedInLocal -> "Local profile · Sync off"
                 else -> "Not signed in · Tap to sync"
@@ -213,17 +223,35 @@ fun ProfileScreen(
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             ProfileRow(
                 icon = { Icon(Icons.Default.Cloud, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
-                text = "Cloud Garage Sync · Local only",
+                text = when {
+                    cloudBusy -> "Cloud Garage Sync · Syncing…"
+                    cloudSession != null -> "Cloud Garage Sync · On — tap to sync now"
+                    else -> "Cloud Garage Sync · Sign in to turn on"
+                },
                 onClick = {
-                    note = "Cloud sync isn't connected yet. Your garage stays on this phone only — nothing is uploaded."
+                    if (cloudSession == null) {
+                        note = "Sign in with Google or email below and your profile, garage vehicles and scan reports sync to your Cosmic account. Until then everything stays on this phone only."
+                    } else if (!cloudBusy) {
+                        cloudBusy = true; note = null
+                        scope.launch {
+                            val result = runCatching {
+                                viewModel.supabase.syncNow(localName, localEmail)
+                            }
+                            cloudBusy = false
+                            viewModel.refreshLocal()
+                            note = result.getOrElse {
+                                "Sync didn't finish: ${it.message ?: "unknown error"}. Nothing on this phone was changed."
+                            }
+                        }
+                    }
                 }
             )
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             ProfileRow(
                 icon = { Icon(Icons.Default.VpnKey, null, tint = ProfileAccent, modifier = Modifier.size(20.dp)) },
-                text = "Passkey · needs Cosmic account server",
+                text = "Passkey · needs Cosmic domain setup",
                 onClick = {
-                    note = "A passkey needs a Cosmic account server to issue the sign-in challenge and verify it. That server doesn't exist yet, so no passkey can be created honestly today. Google sign-in below is real once Liv's Google web client ID is configured."
+                    note = "The Cosmic account server exists now (Supabase), but a passkey also needs a Cosmic domain verified for this app plus server challenge endpoints. That domain setup isn't done yet, so no passkey can be created honestly today. Google and email sign-in below are real."
                 }
             )
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
@@ -279,14 +307,33 @@ fun ProfileScreen(
                                     }
                                     googleBusy = false
                                     result.onSuccess { account ->
-                                        localName = account.first
-                                        localEmail = account.second
+                                        localName = account.name
+                                        localEmail = account.email
                                         prefs.edit()
                                             .putString("local_name", localName)
                                             .putString("local_email", localEmail)
                                             .putString("auth_provider", "google")
                                             .apply()
-                                        note = "Signed in with Google as ${account.second}. Garage data still stays on this phone until cloud sync is connected."
+                                        // Exchange the Google ID token for a
+                                        // Cosmic cloud session, then sync.
+                                        val cloud = runCatching {
+                                            viewModel.supabase.signInWithGoogleIdToken(
+                                                account.idToken, account.nonce
+                                            )
+                                        }
+                                        cloud.onSuccess { session ->
+                                            cloudSession = session
+                                            val synced = runCatching {
+                                                viewModel.supabase.syncNow(localName, localEmail)
+                                            }
+                                            viewModel.refreshLocal()
+                                            note = "Signed in with Google as ${account.email}. " +
+                                                synced.getOrElse {
+                                                    "Cloud account is on, but sync didn't finish: ${it.message ?: "unknown error"}"
+                                                }
+                                        }.onFailure { e ->
+                                            note = "Signed in with Google as ${account.email} on this phone. Cloud sign-in didn't finish (${e.message ?: "unknown error"}) — the Google provider may not be enabled in Supabase yet (docs/supabase-setup.md). Garage stays on this phone until then."
+                                        }
                                     }.onFailure { e ->
                                         note = "Google sign-in didn't finish: ${e.message ?: "cancelled"}. No account was created."
                                     }
@@ -338,7 +385,13 @@ fun ProfileScreen(
                             .clickable {
                                 prefs.edit().remove("local_name").remove("local_email").remove("auth_provider").apply()
                                 localName = ""; localEmail = ""
-                                note = "Signed out of the local profile. Saved VINs, receipts and credits stay on this phone."
+                                val wasCloud = cloudSession != null
+                                cloudSession = null
+                                scope.launch { viewModel.supabase.signOut() }
+                                note = if (wasCloud)
+                                    "Signed out of your Cosmic account. Saved VINs, receipts and credits stay on this phone and in your cloud garage."
+                                else
+                                    "Signed out of the local profile. Saved VINs, receipts and credits stay on this phone."
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -347,7 +400,8 @@ fun ProfileScreen(
                 }
             }
         } else {
-            // Local setup — honest: no real Google/email auth is wired yet.
+            // Email = real Cosmic account (Supabase). Local/Google
+            // fallback = profile on this phone only, said plainly.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -357,12 +411,16 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    if (setupMethod == "local") "Edit local profile" else "Set up your profile",
+                    when (setupMethod) {
+                        "local" -> "Edit local profile"
+                        "email" -> "Cosmic account"
+                        else -> "Set up your profile"
+                    },
                     color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
                 )
                 Text(
-                    if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank())
-                        "Google sign-in needs Liv's Google Cloud web client ID in the build, and email sign-in needs an account server — neither is configured yet, so this creates a local profile on this phone only. Nothing syncs and no account is created."
+                    if (setupMethod == "email")
+                        "Create a Cosmic account or sign in with email + password. Your profile, garage vehicles and scan reports sync to your account."
                     else
                         "This creates a local profile on this phone only. Nothing syncs and no account is created.",
                     color = ProfileMuted, fontSize = 14.sp
@@ -374,9 +432,23 @@ fun ProfileScreen(
                 )
                 OutlinedTextField(
                     value = emailInput, onValueChange = { emailInput = it },
-                    label = { Text("Email (optional, stored on this phone)") }, singleLine = true,
+                    label = {
+                        Text(
+                            if (setupMethod == "email") "Email"
+                            else "Email (optional, stored on this phone)"
+                        )
+                    },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (setupMethod == "email") {
+                    OutlinedTextField(
+                        value = passwordInput, onValueChange = { passwordInput = it },
+                        label = { Text("Password") }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -387,20 +459,67 @@ fun ProfileScreen(
                                 listOf(Color(0xFF155E75), Color(0xFF7DD3FC), Color(0xFF155E75))
                             )
                         )
-                        .clickable(enabled = nameInput.isNotBlank()) {
-                            localName = nameInput.trim()
-                            localEmail = emailInput.trim()
-                            prefs.edit()
-                                .putString("local_name", localName)
-                                .putString("local_email", localEmail)
-                                .apply()
-                            setupOpen = false
-                            note = "Local profile saved on this phone. Sync stays off until a real account service is connected."
+                        .clickable(
+                            enabled = !cloudBusy && nameInput.isNotBlank() &&
+                                (setupMethod != "email" ||
+                                    (emailInput.contains("@") && passwordInput.length >= 6))
+                        ) {
+                            if (setupMethod != "email") {
+                                localName = nameInput.trim()
+                                localEmail = emailInput.trim()
+                                prefs.edit()
+                                    .putString("local_name", localName)
+                                    .putString("local_email", localEmail)
+                                    .apply()
+                                setupOpen = false
+                                note = "Local profile saved on this phone. Sign in with Google or email to turn cloud sync on."
+                            } else {
+                                cloudBusy = true; note = null
+                                val name = nameInput.trim()
+                                val email = emailInput.trim()
+                                val password = passwordInput
+                                scope.launch {
+                                    // Try sign-in first; a brand-new email
+                                    // falls through to sign-up.
+                                    val signedIn = runCatching {
+                                        viewModel.supabase.signInWithEmail(email, password)
+                                    }
+                                    val session = signedIn.getOrNull() ?: runCatching {
+                                        viewModel.supabase.signUpWithEmail(email, password)
+                                    }.getOrNull()
+                                    cloudBusy = false
+                                    passwordInput = ""
+                                    if (session != null) {
+                                        localName = name
+                                        localEmail = email
+                                        prefs.edit()
+                                            .putString("local_name", localName)
+                                            .putString("local_email", localEmail)
+                                            .putString("auth_provider", "email")
+                                            .apply()
+                                        cloudSession = session
+                                        setupOpen = false
+                                        val synced = runCatching {
+                                            viewModel.supabase.syncNow(localName, localEmail)
+                                        }
+                                        viewModel.refreshLocal()
+                                        note = "Signed in as $email. " + synced.getOrElse {
+                                            "Sync didn't finish: ${it.message ?: "unknown error"}"
+                                        }
+                                    } else {
+                                        note = "Account created or password wrong. If Supabase emailed you a confirmation link, tap it, then sign in here again. Check the password and try again."
+                                    }
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "Save local profile",
+                        when {
+                            cloudBusy -> "Working…"
+                            setupMethod == "email" -> "Create account / Sign in"
+                            else -> "Save local profile"
+                        },
                         color = if (nameInput.isNotBlank()) Color.White else Color.White.copy(alpha = 0.5f),
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
                     )
@@ -511,21 +630,29 @@ private fun AvatarRing(initials: String?) {
     }
 }
 
+data class GoogleAccount(
+    val name: String,
+    val email: String,
+    val idToken: String,
+    val nonce: String
+)
+
 /**
- * Real Google sign-in via Credential Manager. Returns display name
- * to email from the Google ID token credential. The token itself is
- * NOT stored: Cosmic has no account server to verify it against
- * yet, so only the name/email Google showed the user are kept, and
- * the profile stays local-only until sync exists.
+ * Real Google sign-in via Credential Manager. The ID token is
+ * exchanged with Supabase for a Cosmic cloud session and is not
+ * stored on the phone. The nonce ties the token to this request;
+ * Supabase verifies both.
  */
 private suspend fun signInWithGoogle(
     context: Context,
     webClientId: String
-): Pair<String, String> {
+): GoogleAccount {
+    val nonce = java.util.UUID.randomUUID().toString()
     val credentialManager = androidx.credentials.CredentialManager.create(context)
     val googleIdOption = com.google.android.libraries.identity.googleid.GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(false)
         .setServerClientId(webClientId)
+        .setNonce(nonce)
         .setAutoSelectEnabled(false)
         .build()
     val request = androidx.credentials.GetCredentialRequest.Builder()
@@ -542,5 +669,10 @@ private suspend fun signInWithGoogle(
             .createFrom(credential.data)
     val name = googleCredential.displayName?.takeIf { it.isNotBlank() }
         ?: googleCredential.id.substringBefore("@")
-    return name to googleCredential.id
+    return GoogleAccount(
+        name = name,
+        email = googleCredential.id,
+        idToken = googleCredential.idToken,
+        nonce = nonce
+    )
 }

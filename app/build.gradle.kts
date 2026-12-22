@@ -36,6 +36,12 @@ abiFilters+="arm64-v8a"
         // a secret. GOOGLE_WEB_CLIENT_ID env / gradle.properties can
         // still override it.
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${System.getenv("GOOGLE_WEB_CLIENT_ID") ?: project.findProperty("GOOGLE_WEB_CLIENT_ID") ?: "163879363887-vu206hehf1itm0evqrrue0foj2sethl6.apps.googleusercontent.com"}\"")
+        // Cosmic account server = Liv's Supabase project. The
+        // publishable key is made to ship in client apps; RLS
+        // (supabase/schema.sql) protects each account's rows.
+        // NEVER put the service-role/secret key here.
+        buildConfigField("String", "SUPABASE_URL", "\"${System.getenv("SUPABASE_URL") ?: project.findProperty("SUPABASE_URL") ?: "https://azhqheldbqndxdeymtlv.supabase.co"}\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${System.getenv("SUPABASE_PUBLISHABLE_KEY") ?: project.findProperty("SUPABASE_PUBLISHABLE_KEY") ?: "sb_publishable_iQrLnNLuh0rxmPv9_QnCgg_JGDUqqwu"}\"")
     }
 
     signingConfigs {
