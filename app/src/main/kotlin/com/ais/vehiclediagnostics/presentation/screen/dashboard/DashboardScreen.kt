@@ -440,20 +440,20 @@ fun DashboardScreen(
                 val p = orionProgress.coerceIn(0f, 1f)
                 val chatH = ((maxHeight - dockHeight - 10.dp).coerceAtLeast(0.dp)) * p
                 val carouselH = maxHeight - chatH
-                // Reference proportions: cards a little wider (~55% of screen
+                // Reference proportions: cards wider and a bit shorter (~62% of screen
                 // width, all same size), step narrower than card width so side
                 // cards overlap slightly behind the centre card and are cut
                 // off at the screen edges (exact home image). Tall portrait
                 // with mirrored reflection space below. Docked cards are
                 // sized directly with NO extra 0.72 shrink, so docked
                 // titles/art stay readable.
-                val homeCardW = (maxWidth * 0.58f).coerceIn(215.dp, 320.dp)
+                val homeCardW = (maxWidth * 0.62f).coerceIn(230.dp, 340.dp)
                 // maxHeight == carouselH at rest; using it keeps homeCardH stable
                 // while the dock animation shrinks carouselH (no mid-flight squash).
-                val homeCardH = (maxHeight * 0.68f).coerceIn(340.dp, 600.dp)
+                val homeCardH = (maxHeight * 0.62f).coerceIn(320.dp, 560.dp)
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = maxWidth * 0.50f
+                val homeStep = maxWidth * 0.54f
                 val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -508,15 +508,43 @@ fun DashboardScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
+                    // Shared reflection floor: every visible card's mirrored
+                    // reflection lives in ONE layer under the cards, on the
+                    // same floor line, travelling continuously with the swipe
+                    // (same translation/alpha curve as its card, no rotation
+                    // layer clipping it away, no on/off threshold). Side
+                    // cards reflect too; centre reflection sits on top.
+                    for (idx in modules.indices) {
+                        val module = modules[idx]
+                        val reflOffset = wrappedOffset(idx, carouselPos.value, count)
+                        val reflAbs = abs(reflOffset)
+                        CoverCardReflection(
+                            module = module,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .offset(y = cardH / 2 + (-30.dp * (1f - p) - 8.dp * p) + 50.dp)
+                                .width(cardW * 0.98f)
+                                .height(96.dp)
+                                .zIndex(4f - reflAbs)
+                                .graphicsLayer {
+                                    clip = false
+                                    translationX = reflOffset * stepPx
+                                    // Same slight 3D angle as its card (centre
+                                    // flat), so side reflections sit on the
+                                    // same glossy floor, angled toward centre.
+                                    rotationY = (-reflOffset * 26f).coerceIn(-32f, 32f)
+                                    cameraDistance = 16f * density
+                                    val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
+                                    val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
+                                    alpha = (1f - reflAbs * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
+                                }
+                        )
+                    }
                     for (idx in modules.indices) {
                         val module = modules[idx]
                         CoverCard(
                             module = module,
                             compact = p > 0.5f,
-                            // Centre card ghost must not show through the expanded
-                            // slab: fade it (and its reflection) fully out as the
-                            // slab opens; side cards stay centred behind the edges.
-                            reflectionAlpha = (1f - p).coerceIn(0f, 1f) * if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f,
                             badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
                             titleAlpha = { (1f - abs(wrappedOffset(idx, carouselPos.value, count))).coerceIn(0f, 1f) },
                             modifier = Modifier
@@ -524,6 +552,7 @@ fun DashboardScreen(
                                 .height(cardH)
                                 .zIndex(10f - abs(wrappedOffset(idx, carouselPos.value, count)))
                                 .graphicsLayer {
+                                    clip = false
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     val sc = 1f // all home cards same size; smaller only as tap-expand backdrop
                                     translationX = offset * stepPx
@@ -537,7 +566,7 @@ fun DashboardScreen(
                                     // centred, blurred, peeking at the edges.
                                     val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
                                     alpha = (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade
-                                    rotationY = (-offset * 28f).coerceIn(-36f, 36f); cameraDistance = 14f * density; shadowElevation = 0f
+                                    rotationY = (-offset * 26f).coerceIn(-32f, 32f); cameraDistance = 16f * density; shadowElevation = 14f; ambientShadowColor = module.accent; spotShadowColor = module.accent
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -583,8 +612,10 @@ fun DashboardScreen(
                                 translationY = (1f - p) * 72f + grabOffset.value
                             }
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF0B0F16).copy(alpha = 0.88f))
-                            .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 18.dp)
+                            // Blended open, less closed off: stars/dock
+                            // show through the chat glass.
+                            .background(Color(0xFF0B0F16).copy(alpha = 0.45f))
+                            .brushedMetalGlass(accentColor = CosmicTokens.AccentCyan, cornerRadius = 18.dp, translucency = 0.55f)
                             .padding(top = 6.dp)
                     ) {
                         Box(
@@ -615,15 +646,6 @@ fun DashboardScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Box(Modifier.width(52.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))
-                        }
-                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.AutoAwesome, null, tint = CosmicTokens.AccentCyan, modifier = Modifier.size(18.dp))
-                                Text("ORION", style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = 19.sp, lineHeight = 24.sp), maxLines = 1)
-                            }
-                            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).clickable { closeOrion() }, contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Close, "Close ORION", tint = Color(0xFFCBD5E1), modifier = Modifier.size(16.dp))
-                            }
                         }
                         Box(Modifier.weight(1f)) {
                             AssistantScreen(
@@ -746,25 +768,10 @@ fun DashboardScreen(
     }
 }
 
-/**
- * Bug #2 & #6 fix:
- * - Card title centered at TOP using CosmicCardTitleStyle (ExtraBold Italic 22.sp white)
- * - Accent-tinted subtitle centered right below
- * - 3D hero PNG (ContentScale.Fit, zero clipping) filling center/bottom cleanly
- */
+/** Card artwork bitmap, cached and shared by the card and its floor reflection. */
 @Composable
-private fun CoverCard(
-    module: HomeModule,
-    compact: Boolean,
-    reflectionAlpha: Float = 1f,
-    badge: String? = null,
-    titleAlpha: () -> Float = { 1f },
-    modifier: Modifier = Modifier
-) {
+private fun rememberCardArtwork(module: HomeModule): android.graphics.Bitmap? {
     val context = LocalContext.current
-    val resId = remember(module.drawableName) {
-        resolveCardDrawableRes(context, module.drawableName)
-    }
     val artworkBitmap by produceState<android.graphics.Bitmap?>(initialValue = cardBitmapCache[module.drawableName], module) {
         if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             cardBitmapCache[module.drawableName] ?: runCatching {
@@ -779,50 +786,75 @@ private fun CoverCard(
             }.getOrNull()
         }
     }
+    return artworkBitmap
+}
+
+/**
+ * Mirrored floor reflection for one carousel card: artwork bottom slice
+ * flipped vertically, accent sheen, fading into the pure black floor.
+ * Rendered in the shared floor layer (not inside the rotated card) so
+ * side cards reflect on the same floor and nothing pops while swiping.
+ */
+@Composable
+private fun CoverCardReflection(module: HomeModule, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val resId = remember(module.drawableName) {
+        resolveCardDrawableRes(context, module.drawableName)
+    }
+    val artworkBitmap = rememberCardArtwork(module)
+    Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, module.accent.copy(alpha = 0.18f), RoundedCornerShape(14.dp))) {
+        val reflBmp = artworkBitmap
+        when {
+            resId != 0 -> Image(
+                painter = painterResource(id = resId),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.BottomCenter,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.42f }
+            )
+            reflBmp != null -> Image(
+                bitmap = reflBmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.BottomCenter,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.42f }
+            )
+            else -> Box(Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.08f), Color.Transparent))))
+        // Dark glossy floor: mirrored card stays readable at the floor
+        // line, then melts into pure black.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.62f), Color.Black))))
+    }
+}
+
+/**
+ * Bug #2 & #6 fix:
+ * - Card title centered at TOP using CosmicCardTitleStyle (ExtraBold Italic 22.sp white)
+ * - Accent-tinted subtitle centered right below
+ * - 3D hero PNG (ContentScale.Fit, zero clipping) filling center/bottom cleanly
+ */
+@Composable
+private fun CoverCard(
+    module: HomeModule,
+    compact: Boolean,
+    badge: String? = null,
+    titleAlpha: () -> Float = { 1f },
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val resId = remember(module.drawableName) {
+        resolveCardDrawableRes(context, module.drawableName)
+    }
+    val artworkBitmap = rememberCardArtwork(module)
 
     Box(modifier = modifier) {
-        // Real mirrored reflection: the card artwork's bottom slice flipped
-        // vertically beneath the card, fading into the black floor. Not a
-        // blank gradient slab. Fades out as ORION docks the carousel.
-        if (reflectionAlpha > 0.01f) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = 82.dp)
-                    .fillMaxWidth(0.96f)
-                    .height(80.dp)
-                    .graphicsLayer { alpha = reflectionAlpha }
-                    .clip(RoundedCornerShape(14.dp))
-            ) {
-                val reflBmp = artworkBitmap
-                when {
-                    resId != 0 -> Image(
-                        painter = painterResource(id = resId),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.BottomCenter,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.55f }
-                    )
-                    reflBmp != null -> Image(
-                        bitmap = reflBmp.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.BottomCenter,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.55f }
-                    )
-                    else -> Box(Modifier.fillMaxSize())
-                }
-                // Accent sheen + fade to pure black floor.
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.10f), Color.Transparent))))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.55f), Color.Black))))
-            }
-        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(14.dp))
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
-                .border(1.dp, module.accent.copy(alpha = 0.34f), RoundedCornerShape(14.dp))
+                .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
         // IRL artwork fills the width and lower card, its own edges alpha-
         // faded into the glass (top + sides) so no image rectangle/border

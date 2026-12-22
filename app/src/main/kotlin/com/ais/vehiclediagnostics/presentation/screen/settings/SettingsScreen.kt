@@ -60,6 +60,7 @@ import androidx.navigation.NavController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
@@ -134,16 +135,18 @@ fun SettingsScreen(
                     modifier = Modifier.size(84.dp).clip(CircleShape)
                 )
             }
-            Text(
-                "Settings",
-                color = Color.White, fontSize = 30.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-            )
-            Text(
-                "Adapter · Garage · Preferences",
-                color = CosmicTokens.TextSecondary, fontSize = 13.sp
-            )
+            if (!LocalEmbeddedModule.current) {
+                Text(
+                    "Settings",
+                    color = Color.White, fontSize = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                )
+                Text(
+                    "Adapter · Garage · Preferences",
+                    color = CosmicTokens.TextSecondary, fontSize = 13.sp
+                )
+            }
         }
         SettingsGroup("Vehicle & Adapter")
 

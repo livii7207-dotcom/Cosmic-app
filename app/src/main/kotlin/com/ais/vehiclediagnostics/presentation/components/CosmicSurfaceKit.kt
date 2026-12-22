@@ -86,12 +86,12 @@ import kotlin.math.abs
 
 /**
  * Exact lightweight non-bold "Automotive Intelligence" wordmark:
- * cyan 'A', light silver 'utomotive ', violet 'I', light silver 'ntelligence'.
+ * brighter cyan 'A', light silver 'utomotive ', brighter violet 'I', light silver 'ntelligence'.
  */
 fun automotiveIntelligenceLabel(): AnnotatedString = buildAnnotatedString {
-    withStyle(SpanStyle(color = CosmicTokens.AccentCyan, fontWeight = FontWeight.Normal)) { append("A") }
+    withStyle(SpanStyle(color = Color(0xFF22D3EE), fontWeight = FontWeight.Normal)) { append("A") }
     withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("utomotive ") }
-    withStyle(SpanStyle(color = CosmicTokens.AccentViolet, fontWeight = FontWeight.Normal)) { append("I") }
+    withStyle(SpanStyle(color = Color(0xFFA78BFA), fontWeight = FontWeight.Normal)) { append("I") }
     withStyle(SpanStyle(color = Color(0xFFCBD5E1), fontWeight = FontWeight.Normal)) { append("ntelligence") }
 }
 
@@ -191,9 +191,9 @@ fun Modifier.metalGlassPill(glowBoost: Float = 1f): Modifier = this.drawWithCach
     // Smoked graphite metal-glass: translucent, lighter top-left.
     val baseFill = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF1C222E).copy(alpha = 0.74f),
-            Color(0xFF0C1018).copy(alpha = 0.82f),
-            Color(0xFF05070B).copy(alpha = 0.90f)
+            Color(0xFF1C222E).copy(alpha = 0.67f),
+            Color(0xFF0C1018).copy(alpha = 0.74f),
+            Color(0xFF05070B).copy(alpha = 0.81f)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)

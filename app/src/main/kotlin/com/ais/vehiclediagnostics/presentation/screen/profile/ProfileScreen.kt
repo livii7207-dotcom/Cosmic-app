@@ -59,6 +59,7 @@ import androidx.lifecycle.viewModelScope
 import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
+import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -171,7 +172,7 @@ fun ProfileScreen(
             Text("LOCAL GARAGE", color = ProfileSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(10.dp))
-        Text(
+        if (signedInLocal || !LocalEmbeddedModule.current) Text(
             if (signedInLocal) localName else "Profile",
             style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = 34.sp),
             textAlign = TextAlign.Center, maxLines = 1

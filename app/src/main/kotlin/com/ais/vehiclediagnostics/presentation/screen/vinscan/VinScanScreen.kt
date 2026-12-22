@@ -749,7 +749,7 @@ private fun VinCameraScreen(
                 .padding(top = 14.dp, start = 64.dp, end = 64.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
+            if (!LocalEmbeddedModule.current) Text(
                 "VIN Search",
                 color = Color.White,
                 fontSize = 30.sp,
@@ -1122,7 +1122,7 @@ private fun VinDecodedScreen(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
+                if (!LocalEmbeddedModule.current) Text(
                     "VIN Search",
                     color = Color.White,
                     fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,

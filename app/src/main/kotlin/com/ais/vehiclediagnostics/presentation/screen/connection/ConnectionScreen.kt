@@ -272,13 +272,15 @@ private fun AppLogoSection() {
     // No planet, no "Cosmic", no "Powered by ORION" — just the job
     // of the screen, so everything below fits without scrolling.
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = "Connect Adapter",
-            color = Color.White,
-            style = com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle.copy(fontSize = 30.sp, lineHeight = 34.sp),
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(6.dp))
+        if (!LocalEmbeddedModule.current) {
+            Text(
+                text = "Connect Adapter",
+                color = Color.White,
+                style = com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle.copy(fontSize = 30.sp, lineHeight = 34.sp),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+        }
         Text(
             text = "Pair it once and Cosmic remembers it.",
             color = Color.White.copy(alpha = 0.65f),

@@ -115,7 +115,9 @@ fun ModuleScaffold(
                 .then(if (embedded) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
                 .padding(horizontal = if (embedded) 14.dp else CosmicTokens.ScreenPadding)
         ) {
-            if (showHeader) {
+            // Expanded slab: home card already said the title — do not
+            // repeat title words inside the opened page.
+            if (showHeader && !embedded) {
             Spacer(Modifier.height(6.dp))
             // Title row sits clear of the floating back button
             // (overlaid below); content scrolls underneath both.
