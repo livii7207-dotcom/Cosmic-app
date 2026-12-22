@@ -2,7 +2,6 @@ package com.ais.vehiclediagnostics.data.security
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,43 +34,38 @@ class SeedKeyCrackerV3Test {
         SeedKeyPair(seed, transform.apply(seed.hexToByteArray()).toHexString(), "test")
 
     @Test
-    fun crackerRecoversDocumentedOpelHsfi() {
+    fun documentedOpelHsfiProfileAppliesAndCrackDisabled() {
         val pairs = listOf(
             SeedKeyPair("4F3C", "2DDA"),
             SeedKeyPair("1234", "6AE2"),
             SeedKeyPair("0000", "7D16"),
         )
-        val found = SeedKeyCracker.crack(pairs)
-        assertNotNull(found)
-        assertArrayEquals("2DDA".hexToByteArray(), found!!.apply("4F3C".hexToByteArray()))
+        assertNull(SeedKeyCracker.crack(pairs))
+        val profile = BuiltInKnowns.buildProfiles(nowEpochMs = 0L).first { it.oem == "OPEL" }
+        assertArrayEquals("2DDA".hexToByteArray(), profile.transform!!.apply("4F3C".hexToByteArray()))
     }
 
     @Test
-    fun crackerRecoversDocumentedTech2Algo3() {
+    fun documentedTech2Algo3ProfileAppliesAndCrackDisabled() {
         val pairs = listOf(
             SeedKeyPair("32E0", "7204"),
             SeedKeyPair("0102", "5035"),
             SeedKeyPair("FFFF", "5237"),
         )
-        val found = SeedKeyCracker.crack(pairs)
-        assertNotNull(found)
-        assertArrayEquals("7204".hexToByteArray(), found!!.apply("32E0".hexToByteArray()))
+        assertNull(SeedKeyCracker.crack(pairs))
+        val profile = BuiltInKnowns.buildProfiles(nowEpochMs = 0L).first { it.oem == "GM" }
+        assertArrayEquals("7204".hexToByteArray(), profile.transform!!.apply("32E0".hexToByteArray()))
     }
 
     @Test
-    fun crackerRecoversSwapFamily() {
+    fun crackDisabledReturnsNullForSwapFamily() {
         val truth = SeedKeyTransform(Perm.SWAP, false, 0, Op.XOR, 0xA5A5UL, 4)
         val pairs = listOf("01020304", "08010101", "DEADBEEF").map { pairFor(truth, it) }
-        val found = SeedKeyCracker.crack(pairs)
-        assertNotNull(found)
-        assertArrayEquals(
-            truth.apply("9E3779B9".hexToByteArray()),
-            found!!.apply("9E3779B9".hexToByteArray())
-        )
+        assertNull(SeedKeyCracker.crack(pairs))
     }
 
     @Test
-    fun oracleFindsOpelMathAndSavesProfile() = kotlinx.coroutines.runBlocking {
+    fun discoverOnCarDisabledReturnsNotFoundAndSavesNothing() = kotlinx.coroutines.runBlocking {
         val reg = MemRegistry()
         val seed = "4F3C"
         val correctKey = "2DDA"
@@ -85,22 +79,19 @@ class SeedKeyCrackerV3Test {
         }
         val tool = SeedKeyLearningTool(send, reg, failDelayMs = 0)
         val outcome = tool.discoverOnCar("OPEL", "7E0", 3)
-        assertTrue(outcome is CrackOutcome.Found)
-        assertEquals(
-            correctKey,
-            reg.find("OPEL", "7E0", "03")!!.transform!!.apply(seed.hexToByteArray()).toHexString()
-        )
+        assertTrue(outcome is CrackOutcome.NotFound)
+        assertNull(reg.find("OPEL", "7E0", "03"))
     }
 
     @Test
-    fun oracleTreatsAllZeroSeedAsAlreadyUnlocked() = kotlinx.coroutines.runBlocking {
+    fun discoverOnCarDisabledReturnsNotFoundForAllZeroSeed() = kotlinx.coroutines.runBlocking {
         val reg = MemRegistry()
         val send: suspend (String) -> String = { cmd ->
             if (cmd.startsWith("27 03")) "67 03 0000" else if (cmd.startsWith("27 04")) "67 04" else ""
         }
         val tool = SeedKeyLearningTool(send, reg, failDelayMs = 0)
         val outcome = tool.discoverOnCar("GM", "24B", 3)
-        assertTrue(outcome is CrackOutcome.AlreadyUnlocked)
+        assertTrue(outcome is CrackOutcome.NotFound)
         assertNull(reg.find("GM", "24B", "03"))
     }
 

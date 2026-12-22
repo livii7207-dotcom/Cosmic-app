@@ -1,7 +1,6 @@
 package com.ais.vehiclediagnostics.data.security
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,7 +22,7 @@ class BrandPackTest {
     }
 
     @Test
-    fun crackLfsrRecoversTransformFamily() {
+    fun crackLfsrDisabledReturnsNull() {
         val truth = LfsrTransform(
             poly = 0xA001UL,
             addConstant = 0x5237UL,
@@ -34,13 +33,8 @@ class BrandPackTest {
         val pairs = listOf("1234", "ABCD", "0001", "BEEF").map {
             SeedKeyPair(it, truth.apply(it.hexToByteArray()).toHexString(), "test")
         }
-        val found = SeedKeyCracker.crackLfsr(pairs)
-        assertNotNull(found)
-        val probe = "FACE"
-        assertEquals(
-            truth.apply(probe.hexToByteArray()).toHexString(),
-            found!!.apply(probe.hexToByteArray()).toHexString(),
-        )
+        // Brute-force LFSR search is disabled; only documented transforms may run.
+        org.junit.Assert.assertNull(SeedKeyCracker.crackLfsr(pairs))
     }
 
     @Test
@@ -49,7 +43,8 @@ class BrandPackTest {
         val profiles = BuiltInKnowns.buildProfiles(nowEpochMs = 0L)
         assertTrue(profiles.any { it.oem == "OPEL" && it.transform != null })
         assertTrue(profiles.any { it.oem == "GM" && it.transform != null })
-        assertTrue(profiles.any { it.rawKeyHex != null })
+        assertEquals(2, profiles.size)
+        assertTrue(profiles.all { it.rawKeyHex == null })
     }
 
     @Test

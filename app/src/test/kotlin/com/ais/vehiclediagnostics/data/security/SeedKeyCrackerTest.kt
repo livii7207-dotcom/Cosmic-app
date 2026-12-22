@@ -1,14 +1,12 @@
 package com.ais.vehiclediagnostics.data.security
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SeedKeyCrackerTest {
 
     @Test
-    fun crackFindsXorTransform() {
+    fun crackDisabledReturnsNullForXorTransform() {
         val truth = SeedKeyTransform(
             perm = Perm.IDENTITY,
             invert = false,
@@ -21,16 +19,12 @@ class SeedKeyCrackerTest {
             SeedKeyPair(seedHex = seed, keyHex = truth.apply(seed.hexToByteArray()).toHexString())
         }
 
-        val cracked = SeedKeyCracker.crack(pairs)
-        assertNotNull(cracked)
-        assertEquals(
-            pairs.map { it.keyHex },
-            pairs.map { cracked!!.apply(it.seedHex.hexToByteArray()).toHexString() }
-        )
+        // Brute-force seed/key search is disabled; only documented transforms may run.
+        assertNull(SeedKeyCracker.crack(pairs))
     }
 
     @Test
-    fun crackFindsAddTransformWithReversePerm() {
+    fun crackDisabledReturnsNullForAddTransformWithReversePerm() {
         val truth = SeedKeyTransform(
             perm = Perm.REVERSE,
             invert = false,
@@ -43,12 +37,8 @@ class SeedKeyCrackerTest {
             SeedKeyPair(seedHex = seed, keyHex = truth.apply(seed.hexToByteArray()).toHexString())
         }
 
-        val cracked = SeedKeyCracker.crack(pairs)
-        assertNotNull(cracked)
-        assertEquals(
-            pairs.map { it.keyHex },
-            pairs.map { cracked!!.apply(it.seedHex.hexToByteArray()).toHexString() }
-        )
+        // Brute-force seed/key search is disabled; only documented transforms may run.
+        assertNull(SeedKeyCracker.crack(pairs))
     }
 
     @Test
