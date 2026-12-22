@@ -447,13 +447,14 @@ fun DashboardScreen(
                 // with mirrored reflection space below. Docked cards are
                 // sized directly with NO extra 0.72 shrink, so docked
                 // titles/art stay readable.
-                val homeCardW = (maxWidth * 0.62f).coerceIn(230.dp, 340.dp)
+                val homeCardW = (maxWidth * 0.60f).coerceIn(230.dp, 340.dp)
                 // maxHeight == carouselH at rest; using it keeps homeCardH stable
                 // while the dock animation shrinks carouselH (no mid-flight squash).
-                val homeCardH = (maxHeight * 0.62f).coerceIn(320.dp, 560.dp)
+                // Shorter/wider ratio (~0.75) per Liv's GIF target.
+                val homeCardH = (maxHeight * 0.53f).coerceIn(300.dp, 520.dp)
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = maxWidth * 0.54f
+                val homeStep = maxWidth * 0.50f
                 val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -856,25 +857,38 @@ private fun CoverCard(
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp)
                 .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
-        // IRL artwork fills the width and lower card, its own edges alpha-
-        // faded into the glass (top + sides) so no image rectangle/border
-        // shows. Title words sit directly on glass/faded art — no scrim
-        // box, divider, or border around the words.
+        // Icon artwork sits WHOLE inside the card with breathing room on
+        // every side (Liv target): Fit, never Crop, so nothing is cut off
+        // at the card edges now the cards are shorter/wider. Its own edges
+        // alpha-fade into the glass so no image rectangle/border shows.
+        // Title words sit directly on glass — no scrim box, divider, or
+        // border around the words.
         val bmp = artworkBitmap
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (compact) 0.80f else 0.86f)) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(if (compact) 0.74f else 0.76f)
+                .padding(
+                    // Icon ~70% of card width, whole with breathing room
+                    // on both sides (Liv GIF target), never edge to edge.
+                    horizontal = if (compact) 16.dp else 36.dp,
+                    vertical = if (compact) 6.dp else 14.dp
+                )
+        ) {
         when {
             resId != 0 -> Image(
                 painter = painterResource(id = resId),
                 contentDescription = module.title,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.BottomCenter,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize().fadeArtEdges()
             )
             bmp != null -> Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = module.title,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.BottomCenter,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize().fadeArtEdges()
             )
             else -> Box(Modifier.fillMaxSize())
@@ -926,21 +940,21 @@ private fun CoverCard(
 }
 
 /**
- * Alpha-fades artwork edges into the glass card: long fade at the top
- * (under the title words) and short fades at both sides, so the image
- * never shows a rectangular edge or border. Bottom stays solid to the
- * card's rounded corner.
+ * Alpha-fades artwork edges into the glass card: short fades at the top,
+ * bottom, and both sides, so the image never shows a rectangular edge or
+ * border while the whole icon stays solid and readable inside the card.
  */
 private fun Modifier.fadeArtEdges(): Modifier = this
     .graphicsLayer { alpha = 0.99f }
     .drawWithContent {
         drawContent()
-        // Top fade: transparent at the art's top edge -> solid by 42%.
+        // Top/bottom fades: transparent at the art's edges -> solid inside.
         drawRect(
             brush = Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.42f to Color.Black,
-                1f to Color.Black
+                0.10f to Color.Black,
+                0.94f to Color.Black,
+                1f to Color.Transparent
             ),
             blendMode = BlendMode.DstIn
         )
