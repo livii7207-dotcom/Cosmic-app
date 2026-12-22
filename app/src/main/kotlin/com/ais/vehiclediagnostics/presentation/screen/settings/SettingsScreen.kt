@@ -59,7 +59,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.compose.ui.graphics.Color
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
-import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens

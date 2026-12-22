@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,13 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NavigateNext
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,11 +63,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import com.ais.vehiclediagnostics.domain.model.AdapterCompatibility
-import com.ais.vehiclediagnostics.presentation.components.AIOrb
 import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AdapterTierBadge
 import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
-import com.ais.vehiclediagnostics.presentation.components.OrbState
 import com.ais.vehiclediagnostics.presentation.components.FloatingBackButton
 import com.ais.vehiclediagnostics.presentation.components.FloatingHero
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
@@ -78,7 +73,6 @@ import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.StatusBadge
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.AISBlue
-import com.ais.vehiclediagnostics.presentation.theme.AISBlueDark
 import com.ais.vehiclediagnostics.presentation.theme.CosmicColors
 import com.ais.vehiclediagnostics.presentation.theme.StatusCritical
 import com.ais.vehiclediagnostics.presentation.theme.StatusGood

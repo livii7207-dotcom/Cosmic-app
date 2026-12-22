@@ -249,10 +249,10 @@ fun SideMenu(
                     SideNavItem(Icons.Default.VpnKey, "PROGRAM A KEY · \$19.99", AISBlue) {
                         navController?.navigate("payperkey"); onClose()
                     }
-                    SideNavItem(Icons.Default.VpnKey, "🔑 ADD A KEY YOURSELF", AISViolet) {
+                    SideNavItem(Icons.Default.VpnKey, "ADD A KEY YOURSELF", AISViolet) {
                         navController?.navigate("smart_key"); onClose()
                     }
-                    SideNavItem(Icons.Default.VpnKey, "🧬 COPY A KEY · CHIP KIT", AISViolet) {
+                    SideNavItem(Icons.Default.VpnKey, "COPY A KEY · CHIP KIT", AISViolet) {
                         navController?.navigate("chip_clone"); onClose()
                     }
 

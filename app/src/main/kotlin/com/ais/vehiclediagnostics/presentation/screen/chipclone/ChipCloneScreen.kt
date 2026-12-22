@@ -42,6 +42,10 @@ import com.ais.vehiclediagnostics.presentation.theme.BackgroundDark
 import com.ais.vehiclediagnostics.presentation.theme.TextDim
 import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
 import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.Icon
 
 /**
  * Copy a key with a Chip Kit — honest not-available screen.
@@ -77,10 +81,11 @@ fun ChipCloneScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(
-                    "🧬",
-                    style = MaterialTheme.typography.displayLarge,
-                    textAlign = TextAlign.Center
+                Icon(
+                    Icons.Default.VpnKey,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(56.dp)
                 )
                 Spacer(Modifier.height(20.dp))
                 Text(

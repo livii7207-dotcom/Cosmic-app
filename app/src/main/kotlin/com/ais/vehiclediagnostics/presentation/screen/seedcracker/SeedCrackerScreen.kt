@@ -44,7 +44,6 @@ import com.ais.vehiclediagnostics.data.obd.OBDRepository
 import com.ais.vehiclediagnostics.data.security.AccessPath
 import com.ais.vehiclediagnostics.data.security.BrandCatalog
 import com.ais.vehiclediagnostics.data.security.CrackOutcome
-import com.ais.vehiclediagnostics.data.security.SeedKeyCracker
 import com.ais.vehiclediagnostics.data.security.SeedKeyLearningTool
 import com.ais.vehiclediagnostics.data.security.SeedKeyPair
 import com.ais.vehiclediagnostics.data.security.SeedKeyProfile

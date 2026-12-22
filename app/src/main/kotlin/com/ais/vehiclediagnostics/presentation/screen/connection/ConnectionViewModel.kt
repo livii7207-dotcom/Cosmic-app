@@ -18,8 +18,6 @@ import com.ais.vehiclediagnostics.data.obd.ConnectionState
 import com.ais.vehiclediagnostics.data.obd.UsbOBDManager
 import com.ais.vehiclediagnostics.data.obd.WifiOBDManager
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
-import com.ais.vehiclediagnostics.domain.model.AdapterTier
-import com.ais.vehiclediagnostics.domain.model.OBDProtocol
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

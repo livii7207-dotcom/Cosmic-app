@@ -18,9 +18,7 @@ A few hard constraints shape everything below. None of these are opinions — th
 
 3. **The KINGBOLEN "Ediag Elite" cannot be fully driven by this app — on any platform.** It is a proprietary, account-activated device whose full-system / bidirectional / ECU-coding functions are locked to KINGBOLEN's own **EDIAG** app and cloud servers. A third-party app can, at best, talk standard OBD2 to it *if* it exposes a generic mode. For full bidirectional control of that specific tool, the EDIAG app (which already supports iPhone) is the supported path. ORION's own diagnostics should target a **standard BLE OBD2 adapter**.
 
-4. **The Android app does not currently build.** Gradle fails with
-   `HiltGradlePlugin has been compiled by a more recent version of the Java Runtime (class file version 61.0)` —
-   i.e. the build ran on **Java 11** but Hilt's plugin needs **Java 17**. Fix: run Gradle with a JDK 17 toolchain (set `JAVA_HOME` to a 17 JDK, or add a Gradle/Kotlin toolchain pinned to 17). This must be green *before* the KMP conversion to have a known-good baseline.
+4. **Java config is aligned on 17.** `app/build.gradle.kts` uses source/target `VERSION_17` and `jvmTarget "17"`; Codemagic and the GitHub workflow both run Java 17; AGP/Kotlin/KSP/Hilt versions are consistent. (An older Java 11 vs Hilt mismatch is resolved in config; a green build is still proven by Codemagic/device, not by this doc.)
 
 ---
 
@@ -81,7 +79,7 @@ Add `"EDIAG"` / `"KINGBOLEN"` to the adapter-name detection in `detectCapability
 
 ## 4. Phased roadmap
 
-- **Phase 0 — Baseline (must do first):** Fix the Java 17 / Hilt build so Android is green. Tag a known-good commit.
+- **Phase 0 — Baseline:** Java 17 config aligned (see §1.4). Confirm Android green on Codemagic/device and tag a known-good commit.
 - **Phase 1 — KMP skeleton:** Create `:shared`, move domain models + OBD command/parser layer to `commonMain`, stand up `androidApp` against it. Android still builds & runs identically.
 - **Phase 2 — Cross-platform infra:** Swap DI→Koin, networking→Ktor, persistence→SQLDelight/settings. Keep Android green at each step.
 - **Phase 3 — Move UI:** Migrate Compose screens/components/theme to `commonMain` (Material3 is supported in Compose Multiplatform).
@@ -104,7 +102,7 @@ Realistic effort: **multiple weeks**, dominated by Phases 2–5.
 
 ## 6. Immediate next steps
 
-1. Fix the Android Java 17 build (Phase 0) and confirm green.
+1. Confirm the Android build green on Codemagic/device (Phase 0; Java 17 config already aligned).
 2. Create the `:shared` module and move the platform-agnostic OBD/domain code (Phase 1).
 3. Stand up the BLE `ObdTransport` interface + iOS skeleton for first-light on a Mac.
 

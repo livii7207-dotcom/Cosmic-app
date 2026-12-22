@@ -21,10 +21,7 @@ import com.ais.vehiclediagnostics.data.vin.VinValidator
 import com.ais.vehiclediagnostics.data.vin.mergedWith
 import com.ais.vehiclediagnostics.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
