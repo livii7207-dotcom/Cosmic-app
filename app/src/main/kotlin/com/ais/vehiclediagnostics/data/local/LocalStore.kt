@@ -415,9 +415,13 @@ class LocalStore @Inject constructor(
         prefs.getInt(KEY_LEGAL_VERSION, 0) >= CURRENT_LEGAL_VERSION
 
     /** Records that the user agreed to the current legal text. */
-    fun acceptLegal() {
-        prefs.edit().putInt(KEY_LEGAL_VERSION, CURRENT_LEGAL_VERSION).apply()
+    fun acceptLegal(userId: String = "") {
+        prefs.edit().putInt(KEY_LEGAL_VERSION, CURRENT_LEGAL_VERSION)
+            .putLong("legal_accepted_at_ms", System.currentTimeMillis())
+            .putString("legal_accepted_user_id", userId).apply()
     }
+    fun legalAcceptedAtMs(): Long = prefs.getLong("legal_accepted_at_ms", 0L)
+    fun legalVersion(): Int = prefs.getInt(KEY_LEGAL_VERSION, 0)
 
     // ── Vehicle profiles (family / fleet) ──
 

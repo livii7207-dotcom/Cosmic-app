@@ -104,7 +104,7 @@ fun AppNavigation(navController: NavHostController = rememberNavController()) {
     val context = LocalContext.current
     val legalStore = remember { LocalStore(context.applicationContext) }
     val startDestination = remember {
-        if (legalStore.hasAcceptedLegal()) Routes.DASHBOARD else Routes.LEGAL_FIRST_RUN
+        Routes.DASHBOARD // terms shown after Cosmic sign-in, not first run
     }
 
     NavHost(

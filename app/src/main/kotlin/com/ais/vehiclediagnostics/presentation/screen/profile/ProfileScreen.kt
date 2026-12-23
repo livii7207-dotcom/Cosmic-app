@@ -61,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.billing.PayPerKeyManager
 import com.ais.vehiclediagnostics.data.cloud.SupabaseClient
+import com.ais.vehiclediagnostics.presentation.screen.legal.LegalFirstRunScreen
 import com.ais.vehiclediagnostics.data.local.LocalStore
 import com.ais.vehiclediagnostics.data.local.SavedReport
 import com.ais.vehiclediagnostics.data.local.VehicleProfile
@@ -169,6 +170,8 @@ fun ProfileScreen(
     var passwordInput by remember { mutableStateOf("") }
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudSession by remember { mutableStateOf(viewModel.supabase.currentSession()) }
+    val legalStore = remember { LocalStore(context.applicationContext) }
+    var showTerms by remember { mutableStateOf(cloudSession != null && !legalStore.hasAcceptedLegal()) }
     var savedOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var selectedSavedId by remember { mutableStateOf<String?>(null) }
@@ -178,6 +181,14 @@ fun ProfileScreen(
     var googleBusy by remember { mutableStateOf(false) }
     val signedInLocal = localName.isNotBlank()
 
+    if (showTerms) {
+        LegalFirstRunScreen(onAgreed = {
+            legalStore.acceptLegal(cloudSession?.userId ?: "")
+            showTerms = false
+            scope.launch { runCatching { viewModel.supabase.syncNow(localName, localEmail) } }
+        })
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -500,7 +511,7 @@ fun ProfileScreen(
                                             )
                                         }
                                         cloud.onSuccess { session ->
-                                            cloudSession = session
+                                            cloudSession = session; if (!legalStore.hasAcceptedLegal()) showTerms = true
                                             val synced = runCatching {
                                                 viewModel.supabase.syncNow(localName, localEmail)
                                             }
@@ -675,7 +686,7 @@ fun ProfileScreen(
                                             .putString("local_email", localEmail)
                                             .putString("auth_provider", "email")
                                             .apply()
-                                        cloudSession = session
+                                        cloudSession = session; if (!legalStore.hasAcceptedLegal()) showTerms = true
                                         setupOpen = false
                                         val synced = runCatching {
                                             viewModel.supabase.syncNow(localName, localEmail)

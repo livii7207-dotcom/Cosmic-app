@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
                                 animationSpec = tween(250, easing = FastOutSlowInEasing)
                             )
                         ) {
-                            SplashLogo(onDone = { showSplash = false }, durationMs = 4_300L)
+                            SplashLogo(onDone = { showSplash = false }, durationMs = 0L)
                         }
                     }
                 }

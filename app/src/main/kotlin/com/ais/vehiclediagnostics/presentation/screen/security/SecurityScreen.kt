@@ -289,6 +289,8 @@ fun SecurityScreen(
         // Clear start action — the existing pay-per-key flow, with its
         // coverage check, payment gate and security wait untouched.
         val haptics = LocalHapticFeedback.current
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val hasCosmicAccount = remember { !ctx.getSharedPreferences("cosmic_supabase", android.content.Context.MODE_PRIVATE).getString("user_id", null).isNullOrBlank() }
         val pressSource = remember { MutableInteractionSource() }
         Row(
             modifier = Modifier
@@ -302,9 +304,9 @@ fun SecurityScreen(
                     else Brush.horizontalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B)))
                 )
                 .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                .clickable(interactionSource = pressSource, indication = null, enabled = state.adapterConnected) {
+                .clickable(interactionSource = pressSource, indication = null, enabled = true) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    navController.cardNavigate("payperkey")
+                    if (!hasCosmicAccount) navController.cardNavigate("profile") else if (state.adapterConnected) navController.cardNavigate("payperkey")
                 },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -315,7 +317,8 @@ fun SecurityScreen(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                if (state.adapterConnected) "Program a key · Free test"
+                if (!hasCosmicAccount) "Sign in to Cosmic to program a key"
+                else if (state.adapterConnected) "Program a key · Free test"
                 else "Connect adapter to program a key",
                 color = Color.White,
                 fontSize = 16.sp,

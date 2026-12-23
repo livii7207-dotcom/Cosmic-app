@@ -14,8 +14,12 @@ create table if not exists public.profiles (
     id uuid primary key references auth.users (id) on delete cascade,
     display_name text not null default '',
     email text not null default '',
+    terms_version int not null default 0,
+    terms_accepted_at_ms bigint not null default 0,
     updated_at timestamptz not null default now()
 );
+alter table public.profiles add column if not exists terms_version int not null default 0;
+alter table public.profiles add column if not exists terms_accepted_at_ms bigint not null default 0;
 
 -- Garage vehicles synced from the phone (local_id = id on the phone).
 create table if not exists public.garage_vehicles (

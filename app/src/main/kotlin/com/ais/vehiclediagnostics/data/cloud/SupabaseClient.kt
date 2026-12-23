@@ -116,6 +116,8 @@ class SupabaseClient @Inject constructor(
                 .put("id", session.userId)
                 .put("display_name", displayName)
                 .put("email", email.ifBlank { session.email })
+                .put("terms_version", localStore.legalVersion())
+                .put("terms_accepted_at_ms", localStore.legalAcceptedAtMs())
         )
         upsert(access, "profiles", "id", profileRow)
 

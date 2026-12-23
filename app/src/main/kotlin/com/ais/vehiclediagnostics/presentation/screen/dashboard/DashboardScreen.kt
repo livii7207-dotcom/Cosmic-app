@@ -747,7 +747,7 @@ fun DashboardScreen(
                                     // flat, Liv: side cards more angled),
                                     // so side reflections match their cards
                                     // on the same glossy floor.
-                                    rotationY = (reflOffset * 28f).coerceIn(-32f, 32f)
+                                    rotationY = (-reflOffset * 28f).coerceIn(-32f, 32f)
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (reflOffset < 0f) 1f else 0f, 0.5f)
                                     cameraDistance = size.width * 1.8f
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
@@ -864,7 +864,7 @@ fun DashboardScreen(
                                     // so the rotated trapezoid top stays
                                     // below the centre card's top edge,
                                     // and shadow only on centre/expanded.
-                                    rotationY = (offset * 28f).coerceIn(-32f, 32f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 1.8f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    rotationY = (-offset * 28f).coerceIn(-32f, 32f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 1.8f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                     // Android 12/12L fallback: existing uniform
                                     // blur (progressive needs Android 13+).
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
