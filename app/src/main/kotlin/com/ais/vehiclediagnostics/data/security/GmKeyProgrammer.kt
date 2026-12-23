@@ -14,25 +14,41 @@ sealed class GmProgramResult {
 /**
  * GM turn-key security access, finished against the documented
  * in-code transform only (BuiltInKnowns GM module 24B, level 03:
- * seed 27 03 -> key 27 04). No cracker, no on-car brute force, no
- * backdoor/raw key. Security access only — key learning is the GM
- * onboard procedure, and success/credit require the new-key-alone
- * test in the workflow. Session is always returned to default
- * (10 01) in finally, including on cancellation.
+ * seed 27 03 -> key 27 04), or against one known GM 16-bit
+ * algorithm entry supplied by the caller (see [GmSeedKey16]).
+ * No cracker, no on-car brute force, no trying entries until one
+ * works, no backdoor/raw key. Security access only — key learning
+ * is the GM onboard procedure, and success/credit require the
+ * new-key-alone test in the workflow. Session is always returned
+ * to default (10 01) in finally, including on cancellation.
  */
 @Singleton
 class GmKeyProgrammer @Inject constructor(
     private val obdRepository: OBDRepository,
 ) {
     suspend fun programAdditionalKey(
-        swapKeysNow: suspend () -> Unit
+        swapKeysNow: suspend () -> Unit,
+        algorithmEntryHex: String? = null,
     ): GmProgramResult {
-        val transform = BuiltInKnowns.buildProfiles(nowEpochMs = 0L)
-            .firstOrNull { it.oem == "GM" && it.module == "24B" && it.secLevelHex == "03" }
-            ?.transform
-            ?: return GmProgramResult.Failed(
-                "GM documented security math is missing from this build. No credit was used."
+        // One known algorithm entry wins when the caller supplies it;
+        // an entry that does not parse stops here, before any command
+        // reaches the car. Without an entry, the documented in-code
+        // transform is used exactly as before.
+        if (algorithmEntryHex != null &&
+            GmSeedKey16.parseEntry(algorithmEntryHex) == null
+        ) {
+            return GmProgramResult.Failed(
+                "GM algorithm entry is not a valid 12/13-byte entry. " +
+                    "Nothing was sent to the car. No credit was used."
             )
+        }
+        val transform = if (algorithmEntryHex != null) null else
+            BuiltInKnowns.buildProfiles(nowEpochMs = 0L)
+                .firstOrNull { it.oem == "GM" && it.module == "24B" && it.secLevelHex == "03" }
+                ?.transform
+                ?: return GmProgramResult.Failed(
+                    "GM documented security math is missing from this build. No credit was used."
+                )
         return try {
             val session = clean(obdRepository.sendCommand("10 03"))
             if (!session.contains("5003")) {
@@ -48,13 +64,23 @@ class GmKeyProgrammer @Inject constructor(
                 return GmProgramResult.Success
             }
             val seed = seedHex.hexToByteArray()
-            if (seed.size != transform.widthBytes) {
+            val expectedBytes = transform?.widthBytes ?: 2
+            if (seed.size != expectedBytes) {
                 return GmProgramResult.Failed(
                     "GM seed was ${seed.size} bytes; documented math expects " +
-                        "${transform.widthBytes}. No guessed key was sent. No credit was used."
+                        "$expectedBytes. No guessed key was sent. No credit was used."
                 )
             }
-            val key = transform.apply(seed).toHexString()
+            val keyBytes = if (algorithmEntryHex != null) {
+                GmSeedKey16.calculateKey(seed, algorithmEntryHex)
+                    ?: return GmProgramResult.Failed(
+                        "GM algorithm entry could not produce a key. " +
+                            "No guessed key was sent. No credit was used."
+                    )
+            } else {
+                transform!!.apply(seed)
+            }
+            val key = keyBytes.toHexString()
             val auth = clean(obdRepository.sendCommand("27 04 $key"))
             if (!auth.contains("6704")) {
                 return GmProgramResult.Failed(
