@@ -69,10 +69,15 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
         if (!motionOn) {
             clock.floatValue = 0f
         } else {
+            // Perf: twinkle/drift are slow (seconds), so ~30fps is
+            // visually identical and stops the full-screen starfield
+            // forcing a redraw on every 90/120Hz frame, which was
+            // competing with carousel scrolling.
             while (true) {
                 withFrameMillis {
                     clock.floatValue = (SystemClock.elapsedRealtime() % 320_000L) / 1000f
                 }
+                kotlinx.coroutines.delay(33)
             }
         }
     }

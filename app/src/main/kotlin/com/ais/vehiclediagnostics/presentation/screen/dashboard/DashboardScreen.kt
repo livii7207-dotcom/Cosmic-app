@@ -311,6 +311,13 @@ fun DashboardScreen(
     val snappedIndex by remember(count) {
         derivedStateOf { snappedModuleIndex(carouselPos.value, count) }
     }
+    // Perf (S26 Ultra lag): composition reads a 1/25-step position so
+    // scrolling does not recompose every card/reflection/gauge on every
+    // 120Hz frame. Smooth motion still uses the raw value inside
+    // graphicsLayer (draw phase): translation/rotation stay 1:1.
+    val carouselPosQ by remember {
+        derivedStateOf { (carouselPos.value * 25f).roundToInt() / 25f }
+    }
     // Detent haptic: one subtle tick each time scrolling/flinging
     // crosses into a new card. Only while the user's finger/fling is
     // driving the carousel (programmatic centring already has its
@@ -722,7 +729,7 @@ fun DashboardScreen(
                     // cards reflect too; centre reflection sits on top.
                     for (idx in modules.indices) {
                         val module = modules[idx]
-                        val reflOffset = wrappedOffset(idx, carouselPos.value, count)
+                        val reflOffset = wrappedOffset(idx, carouselPosQ, count)
                         val reflAbs = abs(reflOffset)
                         CoverCardReflection(
                             module = module,
@@ -740,9 +747,9 @@ fun DashboardScreen(
                                     // flat, Liv: side cards more angled),
                                     // so side reflections match their cards
                                     // on the same glossy floor.
-                                    rotationY = (reflOffset * 20f).coerceIn(-24f, 24f)
+                                    rotationY = (reflOffset * 28f).coerceIn(-32f, 32f)
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (reflOffset < 0f) 1f else 0f, 0.5f)
-                                    cameraDistance = size.width * 2.4f
+                                    cameraDistance = size.width * 1.8f
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
                                     scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
                                     val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
@@ -783,7 +790,7 @@ fun DashboardScreen(
                             interactive = module == expandedModule,
                             contentWidth = expandedW,
                             contentHeight = expandedH,
-                            sideOffset = wrappedOffset(idx, carouselPos.value, count),
+                            sideOffset = wrappedOffset(idx, carouselPosQ, count),
                             badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
                             onTapCard = {
                                 if (isOrionExpanded) {
@@ -822,11 +829,11 @@ fun DashboardScreen(
                                 expandedModule = null
                             },
                             reflectionLayer = cardLayer,
-                            recordReflection = abs(wrappedOffset(idx, carouselPos.value, count)) < 1.85f && p < 0.5f,
+                            recordReflection = abs(wrappedOffset(idx, carouselPosQ, count)) < 1.85f && p < 0.5f && !carouselScrolling,
                             modifier = Modifier
                                 .width(thisCardW)
                                 .height(thisCardH)
-                                .zIndex(if (ep > 0.01f) 25f else 10f - abs(wrappedOffset(idx, carouselPos.value, count)))
+                                .zIndex(if (ep > 0.01f) 25f else 10f - abs(wrappedOffset(idx, carouselPosQ, count)))
                                 .graphicsLayer {
                                     clip = false
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
@@ -846,8 +853,9 @@ fun DashboardScreen(
                                     // Liv GIF coverflow: side card FACE turns
                                     // toward the centred card — inner edge
                                     // forward/taller, outer edge back/shorter,
-                                    // top slopes down outward. Left card gets
-                                    // +rotationY, right card -rotationY.
+                                    // top slopes down outward. Left card
+                                    // (offset<0) gets -rotationY so its inner
+                                    // edge comes forward; right card +rotationY.
                                     // Camera distance stays well beyond card
                                     // width; a close camera inverts which
                                     // edge looks taller.
@@ -856,7 +864,7 @@ fun DashboardScreen(
                                     // so the rotated trapezoid top stays
                                     // below the centre card's top edge,
                                     // and shadow only on centre/expanded.
-                                    rotationY = (offset * 20f).coerceIn(-24f, 24f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 2.4f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    rotationY = (offset * 28f).coerceIn(-32f, 32f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 1.8f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                     // Android 12/12L fallback: existing uniform
                                     // blur (progressive needs Android 13+).
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -875,9 +883,15 @@ fun DashboardScreen(
                                 // Android keeps the uniform fallback above.
                                 .then(
                                     run {
-                                        val off = wrappedOffset(idx, carouselPos.value, count)
-                                        val maxR = ((3.5f * abs(off).coerceIn(0f, 1f) +
-                                            11f * backdrop) * (1f - ep) * (1f - p))
+                                        val off = wrappedOffset(idx, carouselPosQ, count)
+                                        // Perf: no progressive blur while the
+                                        // finger/fling is moving (motion hides
+                                        // it; resting look unchanged), and the
+                                        // radius is quantized so a new blur
+                                        // effect is not built every frame.
+                                        val maxR = if (carouselScrolling) 0f else
+                                            (((3.5f * abs(off).coerceIn(0f, 1f) +
+                                            11f * backdrop) * (1f - ep) * (1f - p)) * 2f).roundToInt() / 2f
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
                                             Modifier.blur {
                                                 blurRadiusSpec = if (off >= 0f) {
@@ -1035,7 +1049,7 @@ fun DashboardScreen(
             hudKey = if (isOrionExpanded && expandedModule == null) "ORION" else activeHudModule,
             accentColor = activeAccent,
             stats = activeStats,
-            carouselProgress = carouselPos.value,
+            carouselProgress = carouselPosQ,
             snappedIndex = if (isOrionExpanded && expandedModule == null) snappedIndex else modules.indexOf(activeHudModule),
             moduleCount = count,
             pulse = faultPulse || batteryLow || pairFlash || connError != null,
@@ -1071,6 +1085,11 @@ fun DashboardScreen(
         }
     }
 }
+
+// Cached once: allocating a ColorMatrix per card per recomposition
+// was pure GC churn during scrolling. Same 1.45 saturation (Liv vibrant).
+private val CardSaturationFilter: ColorFilter =
+    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.45f) })
 
 /** Card artwork bitmap, cached and shared by the card and its floor reflection. */
 @Composable
@@ -1325,7 +1344,7 @@ private fun CoverCard(
                         painter = painter,
                         contentDescription = module.title,
                         contentScale = ContentScale.Fit,
-                        colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.45f) }),
+                        colorFilter = CardSaturationFilter,
                         alignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize()
                             .sharedElement(
@@ -1340,7 +1359,7 @@ private fun CoverCard(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = module.title,
                     contentScale = ContentScale.Fit,
-                    colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.45f) }),
+                    colorFilter = CardSaturationFilter,
                     alignment = Alignment.Center,
                     modifier = Modifier.fillMaxSize()
                         .sharedElement(
