@@ -48,6 +48,7 @@ class VerifiedProcedureStoreTest {
 
         assertTrue(VerifiedProcedureStore.hasValidMetadata(valid))
         assertFalse(VerifiedProcedureStore.hasValidMetadata(valid.copy(modelYears = emptyList())))
+        assertFalse(VerifiedProcedureStore.hasValidMetadata(valid.copy(modelYears = listOf(0, 2014))))
         assertFalse(VerifiedProcedureStore.hasValidMetadata(valid.copy(modelYears = listOf(2014, 2003))))
         assertFalse(VerifiedProcedureStore.hasValidMetadata(valid.copy(ecu = "")))
         assertFalse(VerifiedProcedureStore.hasValidMetadata(valid.copy(seedRequestSubFunction = "103")))
