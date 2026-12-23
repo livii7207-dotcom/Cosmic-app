@@ -163,7 +163,7 @@ private enum class HomeModule(
     PROGRAM_KEY("Key Programmer", "Add · Pair · Manage Keys", "card_key_programmer", Color(0xFF8B5CF6), Color(0xFF13111B)),
     LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "card_live_data", Color(0xFF10B981), Color(0xFF141819)),
     VIN_SEARCH("VIN Search", "Scan Barcode · NHTSA Lookup", "card_vin_search", Color(0xFF14B8A6), Color(0xFF171B2A)),
-    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFA78BFA), Color(0xFF020314)),
+    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFE08A4C), Color(0xFF020314)),
     PROFILE("Profile", "Local Garage · Credits · Sync", "card_profile", Color(0xFF7DD3FC), Color(0xFF24343E))
 }
 
@@ -736,8 +736,8 @@ fun DashboardScreen(
                                     // flat, Liv: side cards more angled),
                                     // so side reflections match their cards
                                     // on the same glossy floor.
-                                    rotationY = (reflOffset * 24f).coerceIn(-28f, 28f)
-                                    cameraDistance = 30f * density
+                                    rotationY = (-reflOffset * 24f).coerceIn(-28f, 28f)
+                                    cameraDistance = size.width * 2.4f
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
                                     scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
                                     val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
@@ -838,15 +838,20 @@ fun DashboardScreen(
                                     scaleY = arrival * sideShrink * predictiveShrink * (1f - 0.07f * absOff.coerceIn(0f, 1f) * (1f - ep))
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
-                                    // Liv GIF: side cards slant INWARD — outer
-                                    // edge turns away/shorter, top slopes
-                                    // down outward, centre flat/readable.
+                                    // Liv GIF coverflow: side card FACE turns
+                                    // toward the centred card — inner edge
+                                    // forward/taller, outer edge back/shorter,
+                                    // top slopes down outward. Left card gets
+                                    // +rotationY, right card -rotationY.
+                                    // Camera distance stays well beyond card
+                                    // width; a close camera inverts which
+                                    // edge looks taller.
                                     // No ghost top: side cards sit lower
                                     // (14dp) and shorter vertically (7%)
                                     // so the rotated trapezoid top stays
                                     // below the centre card's top edge,
                                     // and shadow only on centre/expanded.
-                                    rotationY = (offset * 24f).coerceIn(-28f, 28f) * (1f - ep); cameraDistance = 30f * density; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    rotationY = (-offset * 24f).coerceIn(-28f, 28f) * (1f - ep); cameraDistance = size.width * 2.4f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                     // Android 12/12L fallback: existing uniform
                                     // blur (progressive needs Android 13+).
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -1146,7 +1151,7 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
  */
 private fun trapezoidPath(size: Size, side: Float, cornerPx: Float): Path {
     val amount = abs(side).coerceIn(0f, 1f)
-    val slant = size.height * 0.11f * amount
+    val slant = size.height * 0.14f * amount
     val topL = if (side < 0f) slant else 0f
     val topR = if (side > 0f) slant else 0f
     val r = cornerPx
@@ -1249,15 +1254,16 @@ private fun CoverCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = (1f - ep * 1.6f).coerceIn(0f, 1f) },
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    // Title words directly on glass, collapsed only.
+                    // Title words directly on glass, collapsed only,
+                    // left-aligned italics like Liv's concept art.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
-                                horizontal = if (compact) 8.dp else 12.dp,
-                                vertical = if (compact) 8.dp else 14.dp
+                                start = if (compact) 12.dp else 18.dp, end = if (compact) 8.dp else 12.dp,
+                                top = if (compact) 8.dp else 14.dp, bottom = if (compact) 8.dp else 14.dp
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -1269,7 +1275,7 @@ private fun CoverCard(
                                 lineHeight = if (compact) 15.sp else 23.sp,
                                 shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
                             ),
-                            textAlign = TextAlign.Center,
+                            textAlign = TextAlign.Start,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
@@ -1287,7 +1293,7 @@ private fun CoverCard(
                                     fontSize = 13.sp,
                                     lineHeight = 16.sp
                                 ),
-                                textAlign = TextAlign.Center,
+                                textAlign = TextAlign.Start,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
