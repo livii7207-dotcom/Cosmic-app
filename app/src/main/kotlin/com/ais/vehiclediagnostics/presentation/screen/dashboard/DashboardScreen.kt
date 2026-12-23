@@ -48,6 +48,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -728,11 +730,14 @@ fun DashboardScreen(
                                 .graphicsLayer {
                                     clip = false
                                     translationX = reflOffset * stepPx
-                                    // Same slight 3D angle as its card (centre
-                                    // flat), so side reflections sit on the
-                                    // same glossy floor, angled toward centre.
-                                    rotationY = (-reflOffset * 10f).coerceIn(-12f, 12f)
-                                    cameraDistance = 64f * density
+                                    // Same strong 3D angle as its card (centre
+                                    // flat, Liv: side cards more angled),
+                                    // so side reflections match their cards
+                                    // on the same glossy floor.
+                                    rotationY = (-reflOffset * 24f).coerceIn(-28f, 28f)
+                                    cameraDistance = 30f * density
+                                    translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
+                                    scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
                                     val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
                                     val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
                                     alpha = (1f - reflAbs * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
@@ -771,6 +776,7 @@ fun DashboardScreen(
                             interactive = module == expandedModule,
                             contentWidth = expandedW,
                             contentHeight = expandedH,
+                            sideOffset = wrappedOffset(idx, carouselPos.value, count),
                             badge = if (imeVisible && p > 0.5f) null else badgeFor(module, adapterName, dtcNow.size, uiState.scanResult != null, rpmNow),
                             onTapCard = {
                                 if (isOrionExpanded) {
@@ -819,7 +825,7 @@ fun DashboardScreen(
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     translationX = offset * stepPx * (1f - ep) +
                                         predictiveBack * ep * 90.dp.toPx()
-                                    translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p + 7.dp.toPx() * absOff.coerceIn(0f, 1f)) * (1f - ep) - 45.dp.toPx() * ep
+                                    translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p + 14.dp.toPx() * absOff.coerceIn(0f, 1f)) * (1f - ep) - 45.dp.toPx() * ep
                                     val arrival = 0.94f + 0.06f * homeArrival
                                     // Side cards shrink/blur behind the
                                     // expanded card; the expanded card
@@ -827,17 +833,17 @@ fun DashboardScreen(
                                     val sideShrink = 1f - 0.12f * backdrop * (1f - ep)
                                     val predictiveShrink = 1f - 0.10f * predictiveBack * ep
                                     scaleX = arrival * sideShrink * predictiveShrink
-                                    scaleY = arrival * sideShrink * predictiveShrink * (1f - 0.035f * absOff.coerceIn(0f, 1f) * (1f - ep))
+                                    scaleY = arrival * sideShrink * predictiveShrink * (1f - 0.07f * absOff.coerceIn(0f, 1f) * (1f - ep))
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
-                                    // Ghost-top fix (Liv, scrolling): the rotated
-                                    // side card's trapezoid top + accent shadow
-                                    // bleed showed as a ghost strip above the
-                                    // centre card. Flatter angle, side cards
-                                    // sit a touch lower/smaller vertically so
-                                    // their top edge stays below centre, and
-                                    // shadow only on centre/expanded cards.
-                                    rotationY = (-offset * 10f).coerceIn(-12f, 12f) * (1f - ep); cameraDistance = 64f * density; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    // Liv: side cards MORE angled/italic
+                                    // perspective, centre flat and readable.
+                                    // No ghost top: side cards sit lower
+                                    // (14dp) and shorter vertically (7%)
+                                    // so the rotated trapezoid top stays
+                                    // below the centre card's top edge,
+                                    // and shadow only on centre/expanded.
+                                    rotationY = (-offset * 24f).coerceIn(-28f, 28f) * (1f - ep); cameraDistance = 30f * density; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                     // Android 12/12L fallback: existing uniform
                                     // blur (progressive needs Android 13+).
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -1130,6 +1136,36 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
 }
 
 /**
+ * Liv GIF target: side cards are slanted trapezoids — the outer edge
+ * is shorter, top/bottom edges slope toward centre, like the card is
+ * turned in 3D. Centre/expanded card is a plain rounded rectangle.
+ * side: signed carousel offset (-1 left, 0 centre, +1 right).
+ */
+private fun trapezoidPath(size: Size, side: Float, cornerPx: Float): Path {
+    val amount = abs(side).coerceIn(0f, 1f)
+    val slant = size.height * 0.11f * amount
+    val topL = if (side < 0f) slant else 0f
+    val topR = if (side > 0f) slant else 0f
+    val r = cornerPx
+    return Path().apply {
+        moveTo(r, topL)
+        lineTo(size.width - r, topR)
+        quadraticBezierTo(size.width, topR, size.width, topR + r)
+        lineTo(size.width, size.height - topR - r)
+        quadraticBezierTo(size.width, size.height - topR, size.width - r, size.height - topR)
+        lineTo(r, size.height - topL)
+        quadraticBezierTo(0f, size.height - topL, 0f, size.height - topL - r)
+        lineTo(0f, topL + r)
+        quadraticBezierTo(0f, topL, r, topL)
+        close()
+    }
+}
+
+private fun trapezoidShape(side: Float) = GenericShape { size, _ ->
+    addPath(trapezoidPath(size, side, size.width * 0.045f))
+}
+
+/**
  * Liv card: compact carousel card is the non-live icon version she
  * picked (icon artwork whole inside, title/subtitle on glass, card
  * tinted to the icon background, reflection below). Tapping grows
@@ -1148,6 +1184,7 @@ private fun CoverCard(
     interactive: Boolean,
     contentWidth: androidx.compose.ui.unit.Dp,
     contentHeight: androidx.compose.ui.unit.Dp,
+    sideOffset: Float = 0f,
     badge: String? = null,
     onTapCard: () -> Unit,
     onDismissCard: () -> Unit,
@@ -1157,6 +1194,10 @@ private fun CoverCard(
     content: @Composable () -> Unit
 ) {
     val ep = expandProgress.coerceIn(0f, 1f)
+    // Trapezoid slant follows carousel position, flattening to a
+    // plain rounded rectangle as the card expands (centre readable).
+    val slantSide = sideOffset.coerceIn(-1.2f, 1.2f) * (1f - ep)
+    val cardShape = trapezoidShape(slantSide)
     val scope = rememberCoroutineScope()
     val dragY = remember { Animatable(0f) }
     Box(
@@ -1175,9 +1216,8 @@ private fun CoverCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(cardShape)
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
-                .border(1.dp, module.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
         ) {
             // Shared-element icon morph: the compact card icon is the
             // SAME element that lands small at the top of the expanded
@@ -1411,6 +1451,43 @@ private fun CoverCard(
                 }
             }
         }
+        // 3D border (Liv GIF): glowing accent bevel with depth —
+        // soft outer glow, gradient bevel edge (bright top/inner,
+        // deep accent bottom/outer), fine inner hairline. Drawn
+        // outside the clip so the glow spills onto the black, and
+        // recorded into the reflection layer so it matches.
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val path = trapezoidPath(size, slantSide, size.width * 0.045f)
+                val sideAmt = abs(slantSide).coerceIn(0f, 1f)
+                // Outer glow.
+                drawPath(path, module.accent.copy(alpha = 0.16f + 0.14f * sideAmt), style = Stroke(width = 7.dp.toPx()))
+                drawPath(path, module.accent.copy(alpha = 0.28f + 0.22f * sideAmt), style = Stroke(width = 3.5.dp.toPx()))
+                // Bevel edge: light catches the top, accent deepens low.
+                drawPath(
+                    path,
+                    Brush.verticalGradient(
+                        listOf(
+                            androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.55f),
+                            module.accent,
+                            androidx.compose.ui.graphics.lerp(module.accent, Color.Black, 0.35f)
+                        )
+                    ),
+                    style = Stroke(width = (1.5f + 0.8f * sideAmt).dp.toPx())
+                )
+                // Inner hairline highlight for depth.
+                val inset = 2.5.dp.toPx()
+                val inner = trapezoidPath(
+                    Size(size.width - inset * 2, size.height - inset * 2),
+                    slantSide, size.width * 0.04f
+                )
+                drawIntoCanvas { canvas ->
+                    canvas.save(); canvas.translate(inset, inset)
+                    drawPath(inner, Color.White.copy(alpha = 0.14f), style = Stroke(width = 1.dp.toPx()))
+                    canvas.restore()
+                }
+            }
+        )
     }
 }
 
