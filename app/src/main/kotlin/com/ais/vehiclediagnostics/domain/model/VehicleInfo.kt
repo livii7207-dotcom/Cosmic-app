@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.domain.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class VehicleInfo(
     val vin: String = "",
     val make: String = "",
@@ -31,6 +34,7 @@ data class VehicleInfo(
     val hasVin: Boolean get() = vin.length == 17
 }
 
+@Immutable
 data class VehicleSession(
     val sessionId: String,
     val startTime: Long = System.currentTimeMillis(),

@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -20,6 +21,7 @@ import javax.inject.Singleton
  * Saved keys are the exception to plaintext: they are encrypted at
  * rest via [VaultCrypto] (Android Keystore).
  */
+@Immutable
 data class VehicleProfile(
     val id: String,
     val nickname: String,
@@ -48,6 +50,7 @@ data class VehicleProfile(
             lastIncompleteReadiness > 0
 }
 
+@Immutable
 data class TripRecord(
     val id: String,
     val startTime: Long,
@@ -61,6 +64,7 @@ data class TripRecord(
     val durationMinutes: Long get() = ((endTime - startTime) / 60_000L).coerceAtLeast(0L)
 }
 
+@Immutable
 data class SavedKey(
     val id: String,
     val nickname: String,
@@ -76,6 +80,7 @@ data class SavedKey(
 )
 
 /** A saved scan/VIN snapshot for the garage drawer. Real data only. */
+@Immutable
 data class SavedReport(
     val id: String,
     val createdAt: Long,
@@ -95,6 +100,7 @@ data class SavedReport(
 
 /** Last adapter that connected successfully, for auto-connect. */
 /** One editable ORION memory fact, scoped to a VIN thread (or GENERAL). */
+@Immutable
 data class OrionMemoryFact(
     val id: String,
     val threadKey: String,
@@ -103,6 +109,7 @@ data class OrionMemoryFact(
     val updatedAt: Long = 0L
 )
 
+@Immutable
 data class LastAdapter(
     /** CLASSIC, BLE, WIFI or USB. */
     val type: String,
@@ -123,6 +130,22 @@ class LocalStore @Inject constructor(
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val gson = Gson()
+
+    /**
+     * In-memory mirror of the JSON-blob keys read/written via
+     * [readList]/[writeList]. Trips, reports, ORION facts etc. are
+     * re-read many times per session (every save re-reads its own
+     * list to append/replace one entry); without this, each of
+     * those re-reads re-parses the whole blob with Gson. The cache
+     * is populated on first read and kept in sync on every write,
+     * so it can never return stale data as long as every mutation
+     * of a cached key goes through [writeList] or [evictListCache] —
+     * see wipeOrionThread for the one place that removes a cached
+     * key directly instead of via writeList.
+     */
+    private val listCache = java.util.Collections.synchronizedMap(
+        mutableMapOf<String, List<Any?>>()
+    )
 
     companion object {
         private const val PREFS_NAME = "cosmic_local"
@@ -380,6 +403,7 @@ class LocalStore @Inject constructor(
             .remove(KEY_ORION_FACTS_PREFIX + key)
         if (key == ORION_GENERAL_THREAD) edit.remove(KEY_ORION_CHAT)
         edit.apply()
+        evictListCache(KEY_ORION_FACTS_PREFIX + key)
         writeList(KEY_ORION_THREADS,
             getOrionThreadKeys().filter { it != key })
     }
@@ -603,19 +627,33 @@ class LocalStore @Inject constructor(
 
     // ── Helpers ──
 
+    @Suppress("UNCHECKED_CAST")
     private fun <T> readList(key: String, type: java.lang.reflect.Type): List<T> {
-        val json = prefs.getString(key, null) ?: return emptyList()
-        return try {
-            // Stored JSON from older builds can contain null
-            // elements; drop them instead of crashing on use.
-            (gson.fromJson<List<T>>(json, type) as List<T?>?)
-                ?.filterNotNull() ?: emptyList()
-        } catch (_: Exception) {
+        listCache[key]?.let { return it as List<T> }
+        val json = prefs.getString(key, null)
+        val result: List<T> = if (json == null) {
             emptyList()
+        } else {
+            try {
+                // Stored JSON from older builds can contain null
+                // elements; drop them instead of crashing on use.
+                (gson.fromJson<List<T>>(json, type) as List<T?>?)
+                    ?.filterNotNull() ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
+        listCache[key] = result
+        return result
     }
 
     private fun <T> writeList(key: String, list: List<T>) {
+        listCache[key] = list
         prefs.edit().putString(key, gson.toJson(list)).apply()
+    }
+
+    /** Evicts a key a caller removed directly (not via [writeList]) so a later read re-derives it instead of serving a stale cached value. */
+    private fun evictListCache(key: String) {
+        listCache.remove(key)
     }
 }

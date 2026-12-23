@@ -9,11 +9,13 @@ package com.ais.vehiclediagnostics.domain.model
  * Keep it simple: one number, one plain verdict, and a short list of
  * exactly what cost points, behind a single "See why" tap.
  */
+@androidx.compose.runtime.Immutable
 data class ScoreDeduction(
     val label: String,
     val pointsLost: Int
 )
 
+@androidx.compose.runtime.Immutable
 data class HealthScore(
     /** Null when no scan has run yet — the UI says so instead of scoring. */
     val score: Int?,

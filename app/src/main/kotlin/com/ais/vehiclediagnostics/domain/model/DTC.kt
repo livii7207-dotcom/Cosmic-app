@@ -1,5 +1,7 @@
 package com.ais.vehiclediagnostics.domain.model
 
+import androidx.compose.runtime.Immutable
+
 enum class DTCType {
     STORED,
     PENDING,
@@ -21,6 +23,7 @@ enum class DTCSystem(val prefix: String, val description: String) {
     NETWORK("U", "Network/Communication")
 }
 
+@Immutable
 data class DTC(
     val code: String,
     val type: DTCType = DTCType.STORED,
@@ -74,6 +77,7 @@ data class DTC(
 }
 
 /** One freeze-frame reading: a real Mode 02 value, never estimated. */
+@Immutable
 data class FreezeFrameValue(val label: String, val value: String)
 
 enum class FreezeFrameStatus { READ, NOT_STORED, NOT_READ }
@@ -83,12 +87,14 @@ enum class FreezeFrameStatus { READ, NOT_STORED, NOT_READ }
  * triggering fault set. NOT_STORED = car answered, none stored.
  * NOT_READ = car didn't answer — shown as unknown, never as empty.
  */
+@Immutable
 data class FreezeFrame(
     val status: FreezeFrameStatus,
     val dtc: String? = null,
     val values: List<FreezeFrameValue> = emptyList()
 )
 
+@Immutable
 data class ScanResult(
     val storedDTCs: List<DTC> = emptyList(),
     val pendingDTCs: List<DTC> = emptyList(),

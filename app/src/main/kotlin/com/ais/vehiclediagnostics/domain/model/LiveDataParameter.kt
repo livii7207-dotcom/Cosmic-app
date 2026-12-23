@@ -1,5 +1,8 @@
 package com.ais.vehiclediagnostics.domain.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class LiveDataParameter(
     val pid: PID,
     val value: Double = 0.0,

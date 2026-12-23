@@ -1,5 +1,7 @@
 package com.ais.vehiclediagnostics.domain.model
 
+import androidx.compose.runtime.Immutable
+
 enum class AdapterTier {
     BASIC,   // Standard ELM327 clones
     MID,     // ThinkDiag, ANCEL, etc.
@@ -28,6 +30,7 @@ enum class AdapterHardwareClass(val label: String) {
     UNKNOWN("Unknown adapter")
 }
 
+@Immutable
 data class AdapterCapability(
     val tier: AdapterTier = AdapterTier.BASIC,
     val supportsIsoTp: Boolean = false,

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -121,6 +122,7 @@ class BluetoothOBDManager @Inject constructor(
     }
 }
 
+@Immutable
 sealed class ConnectionState {
     object Disconnected : ConnectionState()
     data class Connecting(val deviceName: String) : ConnectionState()

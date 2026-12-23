@@ -1,5 +1,7 @@
 package com.ais.vehiclediagnostics.domain.model
 
+import androidx.compose.runtime.Immutable
+
 enum class ImmobilizerState {
     ACTIVE,
     INACTIVE,
@@ -42,6 +44,7 @@ enum class KeyPinState {
     UNKNOWN
 }
 
+@Immutable
 data class SecurityStatus(
     val immobilizerState: ImmobilizerState = ImmobilizerState.UNKNOWN,
     val keyRecognition: KeyRecognitionState = KeyRecognitionState.UNKNOWN,
@@ -69,6 +72,7 @@ data class SecurityStatus(
     }
 }
 
+@Immutable
 data class KeyCodeResult(
     val supported: Boolean = false,
     val rawHex: String? = null,
@@ -76,12 +80,14 @@ data class KeyCodeResult(
     val message: String = ""
 )
 
+@Immutable
 data class ReadinessMonitor(
     val name: String,
     val isComplete: Boolean,
     val isSupported: Boolean
 )
 
+@Immutable
 data class EmissionsStatus(
     /** Null when the car didn't answer the MIL request — never default to off. */
     val milOn: Boolean? = null,
