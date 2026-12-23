@@ -6,7 +6,6 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -23,8 +22,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,7 +91,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,6 +111,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.CosmicFeedback
+import com.ais.vehiclediagnostics.presentation.components.FingerFloat
+import com.ais.vehiclediagnostics.presentation.components.cosmicFingerDrag
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.SlimOrbitalGaugeArc
 import com.ais.vehiclediagnostics.presentation.components.SpatialFloatingCard
@@ -279,7 +277,7 @@ fun DashboardScreen(
     val startModule = payoffModule
         ?: if (uiState.isConnected) HomeModule.SCAN else HomeModule.CONNECT
     val carouselPos = remember {
-        Animatable(modules.indexOf(startModule).coerceAtLeast(0).toFloat())
+        FingerFloat(modules.indexOf(startModule).coerceAtLeast(0).toFloat())
     }
     var expandedModule by remember { mutableStateOf(payoffModule) }
     var lastExpandedModule by remember { mutableStateOf(payoffModule) }
@@ -324,6 +322,10 @@ fun DashboardScreen(
     // tap feedback). CosmicFeedback.detent respects the in-app
     // haptics toggle and the system haptic setting.
     var carouselScrolling by remember { mutableStateOf(false) }
+    // Carousel position captured at touch-down; drag writes
+    // dragStartPos - totalPx/stepPx synchronously each move event.
+    var dragStartPos by remember { mutableStateOf(0f) }
+    var orionPullClosed by remember { mutableStateOf(false) }
     LaunchedEffect(snappedIndex) {
         if (carouselScrolling) CosmicFeedback.detent(context, heavy = false)
     }
@@ -467,7 +469,8 @@ fun DashboardScreen(
 
     // Grabber drag-to-close: slab follows the finger 1:1, springs back
     // if released early, closes past the threshold.
-    val grabOffset = remember { Animatable(0f) }
+    val grabOffset = remember { FingerFloat(0f) }
+    var grabStartY by remember { mutableStateOf(0f) }
     LaunchedEffect(isOrionExpanded) {
         if (!isOrionExpanded) { kotlinx.coroutines.delay(450); grabOffset.snapTo(0f) }
     }
@@ -680,45 +683,51 @@ fun DashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(carouselH)
-                        .pointerInput(count, isOrionExpanded, expandedModule) {
-                            // While a card is expanded its live interface
-                            // owns touches; carousel drag resumes on collapse.
-                            if (expandedModule != null) return@pointerInput
-                            val tracker = VelocityTracker()
-                            detectHorizontalDragGestures(
-                                onDragStart = { tracker.resetTracking(); carouselScrolling = true },
-                                onDragCancel = { carouselScrolling = false },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    val deltaPos = -dragAmount / stepPx // finger tracks 1:1 with card step
-                                    scope.launch { carouselPos.snapTo(carouselPos.value + deltaPos) }
+                        .then(
+                            if (expandedModule != null) Modifier else Modifier.cosmicFingerDrag(
+                                horizontal = true,
+                                key = Triple(count, isOrionExpanded, stepPx),
+                                onDragStart = { carouselScrolling = true; dragStartPos = carouselPos.value },
+                                onDrag = { totalPx ->
+                                    // Total from touch-down: card stays
+                                    // exactly under the finger, no slop
+                                    // distance lost, no coroutine queue.
+                                    carouselPos.snapTo(dragStartPos - totalPx / stepPx)
                                 },
-                                onDragEnd = {
-                                    val vx = tracker.calculateVelocity().x
+                                onDragEnd = { vx ->
+                                    // Settle with the finger's real
+                                    // velocity so a flick continues
+                                    // smoothly into the spring.
                                     val momentum = (-vx / 5200f).coerceIn(-0.65f, 0.65f)
                                     val target = (carouselPos.value + momentum).roundToInt().toFloat()
                                     scope.launch {
                                         try {
                                             carouselPos.animateTo(
                                                 targetValue = target,
-                                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f)
+                                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f),
+                                                initialVelocity = (-vx / stepPx).coerceIn(-6f, 6f)
                                             )
                                         } finally {
                                             carouselScrolling = false
                                         }
                                     }
-                                }
+                                },
+                                onDragCancel = { carouselScrolling = false }
                             )
-                        }
-                        .pointerInput(isOrionExpanded) {
-                            if (!isOrionExpanded) return@pointerInput
-                            var pulled = 0f
-                            detectVerticalDragGestures(onDragStart = { pulled = 0f }) { _, dragAmount ->
-                                pulled += dragAmount
-                                if (pulled > 36f) closeOrion()
-                            }
-                        },
+                        )
+                        .then(
+                            if (!isOrionExpanded) Modifier else Modifier.cosmicFingerDrag(
+                                horizontal = false,
+                                key = isOrionExpanded,
+                                onDrag = { totalPx ->
+                                    if (totalPx > 36f && !orionPullClosed) {
+                                        orionPullClosed = true
+                                        closeOrion()
+                                    }
+                                },
+                                onDragStart = { orionPullClosed = false }
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     // Shared reflection floor: every visible card's mirrored
@@ -981,29 +990,27 @@ fun DashboardScreen(
                     ) {
                         Box(
                             Modifier.fillMaxWidth().height(30.dp)
-                                .pointerInput(Unit) {
-                                    detectVerticalDragGestures(
-                                        onDragEnd = {
-                                            if (grabOffset.value > 240f) {
-                                                closeOrion()
-                                            } else {
-                                                scope.launch {
-                                                    grabOffset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
-                                                }
-                                            }
-                                        },
-                                        onDragCancel = {
+                                .cosmicFingerDrag(
+                                    horizontal = false,
+                                    onDragStart = { grabStartY = grabOffset.value },
+                                    onDrag = { totalPx ->
+                                        grabOffset.snapTo((grabStartY + totalPx).coerceAtLeast(0f))
+                                    },
+                                    onDragEnd = {
+                                        if (grabOffset.value > 240f) {
+                                            closeOrion()
+                                        } else {
                                             scope.launch {
                                                 grabOffset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
                                             }
                                         }
-                                    ) { change, dragAmount ->
-                                        change.consume()
+                                    },
+                                    onDragCancel = {
                                         scope.launch {
-                                            grabOffset.snapTo((grabOffset.value + dragAmount).coerceAtLeast(0f))
+                                            grabOffset.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
                                         }
                                     }
-                                },
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(Modifier.width(52.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))
@@ -1231,7 +1238,8 @@ private fun CoverCard(
     val slantSide = sideOffset.coerceIn(-1.2f, 1.2f) * (1f - ep)
     val cardShape = trapezoidShape(slantSide)
     val scope = rememberCoroutineScope()
-    val dragY = remember { Animatable(0f) }
+    val dragY = remember { FingerFloat(0f) }
+    var dragStartY by remember { mutableStateOf(0f) }
     Box(
         modifier = modifier
             .graphicsLayer { translationY = dragY.value.coerceAtLeast(0f) }
@@ -1464,24 +1472,25 @@ private fun CoverCard(
             if (ep > 0.5f) {
                 Box(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth().height(32.dp)
-                        .pointerInput(module) {
-                            detectVerticalDragGestures(
-                                onDragEnd = {
-                                    if (dragY.value > 150f) {
-                                        onDismissCard()
-                                        scope.launch { kotlinx.coroutines.delay(450); dragY.snapTo(0f) }
-                                    } else {
-                                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
-                                    }
-                                },
-                                onDragCancel = {
+                        .cosmicFingerDrag(
+                            horizontal = false,
+                            key = module,
+                            onDragStart = { dragStartY = dragY.value },
+                            onDrag = { totalPx ->
+                                dragY.snapTo((dragStartY + totalPx).coerceAtLeast(0f))
+                            },
+                            onDragEnd = {
+                                if (dragY.value > 150f) {
+                                    onDismissCard()
+                                    scope.launch { kotlinx.coroutines.delay(450); dragY.snapTo(0f) }
+                                } else {
                                     scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
                                 }
-                            ) { change, dragAmount ->
-                                change.consume()
-                                scope.launch { dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f)) }
+                            },
+                            onDragCancel = {
+                                scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
                             }
-                        },
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(Modifier.width(52.dp).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))

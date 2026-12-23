@@ -23,8 +23,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,7 +64,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,6 +74,9 @@ import androidx.lifecycle.ViewModel
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.data.ai.AIRepository
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
+import com.ais.vehiclediagnostics.presentation.components.cosmicFingerDrag
+import com.ais.vehiclediagnostics.presentation.components.cosmicFingerTransform
+import androidx.compose.ui.layout.onSizeChanged
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.nio.ByteBuffer
@@ -943,6 +943,8 @@ private fun WaveformView(
         }
     }
     val barColor = CosmicTokens.AccentCyan
+    var waveformWidthPx by remember { mutableFloatStateOf(1f) }
+    var scrubStartX by remember { mutableFloatStateOf(0f) }
     val markerColor = CosmicTokens.Amber
     val headColor = CosmicTokens.TextPrimary
     Canvas(
@@ -951,12 +953,20 @@ private fun WaveformView(
             .height(96.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF0B0E1A).copy(alpha = 0.55f))
-            .pointerInput(clip) {
-                detectTapGestures { offset ->
-                    val fraction = (offset.x / size.width).coerceIn(0f, 1f)
+            .onSizeChanged { waveformWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .cosmicFingerDrag(
+                horizontal = true,
+                key = clip,
+                onDragStart = { downPos -> scrubStartX = downPos.x },
+                onDrag = { totalPx ->
+                    val fraction = ((scrubStartX + totalPx) / waveformWidthPx).coerceIn(0f, 1f)
+                    onTapAt(fraction * clip.durationSec)
+                },
+                onTap = { offset ->
+                    val fraction = (offset.x / waveformWidthPx).coerceIn(0f, 1f)
                     onTapAt(fraction * clip.durationSec)
                 }
-            }
+            )
     ) {
         val midY = size.height / 2f
         val colWidth = size.width / peaks.size
@@ -1103,10 +1113,8 @@ internal fun AxleModelView(
             .height(270.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF0B0E1A).copy(alpha = 0.55f))
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoomChange, _ ->
-                    onOrbit(pan.x * 0.008f, pan.y * 0.006f, zoomChange)
-                }
+            .cosmicFingerTransform { pan, zoomChange ->
+                onOrbit(pan.x * 0.008f, pan.y * 0.006f, zoomChange)
             }
     ) {
         // Pulse: strongest right at a click marker during playback.

@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -21,7 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,7 +66,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -322,7 +319,8 @@ fun SpatialFloatingCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val dragY = remember { Animatable(0f) }
+    val dragY = remember { FingerFloat(0f) }
+    var dragStartY by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
     Column(
         modifier = modifier
@@ -341,27 +339,27 @@ fun SpatialFloatingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(32.dp)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (dragY.value > 150f) {
-                                onDismiss()
-                                scope.launch {
-                                    kotlinx.coroutines.delay(450)
-                                    dragY.snapTo(0f)
-                                }
-                            } else {
-                                scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
+                .cosmicFingerDrag(
+                    horizontal = false,
+                    onDragStart = { dragStartY = dragY.value },
+                    onDrag = { totalPx ->
+                        dragY.snapTo((dragStartY + totalPx).coerceAtLeast(0f))
+                    },
+                    onDragEnd = {
+                        if (dragY.value > 150f) {
+                            onDismiss()
+                            scope.launch {
+                                kotlinx.coroutines.delay(450)
+                                dragY.snapTo(0f)
                             }
-                        },
-                        onDragCancel = {
+                        } else {
                             scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
                         }
-                    ) { change, dragAmount ->
-                        change.consume()
-                        scope.launch { dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f)) }
+                    },
+                    onDragCancel = {
+                        scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) }
                     }
-                }
+                )
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center
         ) {
@@ -565,14 +563,18 @@ fun AutomotiveIntelCapsule(
 ) {
     val label = automotiveIntelligenceLabel()
 
+    var swipeFired by remember { mutableStateOf(false) }
     val swipeModifier = if (onSwipeUp != null) {
-        Modifier.pointerInput(Unit) {
-            var dragged = 0f
-            detectVerticalDragGestures(onDragStart = { dragged = 0f }) { _, dragAmount ->
-                dragged += dragAmount
-                if (dragged < -28f) onSwipeUp()
+        Modifier.cosmicFingerDrag(
+            horizontal = false,
+            onDragStart = { swipeFired = false },
+            onDrag = { totalPx ->
+                if (totalPx < -28f && !swipeFired) {
+                    swipeFired = true
+                    onSwipeUp()
+                }
             }
-        }
+        )
     } else {
         Modifier
     }
