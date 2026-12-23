@@ -9,6 +9,7 @@ import com.google.gson.annotations.SerializedName
  * Entries live in assets/verified_key_procedures.json (schema in
  * docs/verified-procedure-store.md) and start EMPTY. An entry only
  * becomes a [ValidatedKeyProfile] when ALL of these hold:
+ *  - its ECU, model-year range, VIN pattern, and service identifiers are valid,
  *  - evidence text documenting a real-car proof is present,
  *  - its algorithmId resolves to an algorithm implementation
  *    registered in code below (JSON can never inject math; the
@@ -84,38 +85,29 @@ object VerifiedProcedureStore {
     fun profileFor(oem: VehicleOem, modelYear: Int?, vin: String?): ValidatedKeyProfile? {
         val entry = installed.firstOrNull { e ->
             e.oem.equals(oem.name, ignoreCase = true) &&
-                (e.modelYears.isEmpty() || modelYear == null ||
-                    modelYear in e.modelYears.first()..e.modelYears.last()) &&
-                (vin.isNullOrBlank() || runCatching {
-                    Regex(e.vinPattern).containsMatchIn(vin.uppercase())
-                }.getOrDefault(false))
+                modelYear != null &&
+                modelYear in e.modelYears.first()..e.modelYears.last() &&
+                !vin.isNullOrBlank() &&
+                matchesVinPattern(e.vinPattern, vin)
         } ?: return null
         val algorithm = algorithms[entry.algorithmId] ?: return null
-        val routine = entry.learningRoutineIdHex.toIntOrNull(16) ?: return null
         return ValidatedKeyProfile(
             oem = oem,
-            modelYears = if (entry.modelYears.isEmpty()) null
-                else entry.modelYears.first()..entry.modelYears.last(),
-            seedRequestSubFunction = entry.seedRequestSubFunction.toIntOrNull(16) ?: 0x01,
-            keySendSubFunction = entry.keySendSubFunction.toIntOrNull(16) ?: 0x02,
+            modelYears = entry.modelYears.first()..entry.modelYears.last(),
+            seedRequestSubFunction = entry.seedRequestSubFunction.toInt(16),
+            keySendSubFunction = entry.keySendSubFunction.toInt(16),
             seedKeyAlgorithm = algorithm,
             pinAddress = if (entry.pinMethod == "readMemoryByAddress")
-                entry.pinAddressHex?.toIntOrNull(16) else null,
+                entry.pinAddressHex?.toInt(16) else null,
             pinLengthBytes = entry.pinLengthBytes,
-            learningRoutineId = routine,
+            learningRoutineId = entry.learningRoutineIdHex.toInt(16),
             evidence = entry.evidence
         )
     }
 
     /** Every gate an entry must pass; also used by unit tests. */
     fun validate(entry: VerifiedProcedureEntry): Boolean {
-        if (entry.id.isBlank() || entry.evidence.isBlank()) return false
-        if (VehicleOem.entries.none { it.name.equals(entry.oem, true) }) return false
-        if (runCatching { Regex(entry.vinPattern) }.isFailure) return false
-        if (entry.learningRoutineIdHex.toIntOrNull(16) == null) return false
-        if (entry.pinMethod !in setOf("none", "readMemoryByAddress", "userEntered")) return false
-        if (entry.pinMethod == "readMemoryByAddress" &&
-            entry.pinAddressHex?.toIntOrNull(16) == null) return false
+        if (!hasValidMetadata(entry)) return false
         val algorithm = algorithms[entry.algorithmId] ?: return false
         if (entry.goldenVectors.isEmpty()) return false
         return entry.goldenVectors.all { vector ->
@@ -126,9 +118,36 @@ object VerifiedProcedureStore {
         }
     }
 
-    private fun hexToBytes(hex: String): ByteArray? {
-        val clean = hex.replace(Regex("[^0-9A-Fa-f]"), "")
-        if (clean.isEmpty() || clean.length % 2 != 0) return null
-        return clean.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    internal fun hasValidMetadata(entry: VerifiedProcedureEntry): Boolean {
+        if (entry.id.isBlank() || entry.evidence.isBlank() || entry.ecu.isBlank()) return false
+        if (VehicleOem.entries.none { it.name.equals(entry.oem, true) }) return false
+        if (entry.modelYears.size != 2 || entry.modelYears[0] <= 0 ||
+            entry.modelYears[0] > entry.modelYears[1]
+        ) return false
+        if (!isHex(entry.seedRequestSubFunction, 2, 2) ||
+            !isHex(entry.keySendSubFunction, 2, 2)
+        ) return false
+        if (!isHex(entry.learningRoutineIdHex, 1, 4)) return false
+        if (entry.pinLengthBytes <= 0) return false
+        if (entry.pinMethod !in setOf("none", "readMemoryByAddress", "userEntered")) return false
+        if (entry.pinMethod == "readMemoryByAddress") {
+            val address = entry.pinAddressHex ?: return false
+            if (!isHex(address, 2, 8) || address.toIntOrNull(16) == null) return false
+        }
+        if (entry.vinPattern.isBlank()) return false
+        return runCatching { Regex(entry.vinPattern) }.isSuccess
     }
+
+    internal fun matchesVinPattern(pattern: String, vin: String): Boolean =
+        runCatching { Regex(pattern).matches(vin.uppercase()) }.getOrDefault(false)
+
+    private fun hexToBytes(hex: String): ByteArray? {
+        if (!isHex(hex, 2, Int.MAX_VALUE)) return null
+        return hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+
+    private fun isHex(value: String, minLength: Int, maxLength: Int): Boolean =
+        value.length in minLength..maxLength &&
+            value.length % 2 == 0 &&
+            value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }

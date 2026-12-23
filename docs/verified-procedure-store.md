@@ -10,11 +10,15 @@ starts empty. Loaded at app start into `VerifiedProcedureStore`;
 `ValidatedKeyProfiles.forOem` consults it. An entry validates only
 with: evidence of a real-car proof, an `algorithmId` registered in
 code (JSON never carries math; registry empty until a documented
-algorithm is proven), a parseable VIN-pattern regex, routine ID,
-PIN method (`none` | `readMemoryByAddress` + address | `userEntered`),
-and >=1 golden vector (seedHex -> keyHex from a real accepted
-handshake) reproducing exactly. Failed entries are ignored and
-enrollment keeps refusing with the honest message.
+algorithm is proven), a non-empty ECU, an explicit `[first,last]`
+model-year range, a parseable VIN-pattern regex, byte-sized service
+subfunctions, routine ID, PIN method (`none` | `readMemoryByAddress`
++ address | `userEntered`), and >=1 strict-hex golden vector
+(seedHex -> keyHex from a real accepted handshake) reproducing exactly.
+Failed entries are ignored and enrollment keeps refusing with the
+honest message. Profile lookup additionally requires both the model
+year and the full VIN to match; missing vehicle identifiers never
+broaden a profile match.
 
 Entry fields: id, oem (VehicleOem name), vinPattern, modelYears
 [first,last], ecu, algorithmId, seedRequestSubFunction,
