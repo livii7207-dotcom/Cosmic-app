@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.settings
 
+import kotlinx.coroutines.launch
 import com.ais.vehiclediagnostics.presentation.components.cardBack
 import com.ais.vehiclediagnostics.presentation.components.cardNavigate
 
@@ -87,6 +88,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val profilePrefs = remember {
         context.getSharedPreferences("cosmic_profile", android.content.Context.MODE_PRIVATE)
     }
@@ -354,6 +356,27 @@ fun SettingsScreen(
                 }
                 ThemeChoice("Light", selected = !state.isDarkTheme, modifier = Modifier.weight(1f)) {
                     viewModel.setDarkTheme(false)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Widget theme", color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            var widgetTheme by remember {
+                mutableStateOf(
+                    context.getSharedPreferences("cosmic_widget", android.content.Context.MODE_PRIVATE)
+                        .getString("theme", "black") ?: "black"
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("black" to "Black", "violet" to "Violet", "amber" to "Amber").forEach { (id, label) ->
+                    ThemeChoice(label, selected = widgetTheme == id, modifier = Modifier.weight(1f)) {
+                        widgetTheme = id
+                        context.getSharedPreferences("cosmic_widget", android.content.Context.MODE_PRIVATE)
+                            .edit().putString("theme", id).apply()
+                        scope.launch {
+                            com.ais.vehiclediagnostics.data.widget.CosmicWidgetUpdater.updateAll(context)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))

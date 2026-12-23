@@ -64,23 +64,36 @@ class CosmicWidget : GlanceAppWidget() {
             report != null -> report.createdAt
             else -> 0L
         }
+        val theme = context.getSharedPreferences("cosmic_widget", Context.MODE_PRIVATE)
+            .getString("theme", "black") ?: "black"
         provideContent {
             GlanceTheme {
-                CosmicWidgetContent(vehicle, volts, dtcs, savedAt)
+                CosmicWidgetContent(vehicle, volts, dtcs, savedAt, theme)
             }
         }
     }
 }
 
 @Composable
-private fun CosmicWidgetContent(vehicle: String, volts: Double?, dtcs: Int?, savedAt: Long) {
+private fun CosmicWidgetContent(vehicle: String, volts: Double?, dtcs: Int?, savedAt: Long, theme: String = "black") {
+    // Widget themes (Settings > Appearance): black / violet / amber.
+    val bg = when (theme) {
+        "violet" -> Color(0xFF17102B)
+        "amber" -> Color(0xFF241806)
+        else -> Color(0xFF080A0E)
+    }
+    val accent = when (theme) {
+        "violet" -> Color(0xFFA78BFA)
+        "amber" -> Color(0xFFF59E0B)
+        else -> Color(0xFF22D3EE)
+    }
     val openScan = actionStartActivity<MainActivity>(
         actionParametersOf(ActionParameters.Key<String>(MainActivity.EXTRA_PAYOFF) to "scan")
     )
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(Color(0xFF080A0E))
+            .background(bg)
             .cornerRadius(16.dp)
             .clickable(openScan)
             .padding(14.dp)
@@ -88,7 +101,7 @@ private fun CosmicWidgetContent(vehicle: String, volts: Double?, dtcs: Int?, sav
         Text(
             "COSMIC",
             style = TextStyle(
-                color = ColorProvider(Color(0xFF22D3EE)),
+                color = ColorProvider(accent),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )

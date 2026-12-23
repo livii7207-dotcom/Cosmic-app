@@ -149,6 +149,9 @@ class MainActivity : ComponentActivity() {
      * to 60Hz between gestures.
      */
     private fun requestHighestRefreshRate() {
+        // Battery: in power-save mode leave the display rate alone.
+        val power = getSystemService(android.os.PowerManager::class.java)
+        if (power?.isPowerSaveMode == true) return
         runCatching {
             val display = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 display

@@ -241,14 +241,8 @@ fun AssistantScreen(
                     }) { Text("Videos") }
                     androidx.compose.material3.TextButton(onClick = {
                         showAttachMenu = false
-                        docPicker.launch(
-                            arrayOf(
-                                "application/pdf", "text/plain", "text/csv",
-                                "text/markdown", "application/msword",
-                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                            )
-                        )
-                    }) { Text("PDF / documents") }
+                        docPicker.launch(arrayOf("*/*"))
+                    }) { Text("Any file") }
                     androidx.compose.material3.TextButton(onClick = {
                         showAttachMenu = false
                         (onEmbeddedRoute?.invoke("sounddiagnosis") ?: runCatching { navController?.navigate("sounddiagnosis") })

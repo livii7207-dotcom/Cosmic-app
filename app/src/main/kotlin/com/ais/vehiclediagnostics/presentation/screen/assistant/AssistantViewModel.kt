@@ -829,24 +829,22 @@ class AssistantViewModel @Inject constructor(
                                 }
                             }
                         }
-                        att.mimeType.startsWith("text/") ||
-                            att.name.endsWith(".txt", true) ||
-                            att.name.endsWith(".md", true) ||
-                            att.name.endsWith(".csv", true) -> {
-                            val docText = runCatching {
-                                file.readText().take(50_000)
-                            }.getOrNull()
-                            if (docText.isNullOrBlank()) {
-                                notes += "Couldn't read text from ${att.name}."
-                            } else {
-                                parts += GeminiPart(
-                                    "Document ${att.name}:\n$docText"
-                                )
-                            }
+                        att.mimeType.startsWith("audio/") -> {
+                            val size = file.length()
+                            if (size <= maxTotal - totalBytes) {
+                                val bytes = runCatching { file.readBytes() }.getOrNull()
+                                if (bytes == null) notes += "Couldn't read ${att.name}."
+                                else { parts += inlinePart(att.mimeType, bytes); totalBytes += bytes.size }
+                            } else notes += "${att.name} is too large to send as audio."
                         }
-                        else -> notes +=
-                            "${att.name}: I can analyse PDFs and text documents " +
-                                "directly; this type (${att.mimeType}) isn't readable yet."
+                        else -> {
+                            // Any other type: extract readable text (plain
+                            // text/code, Office zip-XML, zip entries) or
+                            // describe the binary honestly. Never reject
+                            // a file just for its type.
+                            val extracted = extractAnyFileText(att, file)
+                            parts += GeminiPart("File ${att.name} (${att.mimeType}, ${file.length()} bytes):\n$extracted")
+                        }
                     }
                 }
             }
@@ -854,8 +852,99 @@ class AssistantViewModel @Inject constructor(
         return parts
     }
 
+
+    // Offline cache: extracted attachment text, keyed by path+mtime,
+    // so re-sending/analysing the same file does no re-read work.
+    private val extractCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>) = size > 16
+    }
+
+    private fun extractAnyFileText(att: OrionAttachment, file: java.io.File): String {
+        val key = att.path + "@" + file.lastModified()
+        synchronized(extractCache) { extractCache[key]?.let { return it } }
+        val result = runCatching {
+            val ext = att.name.substringAfterLast('.', "").lowercase()
+            when {
+                ext in setOf("docx", "xlsx", "pptx", "odt", "ods", "odp") ->
+                    unzipText(file, office = true)
+                ext == "zip" || att.mimeType == "application/zip" ->
+                    unzipText(file, office = false)
+                else -> {
+                    val head = file.inputStream().use { readUpTo(it, 200_000) }
+                    val printable = head.count { it in 9..13 || it in 32..126 }
+                    if (head.isNotEmpty() && printable.toDouble() / head.size > 0.85) {
+                        String(head, Charsets.UTF_8).take(50_000)
+                    } else {
+                        val strings = Regex("[ -~]{6,}").findAll(
+                            String(head, Charsets.ISO_8859_1)
+                        ).map { it.value }.take(200).joinToString("\n")
+                        "Binary file ORION cannot read directly. " +
+                            "Readable strings inside:\n" + strings.take(20_000)
+                    }
+                }
+            }
+        }.getOrElse { "Could not extract readable content from this file." }
+            .ifBlank { "No readable text found in this file." }
+        synchronized(extractCache) { extractCache[key] = result }
+        return result
+    }
+
+    private fun readUpTo(input: java.io.InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (out.size() < max) {
+            val n = input.read(buf, 0, minOf(buf.size, max - out.size()))
+            if (n <= 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun unzipText(file: java.io.File, office: Boolean): String {
+        val out = StringBuilder()
+        java.util.zip.ZipInputStream(file.inputStream().buffered()).use { zip ->
+            var entry = zip.nextEntry
+            var count = 0
+            while (entry != null && count < 100 && out.length < 50_000) {
+                count++
+                if (!entry.isDirectory) {
+                    val name = entry.name
+                    val wanted = if (office) {
+                        name.endsWith(".xml") || name.endsWith(".xml.rels")
+                    } else {
+                        name.substringAfterLast('.', "").lowercase() in setOf(
+                            "txt", "md", "csv", "json", "xml", "log", "kt", "java",
+                            "py", "js", "ts", "html", "css", "yml", "yaml", "toml", "ini"
+                        )
+                    }
+                    if (wanted) {
+                        val text = String(readUpTo(zip, 200_000), Charsets.UTF_8)
+                        val clean = if (office) {
+                            text.replace(Regex("<[^>]+>"), " ")
+                                .replace(Regex("\\s+"), " ")
+                        } else text
+                        out.append("\n--- ").append(name).append(" ---\n")
+                            .append(clean.take(20_000))
+                    } else if (!office) {
+                        out.append("\n[entry: ").append(name).append("]")
+                    }
+                }
+                entry = zip.nextEntry
+            }
+        }
+        return out.toString().take(50_000)
+    }
+
     private fun downscaleImage(file: java.io.File): ByteArray? {
-        var bitmap = android.graphics.BitmapFactory.decodeFile(file.path) ?: return null
+        // Sampled decode: never load a full-size photo into memory.
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1280) sample *= 2
+        var bitmap = android.graphics.BitmapFactory.decodeFile(
+            file.path,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
         val maxSide = 1280
         val scale = maxOf(bitmap.width, bitmap.height).toFloat() / maxSide
         if (scale > 1f) {

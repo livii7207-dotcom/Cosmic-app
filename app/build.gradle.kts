@@ -26,6 +26,7 @@ abiFilters+="arm64-v8a"
 }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        resourceConfigurations += listOf("en")
 
         buildConfigField("String", "AI_API_KEY", "\"${project.findProperty("AI_API_KEY") ?: ""}\"")
         buildConfigField("String", "AI_BASE_URL", "\"https://generativelanguage.googleapis.com/\"")
@@ -92,6 +93,8 @@ abiFilters+="arm64-v8a"
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/*.kotlin_module"
+            excludes += "kotlin/**"
         }
     }
 }
