@@ -16,6 +16,22 @@ and >=1 golden vector (seedHex -> keyHex from a real accepted
 handshake) reproducing exactly. Failed entries are ignored and
 enrollment keeps refusing with the honest message.
 
+Defensive gates (2026-12-22): explicit ECU name; modelYears exactly
+[first,last], ordered, 1980-2100 (empty/open-ended refuses);
+vinPattern must compile and must not match an empty or all-zero VIN;
+seed/key subfunctions strict 2-digit hex, 0x01-0x7F, different from
+each other; learningRoutineIdHex strict hex, 1-2 bytes, non-zero;
+PIN metadata consistent (readMemoryByAddress needs a strict-hex
+address, other methods must not carry one, pinLengthBytes 1-16);
+golden vectors strict hex only (bad characters are never silently
+stripped), consistent seed/key lengths, no seed claiming two keys;
+duplicate entry ids drop every copy; JSON nulls fail closed instead
+of crashing. Lookup fails closed too: profileFor needs a model year
+AND a full 17-char VIN (no I/O/Q), the pattern must match the whole
+VIN (not a substring), and if two entries match one car the result
+is null rather than a guess. This layer is defensive only: it holds
+no seed/key algorithm and parses no OEM algorithm table.
+
 Entry fields: id, oem (VehicleOem name), vinPattern, modelYears
 [first,last], ecu, algorithmId, seedRequestSubFunction,
 keySendSubFunction, pinMethod, pinAddressHex, pinLengthBytes,

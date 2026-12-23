@@ -14,8 +14,16 @@ import com.google.gson.annotations.SerializedName
  *    registered in code below (JSON can never inject math; the
  *    registry is empty until a documented algorithm is added),
  *  - every golden vector (seed -> expected key, captured from a
- *    real accepted handshake) reproduces exactly.
+ *    real accepted handshake) reproduces exactly,
+ *  - scope metadata is explicit and sane: named ECU, ordered
+ *    [first,last] model years, strict hex subfunctions/routine/PIN
+ *    metadata, and a VIN pattern that cannot match everything.
+ * Lookup also fails closed: no model year or no full VIN, no
+ * profile; a VIN pattern must match the WHOLE VIN, and if two
+ * entries match one car the answer is null, never a guess.
  * Anything else is ignored, so enrollment keeps refusing honestly.
+ * Defensive only: this file holds no seed/key math and parses no
+ * OEM algorithm table.
  */
 data class GoldenVector(
     @SerializedName("seedHex") val seedHex: String = "",
@@ -70,37 +78,53 @@ object VerifiedProcedureStore {
         } catch (e: Exception) {
             null
         }
-        if (parsed == null || parsed.schemaVersion != SCHEMA_VERSION) {
+        // Gson can smuggle nulls past Kotlin types; treat any null
+        // entry/field as a failed gate, never a crash or a pass.
+        val entries = parsed?.procedures?.filterNotNull()
+        if (parsed == null || parsed.schemaVersion != SCHEMA_VERSION || entries == null) {
             installed = emptyList()
             return 0
         }
-        installed = parsed.procedures.filter { validate(it) }
+        val valid = entries.filter { runCatching { validate(it) }.getOrDefault(false) }
+        // Duplicate ids are ambiguous scope: drop every copy.
+        val duplicateIds = valid.groupBy { it.id }.filterValues { it.size > 1 }.keys
+        installed = valid.filter { it.id !in duplicateIds }
         return installed.size
     }
 
     fun installedCount(): Int = installed.size
 
-    /** Validated profile for this car, or null (the normal case today). */
+    /**
+     * Validated profile for this car, or null (the normal case today).
+     * Fails closed: a missing model year or missing/short VIN can
+     * never match, the pattern must match the whole VIN, and an
+     * ambiguous double match returns null instead of guessing.
+     */
     fun profileFor(oem: VehicleOem, modelYear: Int?, vin: String?): ValidatedKeyProfile? {
-        val entry = installed.firstOrNull { e ->
-            e.oem.equals(oem.name, ignoreCase = true) &&
-                (e.modelYears.isEmpty() || modelYear == null ||
-                    modelYear in e.modelYears.first()..e.modelYears.last()) &&
-                (vin.isNullOrBlank() || runCatching {
-                    Regex(e.vinPattern).containsMatchIn(vin.uppercase())
-                }.getOrDefault(false))
-        } ?: return null
+        val year = modelYear ?: return null
+        val cleanVin = vin?.trim()?.uppercase().orEmpty()
+        if (!VIN_REGEX.matches(cleanVin)) return null
+        val matches = installed.filter { e ->
+            runCatching {
+                e.oem.equals(oem.name, ignoreCase = true) &&
+                    e.modelYears.size == 2 &&
+                    year in e.modelYears[0]..e.modelYears[1] &&
+                    Regex(e.vinPattern).matches(cleanVin)
+            }.getOrDefault(false)
+        }
+        val entry = matches.singleOrNull() ?: return null
         val algorithm = algorithms[entry.algorithmId] ?: return null
-        val routine = entry.learningRoutineIdHex.toIntOrNull(16) ?: return null
+        val routine = strictHexValue(entry.learningRoutineIdHex) ?: return null
+        val seedSub = strictHexValue(entry.seedRequestSubFunction) ?: return null
+        val keySub = strictHexValue(entry.keySendSubFunction) ?: return null
         return ValidatedKeyProfile(
             oem = oem,
-            modelYears = if (entry.modelYears.isEmpty()) null
-                else entry.modelYears.first()..entry.modelYears.last(),
-            seedRequestSubFunction = entry.seedRequestSubFunction.toIntOrNull(16) ?: 0x01,
-            keySendSubFunction = entry.keySendSubFunction.toIntOrNull(16) ?: 0x02,
+            modelYears = entry.modelYears[0]..entry.modelYears[1],
+            seedRequestSubFunction = seedSub,
+            keySendSubFunction = keySub,
             seedKeyAlgorithm = algorithm,
             pinAddress = if (entry.pinMethod == "readMemoryByAddress")
-                entry.pinAddressHex?.toIntOrNull(16) else null,
+                entry.pinAddressHex?.let { strictHexValue(it) } else null,
             pinLengthBytes = entry.pinLengthBytes,
             learningRoutineId = routine,
             evidence = entry.evidence
@@ -109,26 +133,74 @@ object VerifiedProcedureStore {
 
     /** Every gate an entry must pass; also used by unit tests. */
     fun validate(entry: VerifiedProcedureEntry): Boolean {
-        if (entry.id.isBlank() || entry.evidence.isBlank()) return false
+        if (!ID_REGEX.matches(entry.id)) return false
+        if (entry.evidence.isBlank() || entry.ecu.isBlank()) return false
+        if (entry.algorithmId.isBlank()) return false
         if (VehicleOem.entries.none { it.name.equals(entry.oem, true) }) return false
-        if (runCatching { Regex(entry.vinPattern) }.isFailure) return false
-        if (entry.learningRoutineIdHex.toIntOrNull(16) == null) return false
+        // Explicit ordered model-year scope; empty/open-ended refuses.
+        if (entry.modelYears.size != 2) return false
+        val (firstYear, lastYear) = entry.modelYears
+        if (firstYear > lastYear || firstYear < 1980 || lastYear > 2100) return false
+        // VIN pattern must compile and must not match everything.
+        if (entry.vinPattern.isBlank()) return false
+        val vinRegex = runCatching { Regex(entry.vinPattern) }.getOrNull() ?: return false
+        if (vinRegex.matches("") || vinRegex.matches("00000000000000000")) return false
+        // Service subfunctions: strict 1-byte hex, no suppress bit
+        // (0x80), non-zero, and seed request != key send.
+        if (entry.seedRequestSubFunction.length != 2) return false
+        if (entry.keySendSubFunction.length != 2) return false
+        val seedSub = strictHexValue(entry.seedRequestSubFunction) ?: return false
+        val keySub = strictHexValue(entry.keySendSubFunction) ?: return false
+        if (seedSub !in 0x01..0x7F || keySub !in 0x01..0x7F || seedSub == keySub) return false
+        // Learning routine: strict hex, 1-2 bytes, non-zero.
+        val routineHex = entry.learningRoutineIdHex
+        if (routineHex.length !in setOf(2, 4)) return false
+        val routine = strictHexValue(routineHex) ?: return false
+        if (routine == 0) return false
+        // PIN metadata must be internally consistent.
         if (entry.pinMethod !in setOf("none", "readMemoryByAddress", "userEntered")) return false
-        if (entry.pinMethod == "readMemoryByAddress" &&
-            entry.pinAddressHex?.toIntOrNull(16) == null) return false
+        if (entry.pinLengthBytes !in 1..16) return false
+        when (entry.pinMethod) {
+            "readMemoryByAddress" -> {
+                val addressHex = entry.pinAddressHex ?: return false
+                if (addressHex.length !in setOf(2, 4, 6, 8)) return false
+                if (strictHexValue(addressHex) == null) return false
+            }
+            else -> if (!entry.pinAddressHex.isNullOrBlank()) return false
+        }
         val algorithm = algorithms[entry.algorithmId] ?: return false
         if (entry.goldenVectors.isEmpty()) return false
+        // Golden vectors: strict hex only, consistent lengths, and
+        // no seed may claim two different keys.
+        val seenSeeds = mutableMapOf<String, String>()
+        var seedLength = -1
+        var keyLength = -1
         return entry.goldenVectors.all { vector ->
             val seed = hexToBytes(vector.seedHex) ?: return@all false
             val expected = hexToBytes(vector.keyHex) ?: return@all false
-            seed.isNotEmpty() && expected.isNotEmpty() &&
-                runCatching { algorithm(seed).contentEquals(expected) }.getOrDefault(false)
+            if (seed.isEmpty() || expected.isEmpty()) return@all false
+            if (seedLength == -1) { seedLength = seed.size; keyLength = expected.size }
+            if (seed.size != seedLength || expected.size != keyLength) return@all false
+            val prior = seenSeeds.put(vector.seedHex.uppercase(), vector.keyHex.uppercase())
+            if (prior != null && prior != vector.keyHex.uppercase()) return@all false
+            runCatching { algorithm(seed).contentEquals(expected) }.getOrDefault(false)
         }
     }
 
-    private fun hexToBytes(hex: String): ByteArray? {
-        val clean = hex.replace(Regex("[^0-9A-Fa-f]"), "")
-        if (clean.isEmpty() || clean.length % 2 != 0) return null
-        return clean.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    /** Strict hex: hex digits only, even length, no silent cleanup. */
+    private fun strictHexValue(hex: String): Int? {
+        if (hex.isEmpty() || hex.length % 2 != 0 || hex.length > 8) return null
+        if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        return hex.toIntOrNull(16)
     }
+
+    private fun hexToBytes(hex: String): ByteArray? {
+        if (hex.isEmpty() || hex.length % 2 != 0) return null
+        if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        return hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+
+    private val ID_REGEX = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+    /** 17-char VIN, no I/O/Q. Anything shorter fails closed. */
+    private val VIN_REGEX = Regex("[A-HJ-NPR-Z0-9]{17}")
 }
