@@ -731,8 +731,8 @@ fun DashboardScreen(
                                     // Same slight 3D angle as its card (centre
                                     // flat), so side reflections sit on the
                                     // same glossy floor, angled toward centre.
-                                    rotationY = (-reflOffset * 16f).coerceIn(-20f, 20f)
-                                    cameraDistance = 40f * density
+                                    rotationY = (-reflOffset * 10f).coerceIn(-12f, 12f)
+                                    cameraDistance = 64f * density
                                     val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
                                     val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
                                     alpha = (1f - reflAbs * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
@@ -819,7 +819,7 @@ fun DashboardScreen(
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
                                     translationX = offset * stepPx * (1f - ep) +
                                         predictiveBack * ep * 90.dp.toPx()
-                                    translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p) * (1f - ep) - 45.dp.toPx() * ep
+                                    translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p + 7.dp.toPx() * absOff.coerceIn(0f, 1f)) * (1f - ep) - 45.dp.toPx() * ep
                                     val arrival = 0.94f + 0.06f * homeArrival
                                     // Side cards shrink/blur behind the
                                     // expanded card; the expanded card
@@ -827,10 +827,17 @@ fun DashboardScreen(
                                     val sideShrink = 1f - 0.12f * backdrop * (1f - ep)
                                     val predictiveShrink = 1f - 0.10f * predictiveBack * ep
                                     scaleX = arrival * sideShrink * predictiveShrink
-                                    scaleY = arrival * sideShrink * predictiveShrink
+                                    scaleY = arrival * sideShrink * predictiveShrink * (1f - 0.035f * absOff.coerceIn(0f, 1f) * (1f - ep))
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
                                     alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
-                                    rotationY = (-offset * 16f).coerceIn(-20f, 20f) * (1f - ep); cameraDistance = 40f * density; shadowElevation = 14f * maxOf(ep, (1f - absOff).coerceIn(0f, 1f)); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    // Ghost-top fix (Liv, scrolling): the rotated
+                                    // side card's trapezoid top + accent shadow
+                                    // bleed showed as a ghost strip above the
+                                    // centre card. Flatter angle, side cards
+                                    // sit a touch lower/smaller vertically so
+                                    // their top edge stays below centre, and
+                                    // shadow only on centre/expanded cards.
+                                    rotationY = (-offset * 10f).coerceIn(-12f, 12f) * (1f - ep); cameraDistance = 64f * density; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                     // Android 12/12L fallback: existing uniform
                                     // blur (progressive needs Android 13+).
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -850,7 +857,7 @@ fun DashboardScreen(
                                 .then(
                                     run {
                                         val off = wrappedOffset(idx, carouselPos.value, count)
-                                        val maxR = ((5f * abs(off).coerceIn(0f, 1f) +
+                                        val maxR = ((3.5f * abs(off).coerceIn(0f, 1f) +
                                             11f * backdrop) * (1f - ep) * (1f - p))
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
                                             Modifier.blur {
@@ -1228,10 +1235,15 @@ private fun CoverCard(
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 text = module.subtitle,
-                                color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
-                                fontSize = 13.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                // Same Orbitron ExtraBold Italic as the
+                                // title (Liv), smaller, accent-tinted.
+                                // The floor reflection records this
+                                // card layer, so its italics match.
+                                style = CosmicCardTitleStyle.copy(
+                                    color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp
+                                ),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
