@@ -148,6 +148,7 @@ class LocalStore @Inject constructor(
         private const val KEY_ORION_CHAT_PREFIX = "orion_chat_thread_"
         private const val KEY_ORION_FACTS_PREFIX = "orion_facts_"
         private const val KEY_ORION_THREADS = "orion_thread_keys"
+        private const val KEY_LANGUAGE = "app_language"
         const val ORION_GENERAL_THREAD = "GENERAL"
         const val MAX_REPORTS = 50
         const val MAX_TRIPS = 100
@@ -568,6 +569,17 @@ class LocalStore @Inject constructor(
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             com.ais.vehiclediagnostics.data.widget.CosmicWidgetUpdater.updateAll(appContext)
         }
+    }
+
+    // ── App language (multi-language) ──
+    // "" = follow the phone. Otherwise a language tag: en/es/fr/de/pt.
+    // MainActivity applies it in attachBaseContext; string resources
+    // ship in values-es/fr/de/pt for the translated labels.
+
+    fun appLanguage(): String = prefs.getString(KEY_LANGUAGE, "") ?: ""
+
+    fun setAppLanguage(tag: String) {
+        prefs.edit().putString(KEY_LANGUAGE, tag).apply()
     }
 
     // ── Gas price (blank = not set; never invented) ──

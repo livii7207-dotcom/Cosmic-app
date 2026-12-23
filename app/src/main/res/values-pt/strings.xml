@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cosmic</string>
+    <string name="widget_description">Tensão da bateria e códigos DTC salvos num relance</string>
+    <string name="shortcut_vehicle_scan_short">Escaneamento do veículo</string>
+    <string name="shortcut_vehicle_scan_long">Abrir escaneamento do veículo</string>
+    <string name="shortcut_vin_scan_short">Escaneamento VIN</string>
+    <string name="shortcut_vin_scan_long">Abrir escaneamento VIN</string>
+    <string name="shortcut_key_programmer_short">Programador de chaves</string>
+    <string name="shortcut_key_programmer_long">Abrir programador de chaves</string>
+    <string name="shortcut_orion_long">Perguntar ao ORION</string>
+    <string name="backup_restore_title">Backup e restauração</string>
+    <string name="backup_restore_detail">Salve sua garagem em um arquivo e restaure quando quiser</string>
+    <string name="backup_export">Fazer backup da garagem</string>
+    <string name="backup_import">Restaurar de arquivo</string>
+    <string name="language_title">Idioma</string>
+    <string name="language_detail">Idioma do aplicativo</string>
+    <string name="obd_log_record">Gravar registro</string>
+    <string name="obd_log_stop">Parar registro</string>
+    <string name="obd_log_export">Exportar CSV</string>
+</resources>

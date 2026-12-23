@@ -26,7 +26,7 @@ abiFilters+="arm64-v8a"
 }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        resourceConfigurations += listOf("en")
+        resourceConfigurations += listOf("en", "es", "fr", "de", "pt")
 
         buildConfigField("String", "AI_API_KEY", "\"${project.findProperty("AI_API_KEY") ?: ""}\"")
         buildConfigField("String", "AI_BASE_URL", "\"https://generativelanguage.googleapis.com/\"")

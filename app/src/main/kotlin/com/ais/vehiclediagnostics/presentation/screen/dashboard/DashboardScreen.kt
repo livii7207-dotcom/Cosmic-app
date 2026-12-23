@@ -194,7 +194,7 @@ private fun hudStatsFor(module: HomeModule, s: DashboardUiState): Triple<String,
         )
         HomeModule.CONNECT -> Triple(
             if (s.isConnected) "CONNECTED" else "DISCONNECTED",
-            "BT: READY",
+            s.lastAdapterName.ifBlank { "NO ADAPTER YET" }.uppercase().take(18),
             "OBD-II"
         )
         HomeModule.PROGRAM_KEY -> Triple(
@@ -203,17 +203,21 @@ private fun hudStatsFor(module: HomeModule, s: DashboardUiState): Triple<String,
             "VIN: ${s.vehicleInfo.vin.takeLast(4).ifBlank { "NONE" }}"
         )
         HomeModule.LIVE_DATA -> Triple(
-            if (s.isConnected) "STREAMING" else "IDLE",
+            when {
+                rpm != null || volts != null -> "LIVE"
+                s.isConnected -> "CONNECTED"
+                else -> "IDLE"
+            },
             "RPM: ${if (rpm != null) rpm.toInt().toString() else "—"}",
             if (volts != null && volts > 0) "${"%.1f".format(volts)}V" else "—V"
         )
         HomeModule.VIN_SEARCH -> Triple(
-            if (s.vehicleInfo.hasVin) "DECODED" else "SCANNER: ACTIVE",
+            if (s.vehicleInfo.hasVin) "DECODED" else "SCANNER: READY",
             "TORCH: OFF",
             "VIN: ${s.vehicleInfo.vin.takeLast(6).ifBlank { "—" }}"
         )
         HomeModule.SETTINGS -> Triple("ORION v1.0", "AMOLED DARK", "READY")
-        HomeModule.PROFILE -> Triple("PROFILE", "SYNC: OFF", "LOCAL")
+        HomeModule.PROFILE -> Triple("PROFILE", "${s.profiles.size} VEHICLE${if (s.profiles.size == 1) "" else "S"}", "${s.reports.size} REPORTS")
     }
 }
 

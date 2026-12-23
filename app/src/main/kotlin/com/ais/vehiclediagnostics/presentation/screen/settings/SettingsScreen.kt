@@ -109,6 +109,50 @@ fun SettingsScreen(
         ActivityResultContracts.RequestPermission()
     ) { /* granted or not, the toggle state already reflects the user's choice */ }
 
+    // Garage backup / restore: one JSON file the user keeps.
+    var backupNote by remember { mutableStateOf<String?>(null) }
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            backupNote = try {
+                val store = com.ais.vehiclediagnostics.data.local.LocalStore(context)
+                val json = com.ais.vehiclediagnostics.data.local.GarageBackup
+                    .exportJson(store)
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(json.toByteArray(Charsets.UTF_8))
+                } ?: error("no stream")
+                "Garage backed up — ${store.getProfiles().size} vehicle(s), " +
+                    "${store.getReports().size} report(s). Saved keys stay " +
+                    "encrypted on this phone and are not in the file."
+            } catch (_: Exception) {
+                "Backup failed — try a different place to save."
+            }
+        }
+    }
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            backupNote = try {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.use { it.readText() } ?: error("no stream")
+                val store = com.ais.vehiclediagnostics.data.local.LocalStore(context)
+                val result = com.ais.vehiclediagnostics.data.local.GarageBackup
+                    .restoreJson(store, text)
+                if (result == null) {
+                    "That file is not a Cosmic garage backup."
+                } else {
+                    "Restored — ${result.vehicles} new vehicle(s), " +
+                        "${result.reports} report(s), ${result.trips} trip(s). " +
+                        "Nothing on this phone was deleted."
+                }
+            } catch (_: Exception) {
+                "Restore failed — that file could not be read."
+            }
+        }
+    }
+
     // No header, no gear hero: slab title already says Settings.
     // 4 grouped sections, exact controls unchanged.
     ModuleScaffold(
@@ -247,6 +291,45 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(10.dp))
 
+        Spacer(Modifier.height(10.dp))
+        SettingsRow(
+            title = androidx.compose.ui.res.stringResource(
+                com.ais.vehiclediagnostics.R.string.backup_restore_title
+            ),
+            detail = androidx.compose.ui.res.stringResource(
+                com.ais.vehiclediagnostics.R.string.backup_restore_detail
+            ),
+            color = SettingsSilver,
+            expanded = expanded == "backup",
+            onToggle = { toggle("backup") }
+        ) {
+            Text(
+                "One file with your vehicles, saved reports and trips. " +
+                    "Restore merges it in and never deletes what is " +
+                    "already here. Saved keys stay encrypted on this " +
+                    "phone and are not in the backup file.",
+                color = CosmicTokens.TextSecondary, fontSize = 12.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsAction(
+                    androidx.compose.ui.res.stringResource(
+                        com.ais.vehiclediagnostics.R.string.backup_export
+                    )
+                ) { backupExportLauncher.launch("cosmic-garage-backup.json") }
+                SettingsAction(
+                    androidx.compose.ui.res.stringResource(
+                        com.ais.vehiclediagnostics.R.string.backup_import
+                    )
+                ) { backupImportLauncher.launch(arrayOf("application/json", "*/*")) }
+            }
+            backupNote?.let { note ->
+                Spacer(Modifier.height(10.dp))
+                Text(note, color = CosmicTokens.TextSecondary, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
         SettingsGroup("Alerts")
         // ── Notifications & Fault Alerts ──────────────────────────────
         SettingsRow(
@@ -376,6 +459,43 @@ fun SettingsScreen(
                         scope.launch {
                             com.ais.vehiclediagnostics.data.widget.CosmicWidgetUpdater.updateAll(context)
                         }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                androidx.compose.ui.res.stringResource(
+                    com.ais.vehiclediagnostics.R.string.language_title
+                ),
+                color = CosmicTokens.TextSecondary, fontSize = 12.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            val languageStore = remember {
+                com.ais.vehiclediagnostics.data.local.LocalStore(context)
+            }
+            var appLanguage by remember {
+                mutableStateOf(languageStore.appLanguage())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    "" to "Phone", "en" to "English", "es" to "Español"
+                ).forEach { (tag, label) ->
+                    ThemeChoice(label, selected = appLanguage == tag, modifier = Modifier.weight(1f)) {
+                        appLanguage = tag
+                        languageStore.setAppLanguage(tag)
+                        (context as? android.app.Activity)?.recreate()
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    "fr" to "Français", "de" to "Deutsch", "pt" to "Português"
+                ).forEach { (tag, label) ->
+                    ThemeChoice(label, selected = appLanguage == tag, modifier = Modifier.weight(1f)) {
+                        appLanguage = tag
+                        languageStore.setAppLanguage(tag)
+                        (context as? android.app.Activity)?.recreate()
                     }
                 }
             }

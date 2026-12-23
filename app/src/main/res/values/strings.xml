@@ -13,4 +13,13 @@
     <string name="shortcut_key_programmer_long">Open Key Programmer</string>
     <string name="shortcut_orion_short">ORION</string>
     <string name="shortcut_orion_long">Ask ORION</string>
+    <string name="backup_restore_title">Backup &amp; Restore</string>
+    <string name="backup_restore_detail">Save your garage to a file, restore it anytime</string>
+    <string name="backup_export">Back up garage</string>
+    <string name="backup_import">Restore from file</string>
+    <string name="language_title">Language</string>
+    <string name="language_detail">App language</string>
+    <string name="obd_log_record">Record log</string>
+    <string name="obd_log_stop">Stop log</string>
+    <string name="obd_log_export">Export CSV</string>
 </resources>

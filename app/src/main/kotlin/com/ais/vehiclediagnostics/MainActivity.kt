@@ -33,6 +33,24 @@ import kotlinx.coroutines.flow.asStateFlow
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    // Multi-language: apply the language picked in Settings (empty =
+    // follow the phone) before any resources load, so translated
+    // string resources, dates and numbers follow the choice.
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val tag = newBase
+            .getSharedPreferences("cosmic_local", android.content.Context.MODE_PRIVATE)
+            .getString("app_language", "") ?: ""
+        if (tag.isBlank()) {
+            super.attachBaseContext(newBase)
+            return
+        }
+        val locale = java.util.Locale.forLanguageTag(tag)
+        java.util.Locale.setDefault(locale)
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
     @Inject
     lateinit var localStore: LocalStore
 

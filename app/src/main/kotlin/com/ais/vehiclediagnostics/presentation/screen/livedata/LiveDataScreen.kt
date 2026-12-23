@@ -3,6 +3,8 @@ package com.ais.vehiclediagnostics.presentation.screen.livedata
 import com.ais.vehiclediagnostics.presentation.components.cardBack
 import com.ais.vehiclediagnostics.presentation.components.cardNavigate
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -133,6 +135,56 @@ fun LiveDataScreen(
         orionHint = "Ask ORION anything…"
     ) {
         Spacer(Modifier.height(2.dp))
+
+        // OBD data logging: record the real stream, export CSV.
+        val logContext = LocalContext.current
+        val logExportLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/csv")
+        ) { uri ->
+            val csv = viewModel.logCsv()
+            if (uri != null && csv != null) {
+                runCatching {
+                    logContext.contentResolver.openOutputStream(uri)?.use {
+                        it.write(csv.toByteArray(Charsets.UTF_8))
+                    }
+                }
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 34.dp)
+        ) {
+            ControlPill(
+                icon = if (state.isLogging) Icons.Default.Pause else Icons.Default.PlayArrow,
+                label = if (state.isLogging) {
+                    androidx.compose.ui.res.stringResource(
+                        com.ais.vehiclediagnostics.R.string.obd_log_stop
+                    ) + " · " + state.logSampleCount
+                } else {
+                    androidx.compose.ui.res.stringResource(
+                        com.ais.vehiclediagnostics.R.string.obd_log_record
+                    )
+                },
+                color = if (state.isLogging) Color(0xFFEF4444) else LiveEmerald,
+                onClick = {
+                    if (state.isLogging) viewModel.stopLogging()
+                    else viewModel.startLogging()
+                },
+                modifier = Modifier.weight(1f)
+            )
+            if (!state.isLogging && state.logSampleCount > 0) {
+                ControlPill(
+                    icon = Icons.Default.List,
+                    label = androidx.compose.ui.res.stringResource(
+                        com.ais.vehiclediagnostics.R.string.obd_log_export
+                    ),
+                    color = Color(0xFF22D3EE),
+                    onClick = { logExportLauncher.launch("cosmic-obd-log.csv") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Spacer(Modifier.height(CosmicTokens.CardGap))
 
         when (state.displayMode) {
             LiveDataDisplayMode.GAUGES -> {
