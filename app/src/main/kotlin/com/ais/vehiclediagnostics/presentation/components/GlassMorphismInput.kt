@@ -162,7 +162,7 @@ fun InputBar(
                         Text(
                             // Never repeat the thinking pill's status here:
                             // the pill above the input is the one indicator.
-                            "Ask ORION anything...",
+                            "Automotive Intelligence",
                             color = Color(0xFF9AA7C7),
                             fontSize = 16.sp
                         )

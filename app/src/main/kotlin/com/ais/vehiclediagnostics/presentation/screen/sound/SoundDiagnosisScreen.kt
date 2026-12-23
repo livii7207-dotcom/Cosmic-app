@@ -1226,14 +1226,40 @@ internal fun AxleModelView(
                 it.key == HighlightPart.OUTER_CV ||
                 it.key == HighlightPart.HUB
         }
-        for (part in labelled) {
+        // Lay labels out left-to-right, clamping each inside the canvas
+        // and dropping to a second row when it would overlap the
+        // previous label on the same row (Inner CV / Axle shaft and
+        // Outer CV / Wheel hub sat on top of each other).
+        data class PlacedLabel(
+            val part: AxlePart, val text: String,
+            val anchor: Offset, val x: Float, val row: Int
+        )
+        val placed = ArrayList<PlacedLabel>()
+        val rowRightEdge = floatArrayOf(Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY)
+        val sorted = labelled.sortedBy { project(it.labelAnchorX, 0.78f, 0f).first.x }
+        for (part in sorted) {
             val isHighlighted = part.key == highlight
             val anchor = project(part.labelAnchorX, 0.78f, 0f).first
-            val labelY = size.height * 0.1f
+            val text = if (isHighlighted && !highlightLabel.isNullOrBlank()) {
+                highlightLabel
+            } else {
+                part.label
+            }
+            paint.isFakeBoldText = isHighlighted
+            val halfWidth = paint.measureText(text) / 2f
+            val x = anchor.x.coerceIn(halfWidth + 4f, size.width - halfWidth - 4f)
+            val row = if (x - halfWidth > rowRightEdge[0] + 8f) 0 else 1
+            rowRightEdge[row] = x + halfWidth
+            placed.add(PlacedLabel(part, text, anchor, x, row))
+        }
+        for (label in placed) {
+            val part = label.part
+            val isHighlighted = part.key == highlight
+            val labelY = size.height * (0.09f + label.row * 0.1f)
             drawLine(
                 color = if (isHighlighted) amber else labelColor.copy(alpha = 0.5f),
-                start = Offset(anchor.x, labelY + paint.textSize * 0.7f),
-                end = anchor,
+                start = Offset(label.x, labelY + paint.textSize * 0.7f),
+                end = label.anchor,
                 strokeWidth = if (isHighlighted) 3f else 1.5f
             )
             paint.color = android.graphics.Color.argb(
@@ -1243,13 +1269,8 @@ internal fun AxleModelView(
                 ((if (isHighlighted) highlightTextColor else labelColor).blue * 255).toInt()
             )
             paint.isFakeBoldText = isHighlighted
-            val text = if (isHighlighted && !highlightLabel.isNullOrBlank()) {
-                highlightLabel
-            } else {
-                part.label
-            }
             drawContext.canvas.nativeCanvas.drawText(
-                text, anchor.x, labelY, paint
+                label.text, label.x, labelY, paint
             )
         }
         // Highlight ring glow on the click pulse.

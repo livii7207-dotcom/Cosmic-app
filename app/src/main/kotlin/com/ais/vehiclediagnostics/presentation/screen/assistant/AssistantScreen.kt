@@ -448,17 +448,18 @@ fun AssistantScreen(
                 onSave = { viewModel.saveMessageToGarage(it.content) },
                 onRetry = { viewModel.retryLast() }
             )
-            if (isEmptyState || contextChips.isNotEmpty()) {
-                // The one context-chip row. LazyRow contentPadding
-                // keeps the first/last chip fully on screen.
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            // ONE chip/action row (was two stacked rows): suggestion
+            // chips first, then Timer/Preflight/Key/Note/mechanic/shops,
+            // all in a single horizontally scrollable row.
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isEmptyState || contextChips.isNotEmpty()) {
                     itemsIndexed(listOf("More detail") + (if (contextChips.isNotEmpty()) contextChips else state.floatingSuggestions)) { chipIndex, suggestion ->
                         // Quick pills rise gently: short fade + upward drift, staggered.
                         var chipShown by remember(suggestion) { mutableStateOf(false) }
@@ -469,35 +470,6 @@ fun AssistantScreen(
                         }
                     }
                 }
-            }
-
-            if (liveViewOn) {
-                OrionLiveView(
-                    frameCapture = frameCapture,
-                    onClose = { liveViewOn = false },
-                    onWhatAmILookingAt = { askWithLiveView("What am I looking at?") },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    pins = state.messages.lastOrNull { it.pins.isNotEmpty() }?.pins ?: emptyList(),
-                    onPinTap = { pin ->
-                        viewModel.saveMessageToGarage(
-                            "Live camera pin: ${pin.label} (x=${pin.x}, y=${pin.y} of 1000)"
-                        )
-                    }
-                )
-            }
-
-            // ONE action row (was two stacked rows): Timer / Preflight /
-            // Key / Note prompts plus mechanic summary + repair shops.
-            // Single scrollable row, contentPadding so the first/last
-            // button is never clipped. All six actions unchanged.
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
                 items(listOf("Timer" to "Start a timer card for this step and tell me when to act.", "Preflight" to "Run a preflight checklist card for this job: battery, adapter, ignition, safety.", "Key" to "Show key programming preflight: voltage, working keys, procedure, credit only on success.", "Note" to "Save a garage note from this chat with vehicle, codes and next step.")) { (label, prompt) ->
                     OutlinedButton(onClick = { viewModel.sendMessage(prompt) }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 }
@@ -525,6 +497,21 @@ fun AssistantScreen(
                         Text("Repair shops near me", color = AISBlue, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
+            }
+
+            if (liveViewOn) {
+                OrionLiveView(
+                    frameCapture = frameCapture,
+                    onClose = { liveViewOn = false },
+                    onWhatAmILookingAt = { askWithLiveView("What am I looking at?") },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    pins = state.messages.lastOrNull { it.pins.isNotEmpty() }?.pins ?: emptyList(),
+                    onPinTap = { pin ->
+                        viewModel.saveMessageToGarage(
+                            "Live camera pin: ${pin.label} (x=${pin.x}, y=${pin.y} of 1000)"
+                        )
+                    }
+                )
             }
 
             // Thinking pill: short status + Stop, above the input.

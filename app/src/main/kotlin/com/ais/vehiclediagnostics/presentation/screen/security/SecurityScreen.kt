@@ -114,7 +114,6 @@ fun SecurityScreen(
     viewModel: SecurityViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var showInfoDialog by remember { mutableStateOf(false) }
     var showHandshake by remember { mutableStateOf(false) }
     var showNfc by remember { mutableStateOf(false) }
     BackHandler(enabled = showHandshake) { showHandshake = false }
@@ -133,23 +132,6 @@ fun SecurityScreen(
         state.scannedVin.isNotBlank() -> "VIN ${state.scannedVin.takeLast(6)}"
         else -> "Connect adapter or scan VIN"
     }
-
-    // Honest coverage, one short line (full text behind the info tap).
-    // Diagnostics work on any 1996+ car; OBD key programming is
-    // listed but unvalidated for every brand (no proven profile).
-    val modelYear = state.modelYear
-    val coverageListed =
-        state.seedKeySupport == OemSeedKeyCalculator.SeedKeySupport.LISTED_UNVALIDATED &&
-            (modelYear == null || modelYear < 2020)
-    val coverageLine = when {
-        modelYear != null && modelYear >= 2020 ->
-            "This $modelYear: check by VIN · may need locksmith/dealer"
-        ValidatedKeyProfiles.hasRunnableProcedure(state.detectedOem) ->
-            ValidatedKeyProfiles.statusMessage(state.detectedOem)
-        coverageListed -> "Listed, unvalidated — no routine in code yet; guide/locksmith path"
-        else -> "Check by VIN · may need locksmith/dealer"
-    }
-    val coverageColor = CosmicTokens.Amber
 
     // Immobilizer handshake — short detail, semantic colour.
     val (handshakeDetail, handshakeColor) = when {
@@ -216,45 +198,6 @@ fun SecurityScreen(
         // no rectangular art box/border.
         Box(Modifier.staggerIn(0)) { KeyFobHero(ledColor = handshakeColor) }
 
-        // Coverage one-liner + info (full honesty text) + refresh.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(coverageColor)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                coverageLine,
-                color = coverageColor,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            IconButton(onClick = { showInfoDialog = true }, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    Icons.Default.Info, contentDescription = "Key coverage details",
-                    tint = SecurityViolet, modifier = Modifier.size(19.dp)
-                )
-            }
-            IconButton(
-                onClick = { if (state.adapterConnected) viewModel.loadSecurityStatus() },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    Icons.Default.Refresh, contentDescription = "Refresh",
-                    tint = SecurityViolet, modifier = Modifier.size(19.dp)
-                )
-            }
-        }
         Spacer(Modifier.height(6.dp))
 
         state.error?.let { error ->
@@ -452,14 +395,6 @@ fun SecurityScreen(
         }
     }
 
-    if (showInfoDialog) {
-        KeyInfoDialog(
-            detectedOem = state.detectedOem,
-            modelYear = state.modelYear,
-            scannedVin = state.scannedVin,
-            onDismiss = { showInfoDialog = false }
-        )
-    }
 
 }
 
