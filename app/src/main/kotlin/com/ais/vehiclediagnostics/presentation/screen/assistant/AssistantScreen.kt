@@ -1,6 +1,11 @@
 package com.ais.vehiclediagnostics.presentation.screen.assistant
 
 import android.Manifest
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -34,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.sin
@@ -632,8 +638,159 @@ fun AssistantScreen(
             }
         )
 
+        // Dedicated immersive voice surface. The normal chat stays mounted
+        // underneath, so leaving voice mode returns to the same conversation.
+        AnimatedVisibility(
+            visible = state.voiceChatActive && !state.liveSoundRecording && !state.liveSoundAnalyzing,
+            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.985f, animationSpec = tween(260)),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.985f, animationSpec = tween(180)),
+            modifier = Modifier.fillMaxSize().zIndex(100f)
+        ) {
+            OrionVoiceExperience(
+                voice = state.voiceState,
+                caption = state.voiceCaption,
+                isThinking = state.isTyping,
+                onTalk = { viewModel.voiceChatTap() },
+                onEnd = { viewModel.endVoiceChat() }
+            )
+        }
+
     }
 }
+
+@Composable
+private fun OrionVoiceExperience(
+    voice: com.ais.vehiclediagnostics.data.voice.VoiceState,
+    caption: String,
+    isThinking: Boolean,
+    onTalk: () -> Unit,
+    onEnd: () -> Unit
+) {
+    val orbState = when {
+        voice.errorMessage.isNotBlank() -> OrbState.ALERT
+        voice.isSpeaking -> OrbState.SPEAKING
+        voice.inputState == VoiceInputState.LISTENING -> OrbState.LISTENING
+        voice.inputState == VoiceInputState.PROCESSING || isThinking -> OrbState.THINKING
+        else -> OrbState.IDLE
+    }
+    val status = when (orbState) {
+        OrbState.LISTENING -> "LISTENING"
+        OrbState.THINKING -> "THINKING"
+        OrbState.SPEAKING -> "ORION IS SPEAKING"
+        OrbState.ALERT -> "VOICE NEEDS ATTENTION"
+        else -> "ORION VOICE LINK"
+    }
+    val detail = when {
+        voice.errorMessage.isNotBlank() -> voice.errorMessage
+        voice.recognizedText.isNotBlank() -> voice.recognizedText
+        caption.isNotBlank() -> caption
+        orbState == OrbState.LISTENING -> "Go ahead. I'm listening."
+        orbState == OrbState.THINKING -> "Working through that now…"
+        orbState == OrbState.SPEAKING -> "Tap the core to interrupt and respond."
+        else -> "Your conversation continues here."
+    }
+    val accent = when (orbState) {
+        OrbState.ALERT -> Color(0xFFFF667A)
+        OrbState.SPEAKING -> Color(0xFF35E0C1)
+        OrbState.THINKING -> Color(0xFF8A8BFF)
+        else -> Color(0xFF62D9FF)
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(
+            brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                colors = listOf(Color(0xFF182A48), Color(0xF5090D1B), Color(0xFF050711)),
+                radius = 1050f
+            )
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        // Quiet orbital rings add depth without competing with the live orb.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.43f)
+            val base = size.minDimension * 0.30f
+            drawCircle(accent.copy(alpha = 0.055f), base * 1.42f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = 0.045f), base * 1.68f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).statusBarsPadding().navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                "COSMIC / VOICE SESSION",
+                color = Color.White.copy(alpha = 0.52f),
+                fontFamily = RajdhaniFamily,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 2.2.sp
+            )
+            Spacer(Modifier.height(22.dp))
+            AIOrb(state = orbState, size = 122.dp, onClick = onTalk)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "ORION",
+                color = Color.White,
+                fontFamily = OrbitronFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 25.sp,
+                letterSpacing = 2.4.sp
+            )
+            Spacer(Modifier.height(9.dp))
+            Text(
+                status,
+                color = accent,
+                fontFamily = RajdhaniFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                letterSpacing = 2.sp
+            )
+            Spacer(Modifier.height(18.dp))
+            Waveform(
+                active = orbState == OrbState.LISTENING || orbState == OrbState.SPEAKING,
+                rmsLevel = voice.rmsLevel,
+                barCount =  thirtyBars,
+                color = accent,
+                modifier = Modifier.fillMaxWidth(0.78f)
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                detail,
+                color = Color.White.copy(alpha = 0.84f),
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            )
+            Spacer(Modifier.height(30.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VoiceRoundButton(
+                    icon = Icons.Filled.Mic,
+                    label = if (orbState == OrbState.SPEAKING) "Interrupt ORION" else "Speak",
+                    onClick = onTalk
+                )
+                VoiceRoundButton(
+                    icon = Icons.Filled.Close,
+                    label = "End voice session",
+                    onClick = onEnd
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Tap the core to talk or interrupt",
+                color = Color.White.copy(alpha = 0.42f),
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+private const val thirtyBars = 30
 
 @Composable
 private fun SuggestionChip(label: String, onClick: () -> Unit) {

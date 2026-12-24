@@ -50,19 +50,41 @@ val CosmicMonoReadoutStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
+// Cosmic typography: Orbitron is reserved for true hierarchy (screen and
+// section headings); Rajdhani carries compact labels/readouts; the default
+// sans remains on long-form body copy for comfortable reading.
+private fun cosmicHeading(size: Int, line: Int, weight: FontWeight = FontWeight.SemiBold) =
+    TextStyle(
+        fontFamily = OrbitronFamily,
+        fontWeight = weight,
+        fontSize = size.sp,
+        lineHeight = line.sp,
+        letterSpacing = 0.15.sp
+    )
+
+private fun cosmicLabel(size: Int, line: Int, weight: FontWeight = FontWeight.SemiBold) =
+    TextStyle(
+        fontFamily = RajdhaniFamily,
+        fontWeight = weight,
+        fontSize = size.sp,
+        lineHeight = line.sp,
+        letterSpacing = 0.25.sp
+    )
+
 val AISTypography = Typography(
-    displayLarge = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.ExtraBold, fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.25).sp),
-    displayMedium = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.ExtraBold, fontSize = 45.sp, lineHeight = 52.sp),
-    headlineLarge = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 40.sp),
-    headlineMedium = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 32.sp),
-    headlineSmall = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 28.sp),
-    titleLarge = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, lineHeight = 28.sp),
-    titleMedium = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
-    titleSmall = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    bodyLarge = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    labelMedium = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-    labelSmall = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+    displayLarge = cosmicHeading(42, 50, FontWeight.Bold),
+    displayMedium = cosmicHeading(34, 42, FontWeight.Bold),
+    displaySmall = cosmicHeading(29, 36, FontWeight.SemiBold),
+    headlineLarge = cosmicHeading(25, 32, FontWeight.SemiBold),
+    headlineMedium = cosmicHeading(21, 28, FontWeight.SemiBold),
+    headlineSmall = cosmicHeading(18, 24, FontWeight.SemiBold),
+    titleLarge = cosmicLabel(21, 27, FontWeight.SemiBold),
+    titleMedium = cosmicLabel(18, 23, FontWeight.SemiBold),
+    titleSmall = cosmicLabel(16, 20, FontWeight.Medium),
+    bodyLarge = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = CosmicSansFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
+    labelLarge = cosmicLabel(16, 20),
+    labelMedium = cosmicLabel(14, 18),
+    labelSmall = cosmicLabel(12, 16, FontWeight.Medium),
 )

@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.theme.RajdhaniFamily
 import kotlin.math.abs
 
 /**
@@ -496,6 +497,12 @@ fun SlimOrbitalGaugeArc(
                     i++
                 }
                 drawPath(sweep, accent.copy(alpha = 0.95f), style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round))
+                // Bright endpoint gives the live sweep a precise instrument-like finish.
+                val endInv = 1f - endT
+                val endX = 2f * endInv * endT * (w * 0.5f) + endT * endT * w
+                val endY = endInv * endInv * startY + 2f * endInv * endT * controlY + endT * endT * startY
+                drawCircle(accent.copy(alpha = 0.20f), 8.dp.toPx(), Offset(endX, endY))
+                drawCircle(Color.White.copy(alpha = 0.92f), 2.2.dp.toPx(), Offset(endX, endY))
             }
             // Needle triangle moves with carousel progress along arc.
             val peakX = 2f * (1f - needleT) * needleT * (w * 0.5f) + needleT * needleT * w
@@ -506,7 +513,9 @@ fun SlimOrbitalGaugeArc(
                 lineTo(peakX + 4.5.dp.toPx(), peakY - 8.dp.toPx())
                 close()
             }
+            drawCircle(accent.copy(alpha = 0.24f), 10.dp.toPx(), Offset(peakX, peakY - 5.dp.toPx()))
             drawPath(path = tri, color = accent)
+            drawCircle(Color.White.copy(alpha = 0.88f), 1.5.dp.toPx(), Offset(peakX, peakY - 5.dp.toPx()))
             if (alertDot) {
                 drawCircle(Color(0xFFEF4444), radius = 4.dp.toPx(), center = Offset(peakX + 10.dp.toPx(), peakY - 6.dp.toPx()))
                 drawCircle(Color.White, radius = 1.4.dp.toPx(), center = Offset(peakX + 10.dp.toPx(), peakY - 6.dp.toPx()))
@@ -536,10 +545,11 @@ fun SlimOrbitalGaugeArc(
                 Text(
                     text = "${currentStats.first} | ${currentStats.second} | ${currentStats.third}",
                     color = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.55f),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = (14f - 1.5f * slimF).sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = (1.0f - 0.4f * slimF).sp,
+                    fontFamily = RajdhaniFamily,
+                    fontSize = (17f - 1.5f * slimF).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    letterSpacing = (1.15f - 0.4f * slimF).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
