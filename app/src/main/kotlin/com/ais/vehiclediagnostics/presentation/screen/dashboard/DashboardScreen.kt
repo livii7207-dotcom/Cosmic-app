@@ -582,7 +582,7 @@ fun DashboardScreen(
     }
     val activeStats = if (errorText != null && expandedModule == null) {
         Triple(if (btOff) "BT: OFF" else if (connError != null) "ADAPTER: ERROR" else if (!online && isOrionExpanded) "ORION: OFFLINE" else "BATTERY: LOW",
-            if (voltsNow != null && voltsNow > 0) "${"%.1f".format(voltsNow)}V" else "—V", "TAP RETRY")
+            if (voltsNow != null && voltsNow > 0) "${"%.1f".format(voltsNow)}V" else "—V", "READY")
     } else if (isOrionExpanded && expandedModule == null) {
         Triple("ORION: ACTIVE", if (uiState.isConnected) "LIVE VEHICLE" else "STANDBY", "READY")
     } else {
@@ -736,6 +736,22 @@ fun DashboardScreen(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
+                    // Liv: tap outside expanded card closes it (swipe-down
+                    // still works, returns to exact same card). Scrim sits
+                    // above background carousel, below expanded card (z25),
+                    // gauge (z40) and pill (z30).
+                    if (expandedModule != null) {
+                        Box(
+                            Modifier.fillMaxSize().zIndex(15f)
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    expandedModule?.let { centreOnModule(it) }
+                                    expandedModule = null
+                                }
+                        )
+                    }
                     // Shared reflection floor: every visible card's mirrored
                     // reflection lives in ONE layer under the cards, on the
                     // same floor line, travelling continuously with the swipe
@@ -780,7 +796,7 @@ fun DashboardScreen(
                     // Expanding grows THAT card and reveals more of the
                     // same interface — no separate expanded screen, no
                     // duplicate UI, no navigation, no reset on collapse.
-                    val expandedW = (maxWidth - 52.dp - hingeWidthDp)
+                    val expandedW = (maxWidth - 84.dp - hingeWidthDp)
                         .coerceAtMost(if (isWide) 780.dp else maxWidth)
                         .coerceAtLeast(homeCardW)
                     // Liv: expanded card border stops just above the
@@ -855,7 +871,7 @@ fun DashboardScreen(
                                 .graphicsLayer {
                                     clip = false
                                     val offset = wrappedOffset(idx, carouselPos.value, count); val absOff = abs(offset)
-                                    translationX = offset * stepPx * (1f - ep) +
+                                    translationX = offset * stepPx * (1f - ep) + (if (offset > 0f) 1f else if (offset < 0f) -1f else 0f) * 30.dp.toPx() * backdrop * (1f - ep) +
                                         predictiveBack * ep * 90.dp.toPx()
                                     translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p + 14.dp.toPx() * absOff.coerceIn(0f, 1f)) * (1f - ep) - 45.dp.toPx() * ep
                                     val arrival = 0.94f + 0.06f * homeArrival
@@ -868,7 +884,7 @@ fun DashboardScreen(
                                     scaleX = arrival * sideShrink * predictiveShrink * depthScale
                                     scaleY = arrival * sideShrink * predictiveShrink * depthScale * (1f - 0.07f * absOff.coerceIn(0f, 1f) * (1f - ep))
                                     val sideFade = ((1.6f - absOff) / 0.6f).coerceIn(0f, 1f)
-                                    alpha = if (ep > 0.01f) homeArrival else sideFade * homeArrival
+                                    alpha = if (ep > 0.01f) homeArrival else sideFade * homeArrival * (1f - 0.35f * backdrop)
                                     // ROOT CAUSE (Liv screenshot 2026-12-24):
                                     // Android rotationY positive brings the
                                     // RIGHT edge toward the viewer (opposite
@@ -896,10 +912,12 @@ fun DashboardScreen(
                                         // Left card: sharp outer(left) -> blurred inner(right).
                                         // Right card: blurred inner(left) -> sharp outer(right).
                                         val off = wrappedOffset(idx, carouselPos.value, count)
-                                        val maxR = 10f * abs(off).coerceIn(0f, 1f) * (1f - ep) * (1f - p)
+                                        val maxR = (10f * abs(off).coerceIn(0f, 1f) + 14f * backdrop) * (1f - ep) * (1f - p)
                                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
                                             Modifier.blur {
-                                                blurRadiusSpec = if (off < 0f) {
+                                                blurRadiusSpec = if (backdrop > 0.05f) {
+                                                    BlurRadiusSpec.uniform((14f * backdrop).dp)
+                                                } else if (off < 0f) {
                                                     BlurRadiusSpec.horizontalGradient(startRadius = 0.dp, endRadius = maxR.dp)
                                                 } else {
                                                     BlurRadiusSpec.horizontalGradient(startRadius = maxR.dp, endRadius = 0.dp)
@@ -1058,7 +1076,7 @@ fun DashboardScreen(
             },
             alertDot = dtcNow.isNotEmpty(),
             breathe = uiState.isConnected && !faultPulse,
-            onTap = if (errorText != null) ({ connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }) else null,
+            onTap = null, // Liv: top gauge is display only, never tappable
             slim = orionProgress.coerceIn(0f, 1f),
             modifier = Modifier.align(Alignment.TopCenter).zIndex(40f).statusBarsPadding().padding(top = 6.dp) // gauge+HUD forward, above slab
         )
