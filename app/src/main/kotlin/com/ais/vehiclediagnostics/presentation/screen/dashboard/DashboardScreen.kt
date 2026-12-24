@@ -1167,9 +1167,12 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(module.glassTint)
-            .border(1.5.dp, Brush.verticalGradient(listOf(module.accent, module.accent.copy(alpha = 0.35f), module.accent)), RoundedCornerShape(14.dp))
-            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
+            // Liv: reflection must show the mirrored face, never an
+            // opaque black slab — glass is translucent here so the
+            // flipped title/art/border read through and fade to floor.
+            .background(module.glassTint.copy(alpha = 0.45f))
+            .border(1.5.dp, Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.85f), module.accent.copy(alpha = 0.30f), Color.Transparent)), RoundedCornerShape(14.dp))
+            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint, translucency = 0.45f)
     ) {
         // Full card face at full card height, flipped: the visible slice
         // is the card's bottom (art) at the floor, title below fading.
@@ -1179,7 +1182,14 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(faceH)
-                    .graphicsLayer { scaleY = -1f; transformOrigin = TransformOrigin(0.5f, 0f); alpha = 0.62f },
+                    // Flip around the top edge, then translate down by
+                    // the full face height: without this the flipped
+                    // face lands ABOVE the reflection box and is clipped
+                    // away, leaving only the dark background slab
+                    // (Liv screenshot 2026-12-24). With it, the card's
+                    // bottom (art) sits at the floor line and the
+                    // mirrored title fades below — exact mirror.
+                    .graphicsLayer { scaleY = -1f; transformOrigin = TransformOrigin(0.5f, 0f); translationY = faceH.toPx(); alpha = 0.52f },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(
@@ -1213,7 +1223,9 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
                 }
             }
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.02f), Color.Black.copy(alpha = 0.38f), Color.Black.copy(alpha = 0.94f)))))
+        // Fade into the black floor with distance — light at the
+        // floor line so mirrored art stays visible, gone at bottom.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.0f), Color.Black.copy(alpha = 0.38f), Color.Black.copy(alpha = 0.96f)))))
     }
 }
 
@@ -1354,8 +1366,8 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                 val depth = (1f - ep) * (0.55f + 0.45f * abs(sideOffset).coerceIn(0f, 1f))
                 val layers = 8
                 for (i in layers downTo 1) {
-                    val dx = sideSign * i * 2.1.dp.toPx() * depth
-                    val dy = i * 1.5.dp.toPx() * depth
+                    val dx = sideSign * i * 4.4.dp.toPx() * depth
+                    val dy = i * 3.0.dp.toPx() * depth
                     val t = i.toFloat() / layers
                     drawRoundRect(
                         brush = Brush.linearGradient(
@@ -1372,8 +1384,8 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                     )
                 }
                 // Slim-box top + outer side faces (physical thin box).
-                val topH = 9.dp.toPx() * depth
-                val sideW = sideSign * 11.dp.toPx() * depth
+                val topH = 20.dp.toPx() * depth
+                val sideW = sideSign * 24.dp.toPx() * depth
                 val topFace = Path().apply {
                     moveTo(6.dp.toPx(), 0f); lineTo(size.width - 6.dp.toPx(), 0f)
                     lineTo(size.width - 6.dp.toPx() + sideW, -topH); lineTo(6.dp.toPx() + sideW, -topH); close()

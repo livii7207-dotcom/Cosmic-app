@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.ais.vehiclediagnostics.data.security.DigitalKeyManager
+import com.ais.vehiclediagnostics.data.security.DigitalKeyStatus
 import com.ais.vehiclediagnostics.data.security.HondaKeyGuide
 import com.ais.vehiclediagnostics.data.security.KeyType
 import com.ais.vehiclediagnostics.data.security.OemSeedKeyCalculator
@@ -120,7 +122,8 @@ fun SecurityScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showHandshake by remember { mutableStateOf(false) }
     var showNfc by remember { mutableStateOf(false) }
-    BackHandler(enabled = showHandshake) { showHandshake = false }
+    var showDigitalKey by remember { mutableStateOf(false) }
+    BackHandler(enabled = showHandshake || showDigitalKey) { showHandshake = false; showDigitalKey = false }
     val isFullTier = state.adapterCapability.tier == AdapterTier.FULL
     // Debug builds unlock the service rows so nothing is a
     // greyed-out dead end — pages show the real function or honest
@@ -168,11 +171,56 @@ fun SecurityScreen(
     ModuleScaffold(
         title = "Key Programmer",
         subtitle = subtitle,
-        onBack = { if (showHandshake) showHandshake = false else navController.cardBack() },
+        onBack = { if (showHandshake || showDigitalKey) { showHandshake = false; showDigitalKey = false } else navController.cardBack() },
         onAskOrion = { navController.cardNavigate("assistant") },
         orionHint = if (showHandshake) "Ask ORION about the handshake…" else "Ask ORION about keys…"
     ) {
-        if (showHandshake) {
+        if (showDigitalKey) {
+            // Phone digital key INSIDE the Key card — no new screen/route.
+            // Honest model: Cosmic creates a Keystore EC credential and a
+            // PROVISIONING profile; maker/wallet enrollment is required
+            // before it can ever unlock anything. No fake ACTIVE state,
+            // no default VIN — uses the existing scanned VIN only.
+            var digitalProfile by remember(state.scannedVin, state.detectedOem) {
+                mutableStateOf(DigitalKeyManager.profileFor(state.scannedVin, state.detectedOem))
+            }
+            var digitalError by remember { mutableStateOf<String?>(null) }
+            Text("Phone Digital Key", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                when {
+                    state.scannedVin.isBlank() -> "Scan your VIN first — no vehicle is assumed."
+                    digitalProfile.status == DigitalKeyStatus.PROVISIONING ->
+                        "Credential created for VIN …${digitalProfile.vinLast6} · PROVISIONING"
+                    else -> "No phone credential yet for VIN …${digitalProfile.vinLast6}."
+                },
+                color = SecurityViolet, fontSize = 14.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(digitalProfile.enrollmentNote, color = CosmicTokens.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            digitalProfile.publicKeyFingerprint?.let { fp ->
+                Spacer(Modifier.height(10.dp))
+                Text("Credential fingerprint $fp", color = CosmicTokens.TextTertiary, fontSize = 12.sp)
+            }
+            digitalError?.let {
+                Spacer(Modifier.height(10.dp))
+                Text(it, color = CosmicTokens.Red, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            if (state.scannedVin.isNotBlank() && digitalProfile.status != DigitalKeyStatus.PROVISIONING) {
+                CosmicButton(onClick = {
+                    digitalError = null
+                    runCatching {
+                        DigitalKeyManager.createProvisioningCredential(state.scannedVin, state.detectedOem)
+                    }.onSuccess { digitalProfile = it }
+                        .onFailure { digitalError = "Could not create credential: ${it.message}" }
+                }) { Text("Create provisioning credential") }
+                Spacer(Modifier.height(10.dp))
+            }
+            CosmicTextButton(onClick = { showDigitalKey = false }) {
+                Text("Back to Key Programmer", color = SecurityViolet, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else if (showHandshake) {
             // Handshake detail inside the same floating Key Programmer
             // card — no old page, back returns to Key Programmer.
             Text("Immobilizer Handshake", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -225,6 +273,12 @@ fun SecurityScreen(
             Spacer(Modifier.height(10.dp))
             NfcFobPanel()
         }
+        KeyHairlineRow(
+            title = "Phone Digital Key",
+            detail = "Provisioning only · maker enrollment required",
+            color = SecurityViolet,
+            onClick = { showDigitalKey = true }
+        )
         KeyHairlineRow(
             title = "Paired Keys",
             detail = pairedDetail,
