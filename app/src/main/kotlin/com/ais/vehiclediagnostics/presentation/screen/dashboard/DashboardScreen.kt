@@ -119,6 +119,7 @@ import com.ais.vehiclediagnostics.presentation.components.SlimOrbitalGaugeArc
 import com.ais.vehiclediagnostics.presentation.components.SpatialFloatingCard
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
+import com.ais.vehiclediagnostics.presentation.components.cosmicGlassSheen
 import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionViewModel
@@ -1264,6 +1265,11 @@ private fun CoverCard(
                 .fillMaxSize()
                 .clip(cardShape)
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
+                .cosmicGlassSheen(
+                    accentColor = module.accent,
+                    intensity = if (ep < 0.55f) 0.34f else 0.20f,
+                    enabled = true
+                )
         ) {
             // Shared-element icon morph: the compact card icon is the
             // SAME element that lands small at the top of the expanded

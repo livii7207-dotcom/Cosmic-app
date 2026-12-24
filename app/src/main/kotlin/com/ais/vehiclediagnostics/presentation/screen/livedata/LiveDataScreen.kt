@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -372,10 +373,21 @@ private fun RpmGauge(param: LiveDataParameter?, modifier: Modifier = Modifier) {
                 size = Size(radius * 2, radius * 2),
                 style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
             )
-            // Value arc
+            // Soft halo under the live value arc adds depth without a
+            // blur RenderEffect; the crisp foreground stroke stays sharp.
             if (fraction > 0f) {
+                val arcColor = if (overRedline) CosmicTokens.Red else LiveEmerald
                 drawArc(
-                    color = if (overRedline) CosmicTokens.Red else LiveEmerald,
+                    color = arcColor.copy(alpha = 0.20f),
+                    startAngle = startAngle,
+                    sweepAngle = sweep * fraction,
+                    useCenter = false,
+                    topLeft = Offset(centre.x - radius, centre.y - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = arcColor,
                     startAngle = startAngle,
                     sweepAngle = sweep * fraction,
                     useCenter = false,
@@ -611,49 +623,54 @@ private fun GraphCard(pid: PID, param: LiveDataParameter?, history: List<Float>)
 
 @Composable
 private fun Sparkline(history: List<Float>, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        if (history.isEmpty()) {
-            // Honest flat placeholder line — no invented shape.
-            drawLine(
-                color = Color.White.copy(alpha = 0.10f),
-                start = Offset(0f, size.height / 2f),
-                end = Offset(size.width, size.height / 2f),
-                strokeWidth = 1.5.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-            return@Canvas
+    // Cache the geometry for the current size + history snapshot. This keeps
+    // Path/Offset allocation out of repeated draw passes while the same frame
+    // is being rendered; a new sample or size naturally rebuilds the cache.
+    Canvas(
+        modifier = modifier.drawWithCache {
+            val values = history
+            val path = Path()
+            val min = values.minOrNull()
+            val max = values.maxOrNull()
+            val padY = size.height * 0.12f
+            val range = if (min != null && max != null) {
+                (max - min).takeIf { it > 0.0001f } ?: 1f
+            } else 1f
+            fun point(index: Int, value: Float): Offset {
+                val x = if (values.size == 1) size.width / 2f
+                    else size.width * index / (values.size - 1)
+                val y = if (min == null || max == null || max == min) size.height / 2f
+                    else size.height - padY - (size.height - padY * 2) * ((value - min) / range)
+                return Offset(x, y)
+            }
+            if (values.size > 1 && min != null && max != null) {
+                values.forEachIndexed { index, value ->
+                    val p = point(index, value)
+                    if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                }
+            }
+            val latest = values.lastOrNull()?.let { point(values.lastIndex, it) }
+            val single = values.singleOrNull()?.let { point(0, it) }
+            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            val dotRadius = 2.5.dp.toPx()
+            onDrawBehind {
+                if (values.isEmpty()) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.10f),
+                        start = Offset(0f, size.height / 2f),
+                        end = Offset(size.width, size.height / 2f),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                } else if (values.size == 1 && single != null) {
+                    drawCircle(color, radius = dotRadius, center = single)
+                } else {
+                    drawPath(path, color = color, style = stroke)
+                    latest?.let { drawCircle(color, radius = dotRadius, center = it) }
+                }
+            }
         }
-        val min = history.minOrNull() ?: return@Canvas
-        val max = history.maxOrNull() ?: return@Canvas
-        val range = (max - min).takeIf { it > 0.0001f } ?: 1f
-        val padY = size.height * 0.12f
-        fun point(index: Int, value: Float): Offset {
-            val x = if (history.size == 1) size.width / 2f
-            else size.width * index / (history.size - 1)
-            val y = if (max == min) size.height / 2f
-            else size.height - padY - (size.height - padY * 2) * ((value - min) / range)
-            return Offset(x, y)
-        }
-        if (history.size == 1) {
-            drawCircle(color, radius = 2.5.dp.toPx(), center = point(0, history[0]))
-            return@Canvas
-        }
-        val path = Path()
-        history.forEachIndexed { index, value ->
-            val p = point(index, value)
-            if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-        )
-        drawCircle(
-            color = color,
-            radius = 2.5.dp.toPx(),
-            center = point(history.lastIndex, history.last())
-        )
-    }
+    ) {}
 }
 
 // ── Controls ─────────────────────────────────────────────────────────────────

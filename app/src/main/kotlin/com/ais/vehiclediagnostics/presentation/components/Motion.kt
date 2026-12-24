@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -59,6 +62,49 @@ fun motionEnabled(): Boolean {
             Settings.Global.ANIMATOR_DURATION_SCALE,
             1f
         ) != 0f
+    }
+}
+
+/**
+ * A restrained moving specular highlight for existing glass surfaces.
+ * It adds light, not a new UI element; it is clipped by the caller's existing card shape.
+ * The sweep uses a single draw pass and stops when system motion is disabled.
+ */
+@Composable
+fun Modifier.cosmicGlassSheen(
+    accentColor: Color,
+    intensity: Float = 0.24f,
+    enabled: Boolean = true
+): Modifier {
+    if (!enabled || !motionEnabled()) return this
+    val transition = rememberInfiniteTransition(label = "cosmic_glass_sheen")
+    val phase by transition.animateFloat(
+        initialValue = -0.55f,
+        targetValue = 1.55f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cosmic_glass_sheen_phase"
+    )
+    val alpha = intensity.coerceIn(0f, 0.55f)
+    return this.drawWithCache {
+        val band = size.width * 0.30f
+        val startX = size.width * phase
+        val sheen = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = alpha * 0.42f),
+                accentColor.copy(alpha = alpha * 0.22f),
+                Color.Transparent
+            ),
+            start = Offset(startX, 0f),
+            end = Offset(startX + band, size.height)
+        )
+        onDrawWithContent {
+            drawContent()
+            drawRect(brush = sheen, blendMode = BlendMode.Screen)
+        }
     }
 }
 

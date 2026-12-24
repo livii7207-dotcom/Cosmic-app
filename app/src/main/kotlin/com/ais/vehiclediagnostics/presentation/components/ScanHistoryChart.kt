@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -125,53 +126,56 @@ private fun HistorySeries(
             .fillMaxWidth()
             .height(96.dp)
             .padding(top = 6.dp)
-    ) {
-        val padX = 10f
-        val padTop = 10f
-        val padBottom = 10f
-        val plotW = (size.width - padX * 2).coerceAtLeast(1f)
-        val plotH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-        // Baseline + top gridline, quiet behind the real line.
-        drawLine(
-            color = Color.White.copy(alpha = 0.18f),
-            start = Offset(padX, padTop + plotH),
-            end = Offset(padX + plotW, padTop + plotH),
-            strokeWidth = 1.5f
-        )
-        drawLine(
-            color = Color.White.copy(alpha = 0.08f),
-            start = Offset(padX, padTop),
-            end = Offset(padX + plotW, padTop),
-            strokeWidth = 1f
-        )
-        val firstAt = points.first().at
-        val spanMs = (points.last().at - firstAt).coerceAtLeast(1L).toDouble()
-        // Flat series still draws mid-plot; range padding keeps
-        // points off the edges without inventing values.
-        val range = (maxValue - minValue).takeIf { it > 0.0 } ?: 1.0
-        val low = minValue - range * 0.15
-        val high = maxValue + range * 0.15
-        fun offsetFor(point: HistoryPoint): Offset {
-            val x = if (points.size == 1) padX + plotW / 2f
-                else padX + ((point.at - firstAt).toDouble() / spanMs * plotW).toFloat()
-            val y = padTop + ((high - point.value) / (high - low) * plotH).toFloat()
-            return Offset(x, y)
-        }
-        if (points.size > 1) {
-            val path = Path()
-            points.forEachIndexed { index, point ->
-                val offset = offsetFor(point)
-                if (index == 0) path.moveTo(offset.x, offset.y)
-                else path.lineTo(offset.x, offset.y)
+            .drawWithCache {
+                // Precompute the chart's geometry once per data/size change,
+                // rather than allocating a Path and point offsets in each draw.
+                val padX = 10f
+                val padTop = 10f
+                val padBottom = 10f
+                val plotW = (size.width - padX * 2).coerceAtLeast(1f)
+                val plotH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                val firstAt = points.first().at
+                val spanMs = (points.last().at - firstAt).coerceAtLeast(1L).toDouble()
+                val range = (maxValue - minValue).takeIf { it > 0.0 } ?: 1.0
+                val low = minValue - range * 0.15
+                val high = maxValue + range * 0.15
+                val offsets = points.map { point ->
+                    val x = if (points.size == 1) padX + plotW / 2f
+                        else padX + ((point.at - firstAt).toDouble() / spanMs * plotW).toFloat()
+                    val y = padTop + ((high - point.value) / (high - low) * plotH).toFloat()
+                    Offset(x, y)
+                }
+                val linePath = Path().apply {
+                    offsets.forEachIndexed { index, offset ->
+                        if (index == 0) moveTo(offset.x, offset.y)
+                        else lineTo(offset.x, offset.y)
+                    }
+                }
+                onDrawBehind {
+                    // Baseline + top gridline, quiet behind the real line.
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.18f),
+                        start = Offset(padX, padTop + plotH),
+                        end = Offset(padX + plotW, padTop + plotH),
+                        strokeWidth = 1.5f
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.08f),
+                        start = Offset(padX, padTop),
+                        end = Offset(padX + plotW, padTop),
+                        strokeWidth = 1f
+                    )
+                    if (points.size > 1) {
+                        drawPath(path = linePath, color = color, style = Stroke(width = 3f))
+                    }
+                    offsets.forEach { offset ->
+                        drawCircle(color = color, radius = 5f, center = offset)
+                        drawCircle(color = Color.White, radius = 2f, center = offset)
+                    }
+                }
             }
-            drawPath(path = path, color = color, style = Stroke(width = 3f))
-        }
-        points.forEach { point ->
-            val offset = offsetFor(point)
-            drawCircle(color = color, radius = 5f, center = offset)
-            drawCircle(color = Color.White, radius = 2f, center = offset)
-        }
-    }
+    ) {}
+
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(
             historyDate(points.first().at),
