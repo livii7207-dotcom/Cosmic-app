@@ -21,8 +21,9 @@ class PcmAudio(
 )
 
 /**
- * Natural ORION voice via the Gemini API Liv already pays for:
- * same AI_API_KEY / AI_BASE_URL as ORION chat, dedicated TTS model.
+ * Natural ORION voice via the Cosmic server proxy (same proxy as
+ * ORION chat; the Gemini key lives only on the server), dedicated
+ * TTS model.
  *
  * Model choice (checked 2026-12-22): gemini-3.8-flash-tts is the
  * stable/GA replacement Google names for the retiring preview TTS
@@ -35,15 +36,17 @@ class PcmAudio(
  * of silence.
  *
  * This client has its own OkHttp instance with NO logging
- * interceptor: the shared client logs request bodies in debug
- * builds, and neither the API key nor what ORION says belongs in
- * logcat. The key travels in the x-goog-api-key header, not the URL.
+ * interceptor: what ORION says does not belong in logcat. It sends
+ * only the Cosmic publishable key plus the session token when
+ * signed in.
  *
  * Every failure throws; VoiceManager catches and falls back to the
  * on-device system voice. Local engine mode never reaches this
  * client at all (VoiceManager gates it), so Local stays on-device.
  */
-class GeminiTtsClient {
+class GeminiTtsClient(
+    private val supabaseClient: com.ais.vehiclediagnostics.data.cloud.SupabaseClient? = null
+) {
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -52,7 +55,9 @@ class GeminiTtsClient {
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
 
-    val isConfigured: Boolean get() = BuildConfig.AI_API_KEY.isNotBlank()
+    val isConfigured: Boolean
+        get() = BuildConfig.SUPABASE_URL.isNotBlank() &&
+            BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()
 
     /**
      * Synthesize [text] (one sentence chunk, spoken verbatim — the
@@ -90,12 +95,20 @@ class GeminiTtsClient {
                             )
                     )
             )
-            .toString()
+            .let { geminiBody ->
+                JSONObject()
+                    .put("model", MODEL)
+                    .put("request", geminiBody)
+                    .toString()
+            }
 
-        val base = BuildConfig.AI_BASE_URL.let { if (it.endsWith("/")) it else "$it/" }
+        val base = BuildConfig.SUPABASE_URL.trimEnd('/') + "/"
+        val bearer = supabaseClient?.proxyBearerToken()
+            ?: BuildConfig.SUPABASE_PUBLISHABLE_KEY
         val request = Request.Builder()
-            .url(base + "v1beta/models/" + MODEL + ":generateContent")
-            .header("x-goog-api-key", BuildConfig.AI_API_KEY)
+            .url(base + "functions/v1/orion-proxy")
+            .header("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            .header("Authorization", "Bearer $bearer")
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 

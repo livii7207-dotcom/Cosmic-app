@@ -1,0 +1,6 @@
+# Cosmic Supabase config.
+# orion-proxy does its own auth checks (publishable key + optional
+# Cosmic session) because guest ORION calls carry no user JWT, so
+# the gateway JWT check must be off for this one function.
+[functions.orion-proxy]
+verify_jwt = false

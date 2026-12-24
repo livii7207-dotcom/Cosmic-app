@@ -58,7 +58,8 @@ abstract class AppModule {
     @Singleton
     fun provideRetrofit(okHttpClient: OkHttpClient): Retrofit {
         return Retrofit.Builder()
-            .baseUrl(BuildConfig.AI_BASE_URL)
+            // ORION cloud = Cosmic Supabase proxy, not Google directly.
+            .baseUrl(BuildConfig.SUPABASE_URL.trimEnd('/') + "/")
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
@@ -74,9 +75,10 @@ abstract class AppModule {
     @Singleton
     fun provideVoiceManager(
         @ApplicationContext context: Context,
-        localStore: com.ais.vehiclediagnostics.data.local.LocalStore
+        localStore: com.ais.vehiclediagnostics.data.local.LocalStore,
+        supabaseClient: com.ais.vehiclediagnostics.data.cloud.SupabaseClient
     ): VoiceManager {
-        return VoiceManager(context, localStore)
+        return VoiceManager(context, localStore, supabaseClient)
     }
 
     /** Local-only storage for profiles, trips, saved keys and gas price. */

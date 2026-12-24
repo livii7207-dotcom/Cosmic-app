@@ -15,8 +15,20 @@ import javax.inject.Singleton
 @Singleton
 class AIRepository @Inject constructor(
     private val apiService: GeminiApiService,
+    private val supabaseClient: com.ais.vehiclediagnostics.data.cloud.SupabaseClient,
     @ApplicationContext private val context: Context
 ) {
+    /** ORION cloud is configured when the Cosmic server is. The
+     *  Gemini key itself lives only on that server (proxy). */
+    private val cloudConfigured: Boolean
+        get() = BuildConfig.SUPABASE_URL.isNotBlank() &&
+            BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()
+
+    private val proxyNotReadyMessage =
+        "ORION cloud isn't switched on yet — the Cosmic server proxy " +
+            "still needs its one-time setup (docs/orion-proxy-setup.md). " +
+            "Local commands like 'scan my car' and 'live data' still work."
+
     private fun isNetworkAvailable(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
             as? ConnectivityManager ?: return false
@@ -324,7 +336,11 @@ class AIRepository @Inject constructor(
         var lastError: retrofit2.HttpException? = null
         for ((model, req) in attempts.distinctBy { it.first + (it.second.tools != null) }) {
             try {
-                return apiService.generateContent(model, BuildConfig.AI_API_KEY, req)
+                return apiService.generateContent(
+                    apikey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                    authorization = "Bearer " + supabaseClient.proxyBearerToken(),
+                    request = OrionProxyRequest(model, req)
+                )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: retrofit2.HttpException) {
@@ -419,6 +435,8 @@ class AIRepository @Inject constructor(
             val msg = when {
                 e is retrofit2.HttpException && e.code() == 429 ->
                     rateLimitMessage
+                e is retrofit2.HttpException && (e.code() == 404 || e.code() == 503) ->
+                    proxyNotReadyMessage
                 e is retrofit2.HttpException ->
                     "API error ${e.code()}: ${e.message()}"
                 e is java.net.UnknownHostException || e is java.net.ConnectException ->
@@ -497,10 +515,10 @@ class AIRepository @Inject constructor(
      */
     suspend fun diagnoseBySound(wavBytes: ByteArray, prompt: String): Result<String> {
         return try {
-            if (BuildConfig.AI_API_KEY.isBlank()) {
+            if (!cloudConfigured) {
                 throw IllegalStateException(
-                    "ORION's AI key isn't set in this build, so I can't listen live yet. " +
-                        "Your recording and its click markers still work on this screen."
+                    proxyNotReadyMessage +
+                        " Your recording and its click markers still work on this screen."
                 )
             }
             if (!isNetworkAvailable()) {
@@ -538,9 +556,9 @@ class AIRepository @Inject constructor(
             } catch (e: retrofit2.HttpException) {
                 throw IllegalStateException(
                     when (e.code()) {
+                        404, 503 -> proxyNotReadyMessage
                         400, 401, 403 -> "The AI rejected the recording (HTTP ${e.code()}). " +
-                            "The API key in this build may be missing or invalid, or this " +
-                            "model may not accept audio."
+                            "This model may not accept audio."
                         429 -> rateLimitMessage
                         else -> "The AI service returned an error (HTTP ${e.code()}). Try again in a bit."
                     }
@@ -572,10 +590,9 @@ class AIRepository @Inject constructor(
         prompt: String
     ): Result<AIChatResponse> {
         return try {
-            if (BuildConfig.AI_API_KEY.isBlank()) {
+            if (!cloudConfigured) {
                 throw IllegalStateException(
-                    "ORION's AI key isn't set in this build, so I can't " +
-                        "diagnose the noise live yet."
+proxyNotReadyMessage
                 )
             }
             if (!isNetworkAvailable()) {
@@ -619,9 +636,9 @@ class AIRepository @Inject constructor(
             } catch (e: retrofit2.HttpException) {
                 throw IllegalStateException(
                     when (e.code()) {
+                        404, 503 -> proxyNotReadyMessage
                         400, 401, 403 -> "The AI rejected the recording/frame " +
-                            "(HTTP ${e.code()}). The API key in this build may " +
-                            "be missing or invalid, or this model may not " +
+                            "(HTTP ${e.code()}). This model may not " +
                             "accept audio plus image."
                         429 -> rateLimitMessage
                         else -> "The AI service returned an error " +
@@ -648,10 +665,9 @@ class AIRepository @Inject constructor(
         jpegBytes: ByteArray? = null,
         extraParts: List<GeminiPart> = emptyList()
     ): AIChatResponse {
-        if (BuildConfig.AI_API_KEY.isBlank()) {
+        if (!cloudConfigured) {
             throw IllegalStateException(
-                "ORION's AI key isn't set in this build, so I can't answer live yet. " +
-                    "Local commands like 'scan my car' and 'live data' still work."
+proxyNotReadyMessage
             )
         }
         if (!isNetworkAvailable()) {
@@ -691,7 +707,8 @@ class AIRepository @Inject constructor(
         } catch (e: retrofit2.HttpException) {
             throw IllegalStateException(
                 when (e.code()) {
-                    400, 401, 403 -> "The AI rejected the request (HTTP ${e.code()}). The API key in this build may be missing or invalid."
+                    404, 503 -> proxyNotReadyMessage
+                    400, 401, 403 -> "The AI rejected the request (HTTP ${e.code()})."
                     429 -> rateLimitMessage
                     else -> "The AI service returned an error (HTTP ${e.code()}). Try again in a bit."
                 }

@@ -213,6 +213,17 @@ class SupabaseClient @Inject constructor(
             else "."
     }
 
+    /**
+     * Bearer token for the ORION proxy: the Cosmic session when
+     * signed in (higher rate limit), otherwise the publishable key
+     * so guest ORION keeps working. Never throws.
+     */
+    suspend fun proxyBearerToken(): String {
+        if (currentSession() == null) return BuildConfig.SUPABASE_PUBLISHABLE_KEY
+        return runCatching { validAccessToken() }
+            .getOrDefault(BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+    }
+
     // ── internals ──
 
     private suspend fun validAccessToken(): String {

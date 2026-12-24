@@ -28,8 +28,10 @@ abiFilters+="arm64-v8a"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("en", "es", "fr", "de", "pt")
 
-        buildConfigField("String", "AI_API_KEY", "\"${project.findProperty("AI_API_KEY") ?: ""}\"")
-        buildConfigField("String", "AI_BASE_URL", "\"https://generativelanguage.googleapis.com/\"")
+        // No Gemini key or Google base URL in the app: ORION cloud
+        // calls the Cosmic Supabase proxy (supabase/functions/
+        // orion-proxy), which holds GEMINI_API_KEY as a server
+        // secret. See docs/orion-proxy-setup.md.
         buildConfigField("String", "AI_MODEL", "\"gemini-2.5-flash\"")
         // Google sign-in (Credential Manager) uses Liv's own Google
         // Cloud WEB client ID as the build default, so no Codemagic

@@ -3,17 +3,28 @@ package com.ais.vehiclediagnostics.data.ai
 import com.google.gson.annotations.SerializedName
 import retrofit2.http.Body
 import retrofit2.http.POST
-import retrofit2.http.Path
 import retrofit2.http.Header
 
+/**
+ * ORION cloud goes through the Cosmic server proxy (Supabase Edge
+ * Function supabase/functions/orion-proxy), which holds the Gemini
+ * key as a server secret. The app sends only the publishable key
+ * plus, when signed in, the Cosmic session token. No Gemini key
+ * exists in the APK, BuildConfig, URL or logs.
+ */
 interface GeminiApiService {
-    @POST("v1beta/models/{model}:generateContent")
+    @POST("functions/v1/orion-proxy")
     suspend fun generateContent(
-        @Path("model") model: String,
-        @Header("x-goog-api-key") apiKey: String,
-        @Body request: GeminiRequest
+        @Header("apikey") apikey: String,
+        @Header("Authorization") authorization: String,
+        @Body request: OrionProxyRequest
     ): GeminiResponse
 }
+
+data class OrionProxyRequest(
+    val model: String,
+    val request: GeminiRequest
+)
 
 data class GeminiRequest(
     @SerializedName("system_instruction") val systemInstruction: GeminiSystemInstruction? = null,

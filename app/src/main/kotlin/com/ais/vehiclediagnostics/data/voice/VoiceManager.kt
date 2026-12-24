@@ -62,7 +62,8 @@ data class VoiceState(
 @Singleton
 class VoiceManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val localStore: com.ais.vehiclediagnostics.data.local.LocalStore? = null
+    private val localStore: com.ais.vehiclediagnostics.data.local.LocalStore? = null,
+    private val supabaseClient: com.ais.vehiclediagnostics.data.cloud.SupabaseClient? = null
 ) {
     /** Local mode: speech stays on the phone where Android supports it. */
     private fun preferOffline(): Boolean =
@@ -85,7 +86,7 @@ class VoiceManager @Inject constructor(
     // for the not-yet-spoken remainder, so ORION is never silent
     // because the network hiccuped.
     private val speechScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val geminiTts = GeminiTtsClient()
+    private val geminiTts = GeminiTtsClient(supabaseClient)
     private val speechQueue = ArrayDeque<String>()
     private var processorJob: Job? = null
     private var currentUtteranceJob: Job? = null
