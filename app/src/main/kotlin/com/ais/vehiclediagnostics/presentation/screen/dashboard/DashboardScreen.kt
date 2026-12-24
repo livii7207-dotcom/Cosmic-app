@@ -144,6 +144,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 private enum class HomeModule(
     val title: String,
@@ -629,7 +630,7 @@ fun DashboardScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(48.dp)
                         .clip(RoundedCornerShape(14.dp)).background(Color(0xFF1A0F0F).copy(alpha = 0.92f))
                         .border(1.dp, activeAccent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                        .clickable { connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }
+                        .pressClickable { connectionViewModel.clearError(); expandedModule = HomeModule.CONNECT }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween

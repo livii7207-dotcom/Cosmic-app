@@ -149,6 +149,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 /** Gemini/Liv VIN accent. File-local: CosmicTokens has no teal. */
 private val VinTeal = Color(0xFF14B8A6)
@@ -816,7 +817,7 @@ private fun VinCameraScreen(
                         if (torchOn) VinTeal else Color.White.copy(alpha = 0.14f)
                     )
                     .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                    .clickable(onClick = onToggleTorch),
+                    .pressClickable(onClick = onToggleTorch),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -839,7 +840,7 @@ private fun VinCameraScreen(
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.14f))
                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                .clickable(onClick = onFlipCamera),
+                .pressClickable(onClick = onFlipCamera),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -860,7 +861,7 @@ private fun VinCameraScreen(
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.14f))
                     .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                    .clickable(onClick = onBack),
+                    .pressClickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -977,7 +978,7 @@ private fun VinCameraScreen(
                             .height(52.dp)
                             .clip(RoundedCornerShape(50))
                             .background(VinTeal)
-                            .clickable(onClick = onConfirmCandidate),
+                            .pressClickable(onClick = onConfirmCandidate),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1038,7 +1039,7 @@ private fun VinCameraScreen(
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.14f))
                     .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
-                    .clickable(onClick = onToggleManual)
+                    .pressClickable(onClick = onToggleManual)
                     .padding(horizontal = 22.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1071,7 +1072,7 @@ private fun VinCameraScreen(
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.05f))
                         .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
-                        .clickable(onClick = onAskOrion)
+                        .pressClickable(onClick = onAskOrion)
                         .padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1139,7 +1140,7 @@ private fun VinDecodedScreen(
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.06f))
                     .border(1.dp, VinTeal.copy(alpha = if (LocalEmbeddedModule.current) 0f else 0.45f), CircleShape)
-                    .clickable(enabled = !LocalEmbeddedModule.current, onClick = onBack),
+                    .pressClickable(enabled = !LocalEmbeddedModule.current, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1196,7 +1197,7 @@ private fun VinDecodedScreen(
                 .clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.05f))
                 .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
-                .clickable(onClick = onAskOrion)
+                .pressClickable(onClick = onAskOrion)
                 .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1538,7 +1539,7 @@ private fun RecallCheckAgain(label: String, onCheckRecalls: () -> Unit) {
         fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .clickable(onClick = onCheckRecalls)
+            .pressClickable(onClick = onCheckRecalls)
             .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
@@ -1581,7 +1582,7 @@ private fun ManualVinEntry(state: VinScanUiState, viewModel: VinScanViewModel) {
                     )
                 )
                 .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
-                .clickable(enabled = enabled) { viewModel.validateManualVin() },
+                .pressClickable(enabled = enabled) { viewModel.validateManualVin() },
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -1707,7 +1708,7 @@ private fun PrimaryButton(
             .height(60.dp)
             .clip(RoundedCornerShape(50))
             .background(CosmicTokens.AccentGradient)
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1728,7 +1729,7 @@ private fun GhostButton(text: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(CosmicTokens.SmokedGlass)
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(

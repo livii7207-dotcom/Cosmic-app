@@ -586,7 +586,7 @@ fun AutomotiveIntelCapsule(
             .metalGlassPill()
             .clip(CircleShape)
             .then(swipeModifier)
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -610,7 +610,7 @@ fun AutomotiveIntelCapsule(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onMicClick),
+                .pressClickable(onClick = onMicClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -626,7 +626,7 @@ fun AutomotiveIntelCapsule(
                 .size(46.dp)
                 .metalGlassPill()
                 .clip(CircleShape)
-                .clickable(onClick = onClick),
+                .pressClickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -644,14 +644,14 @@ fun automotiveIntelText(): AnnotatedString = automotiveIntelligenceLabel()
 val CosmicMachinedCorner: Dp = 14.dp
 @Composable
 fun CosmicActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, accent: Color, modifier: Modifier = Modifier, subtitle: String? = null, onClick: () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha=0.05f)).border(1.dp, accent.copy(alpha=0.28f), RoundedCornerShape(14.dp)).clickable(onClick=onClick).padding(14.dp,12.dp), verticalAlignment=Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha=0.05f)).border(1.dp, accent.copy(alpha=0.28f), RoundedCornerShape(14.dp)).pressClickable(onClick=onClick).padding(14.dp,12.dp), verticalAlignment=Alignment.CenterVertically) {
         Icon(icon,null,tint=accent,modifier=Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) { Text(title,color=CosmicTokens.TextPrimary,fontSize=14.sp,fontWeight=FontWeight.SemiBold); if(subtitle!=null) Text(subtitle,color=CosmicTokens.TextSecondary,fontSize=12.sp) }
     }
 }
 @Composable
 fun LivePillButton(label: String, accent: Color, modifier: Modifier = Modifier, filled: Boolean = true, onClick: () -> Unit = {}) {
-    Box(modifier.height(48.dp).clip(CircleShape).then(if(filled) Modifier.background(accent) else Modifier.border(1.dp,accent.copy(alpha=0.65f),CircleShape)).clickable(onClick=onClick).padding(horizontal=18.dp),contentAlignment=Alignment.Center){Text(label,color=if(filled)Color.Black else accent,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)}
+    Box(modifier.height(48.dp).clip(CircleShape).then(if(filled) Modifier.background(accent) else Modifier.border(1.dp,accent.copy(alpha=0.65f),CircleShape)).pressClickable(onClick=onClick).padding(horizontal=18.dp),contentAlignment=Alignment.Center){Text(label,color=if(filled)Color.Black else accent,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)}
 }
 @Composable
 fun CosmicGrabber(accent: Color, modifier: Modifier = Modifier) {

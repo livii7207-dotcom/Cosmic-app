@@ -80,6 +80,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.math.cos
 import kotlin.math.sin
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 private val ProfileAccent = Color(0xFF7DD3FC)
 private val ProfileSilver = Color(0xFFCBD5E1)
@@ -406,7 +407,7 @@ fun ProfileScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .clickable {
+                                    .pressClickable {
                                         if (!ShareHelper.shareReportPdf(context, report)) {
                                             note = "Couldn't open the share sheet for that report PDF."
                                         }
@@ -452,7 +453,7 @@ fun ProfileScreen(
                             .clip(CircleShape)
                             .background(ProfileAccent.copy(alpha = 0.14f))
                             .border(1.dp, ProfileAccent.copy(alpha = 0.65f), CircleShape)
-                            .clickable {
+                            .pressClickable {
                                 if (!ShareHelper.shareReportPdf(context, latestReport)) {
                                     note = "Couldn't open the share sheet for the latest report PDF."
                                 }
@@ -485,7 +486,7 @@ fun ProfileScreen(
                             )
                         )
                         .border(1.dp, ProfileAccent.copy(alpha = 0.8f), CircleShape)
-                        .clickable(enabled = !googleBusy) {
+                        .pressClickable(enabled = !googleBusy) {
                             if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank()) {
                                 setupMethod = "Google"; setupOpen = true
                                 note = "Google sign-in is wired but not configured: it needs Liv's Google Cloud web client ID in the build. Until then this is a local profile on this phone only."
@@ -538,7 +539,7 @@ fun ProfileScreen(
                     color = ProfileMuted, fontSize = 16.sp,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .clickable { setupMethod = "email"; setupOpen = true; note = null }
+                        .pressClickable { setupMethod = "email"; setupOpen = true; note = null }
                         .padding(vertical = 12.dp)
                 )
             } else {
@@ -553,7 +554,7 @@ fun ProfileScreen(
                             .clip(CircleShape)
                             .background(ProfileAccent.copy(alpha = 0.14f))
                             .border(1.dp, ProfileAccent.copy(alpha = 0.65f), CircleShape)
-                            .clickable {
+                            .pressClickable {
                                 nameInput = localName; emailInput = localEmail
                                 setupMethod = "local"; setupOpen = true; note = null
                             },
@@ -570,7 +571,7 @@ fun ProfileScreen(
                             .heightIn(min = 52.dp)
                             .clip(CircleShape)
                             .border(1.dp, ProfileSilver.copy(alpha = 0.45f), CircleShape)
-                            .clickable {
+                            .pressClickable {
                                 prefs.edit().remove("local_name").remove("local_email").remove("auth_provider").apply()
                                 localName = ""; localEmail = ""
                                 val wasCloud = cloudSession != null
@@ -647,7 +648,7 @@ fun ProfileScreen(
                                 listOf(Color(0xFF155E75), Color(0xFF7DD3FC), Color(0xFF155E75))
                             )
                         )
-                        .clickable(
+                        .pressClickable(
                             enabled = !cloudBusy && nameInput.isNotBlank() &&
                                 (setupMethod != "email" ||
                                     (emailInput.contains("@") && passwordInput.length >= 6))
@@ -713,7 +714,7 @@ fun ProfileScreen(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .heightIn(min = 48.dp)
-                        .clickable { setupOpen = false }
+                        .pressClickable { setupOpen = false }
                         .padding(vertical = 12.dp)
                 )
             }
@@ -789,7 +790,7 @@ private fun SavedGarageRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable { onClick() }
+            .pressClickable { onClick() }
             .padding(vertical = 8.dp)
     ) {
         Text(
@@ -821,7 +822,7 @@ private fun ProfileRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 54.dp)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .then(if (onClick != null) Modifier.pressClickable { onClick() } else Modifier)
             .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)

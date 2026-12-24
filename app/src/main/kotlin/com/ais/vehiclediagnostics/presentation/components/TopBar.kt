@@ -72,7 +72,7 @@ fun TopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
+            CosmicIconButton(
                 onClick = onMenuClick,
                 modifier = Modifier.size(36.dp)
             ) {
@@ -122,7 +122,7 @@ fun TopBar(
                         if (isConnected) StatusGood.copy(alpha = 0.12f)
                         else AISBlue.copy(alpha = 0.10f)
                     )
-                    .clickable(onClick = onConnectClick)
+                    .pressClickable(onClick = onConnectClick)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -176,7 +176,7 @@ fun SideMenu(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = slideProgress * 0.65f))
-                    .clickable(
+                    .pressClickable(
                         onClick = onClose,
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() }
@@ -296,7 +296,7 @@ private fun SideNavItem(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (isHighlighted) color.copy(alpha = 0.08f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

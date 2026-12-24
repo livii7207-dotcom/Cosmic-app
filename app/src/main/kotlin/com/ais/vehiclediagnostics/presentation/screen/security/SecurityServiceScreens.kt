@@ -53,6 +53,7 @@ import com.ais.vehiclediagnostics.domain.model.StartAuthorizationState
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 /**
  * Dedicated pages for the three Program-a-Key service rows that used to
@@ -697,7 +698,7 @@ private fun ServiceButton(
                 else CosmicTokens.AccentCyan,
                 RoundedCornerShape(50)
             )
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (enabled) Modifier.pressClickable(onClick = onClick) else Modifier),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {

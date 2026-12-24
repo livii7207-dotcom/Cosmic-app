@@ -123,7 +123,7 @@ fun TopNotificationCard(
                 }
             }
 
-            IconButton(
+            CosmicIconButton(
                 onClick = onDismiss,
                 modifier = Modifier.size(24.dp)
             ) {

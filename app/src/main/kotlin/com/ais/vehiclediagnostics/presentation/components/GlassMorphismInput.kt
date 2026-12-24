@@ -77,7 +77,7 @@ fun InputBar(
             // Sparkles on the left — send photos/videos/files,
             // live camera, create diagram/video (Liv).
             Box {
-                IconButton(
+                CosmicIconButton(
                     onClick = { showSparkleMenu = true },
                     modifier = Modifier
                         .size(48.dp)
@@ -97,22 +97,22 @@ fun InputBar(
                     expanded = showSparkleMenu,
                     onDismissRequest = { showSparkleMenu = false }
                 ) {
-                    DropdownMenuItem(
+                    CosmicDropdownMenuItem(
                         text = { Text("Send photos") },
                         leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
                         onClick = { showSparkleMenu = false; onPhotosClick?.invoke() }
                     )
-                    DropdownMenuItem(
+                    CosmicDropdownMenuItem(
                         text = { Text("Send videos") },
                         leadingIcon = { Icon(Icons.Default.VideoLibrary, contentDescription = null) },
                         onClick = { showSparkleMenu = false; onVideosClick?.invoke() }
                     )
-                    DropdownMenuItem(
+                    CosmicDropdownMenuItem(
                         text = { Text("Send files") },
                         leadingIcon = { Icon(Icons.Default.AttachFile, contentDescription = null) },
                         onClick = { showSparkleMenu = false; onFilesClick?.invoke() }
                     )
-                    DropdownMenuItem(
+                    CosmicDropdownMenuItem(
                         text = { Text(if (liveViewOn) "Live camera: on" else "Live camera") },
                         leadingIcon = {
                             Icon(
@@ -123,12 +123,12 @@ fun InputBar(
                         },
                         onClick = { showSparkleMenu = false; onLiveCameraClick?.invoke() }
                     )
-                    DropdownMenuItem(
+                    CosmicDropdownMenuItem(
                         text = { Text("Create diagram") },
                         leadingIcon = { Icon(Icons.Default.AccountTree, contentDescription = null) },
                         onClick = { showSparkleMenu = false; onCreateDiagramClick?.invoke() }
                     )
-                    DropdownMenuItem(
+                    CosmicDropdownMenuItem(
                         text = { Text("Create video") },
                         leadingIcon = { Icon(Icons.Default.MovieCreation, contentDescription = null) },
                         onClick = { showSparkleMenu = false; onCreateVideoClick?.invoke() }
@@ -195,7 +195,7 @@ fun InputBar(
             // Pulses red while listening; tap again to finish/send.
             val showSend = !isLoading && (text.isNotEmpty() || liveViewOn) && !isListening
             if (!showSend && !isLoading) {
-                IconButton(
+                CosmicIconButton(
                     onClick = onMicClick,
                     modifier = Modifier
                         .size(48.dp)
@@ -233,7 +233,7 @@ fun InputBar(
                         else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
                     )
                     .then(
-                        if (canSend) Modifier.clickable(
+                        if (canSend) Modifier.pressClickable(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },
                             onClick = onSend

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 private data class ResetInfo(
     val title: String,
@@ -130,7 +131,7 @@ fun ServiceResetScreen(navController: NavController, resetId: String) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .background(CosmicTokens.AccentGradient)
-                .clickable { navController.navigate("connection") }
+                .pressClickable { navController.navigate("connection") }
                 .padding(vertical = 14.dp)
         )
         Spacer(Modifier.height(12.dp))

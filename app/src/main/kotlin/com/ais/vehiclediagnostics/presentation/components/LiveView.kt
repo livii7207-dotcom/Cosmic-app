@@ -184,7 +184,7 @@ fun OrionLiveView(
                             .offset(x = (cx - 24f).dp, y = (cy - 24f).dp)
                             .size(48.dp)
                             .graphicsLayer { alpha = enter; scaleX = 0.8f + 0.2f * enter; scaleY = 0.8f + 0.2f * enter }
-                            .clickable { onPinTap(pin); saved = true },
+                            .pressClickable { onPinTap(pin); saved = true },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -204,7 +204,7 @@ fun OrionLiveView(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color.Black.copy(alpha = 0.72f))
                             .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                            .clickable { onPinTap(pin); saved = true }
+                            .pressClickable { onPinTap(pin); saved = true }
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Text(
@@ -234,7 +234,7 @@ fun OrionLiveView(
             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                 .size(34.dp).clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.55f))
-                .clickable { onClose() },
+                .pressClickable { onClose() },
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Filled.Close, contentDescription = "Close live view", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -250,7 +250,7 @@ fun OrionLiveView(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Color(0xFF14B8A6).copy(alpha = 0.92f))
-                .clickable { onWhatAmILookingAt() }
+                .pressClickable { onWhatAmILookingAt() }
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
             Text(

@@ -69,6 +69,8 @@ import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicSwitch
 
 // Gemini handoff accent for this screen (silver). Single-open accordion
 // state (expanded/toggle) and every control inside the sections are
@@ -628,7 +630,7 @@ fun SettingsScreen(
                     .background(if (key == selectedThread)
                         SettingsSilver.copy(alpha = 0.16f)
                         else Color.White.copy(alpha = 0.04f))
-                    .clickable { selectedThread = key; confirmWipe = false }
+                    .pressClickable { selectedThread = key; confirmWipe = false }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(if (key == "GENERAL") "General" else key,
@@ -832,7 +834,7 @@ private fun SettingsRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clickable(onClick = onToggle)
+                .pressClickable(onClick = onToggle)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -889,7 +891,7 @@ private fun SettingsToggle(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onCheckedChange(!checked) }
+            .pressClickable { onCheckedChange(!checked) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -904,7 +906,7 @@ private fun SettingsToggle(
         }
         Spacer(Modifier.width(12.dp))
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        Switch(
+        CosmicSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
@@ -933,7 +935,7 @@ private fun SettingsAction(
             .clip(RoundedCornerShape(50))
             .background(Color.Black)
             .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
         Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -963,7 +965,7 @@ private fun ThemeChoice(
                 if (selected) Color.Transparent else SettingsSilver.copy(alpha = 0.28f),
                 RoundedCornerShape(14.dp)
             )
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {

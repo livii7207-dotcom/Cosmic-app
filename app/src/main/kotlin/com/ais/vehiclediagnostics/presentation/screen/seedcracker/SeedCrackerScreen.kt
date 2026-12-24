@@ -67,6 +67,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicOutlinedButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicDropdownMenuItem
 
 @HiltViewModel
 class SeedCrackerViewModel @Inject constructor(
@@ -286,7 +289,7 @@ fun SeedCrackerScreen(
             }
 
             Box(modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                CosmicOutlinedButton(
                     onClick = { brandExpanded = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -297,7 +300,7 @@ fun SeedCrackerScreen(
                     onDismissRequest = { brandExpanded = false },
                 ) {
                     brands.forEach { oem ->
-                        DropdownMenuItem(
+                        CosmicDropdownMenuItem(
                             text = { Text(oem) },
                             onClick = {
                                 selectedBrand = oem
@@ -324,7 +327,7 @@ fun SeedCrackerScreen(
                 }
             }
 
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = { customAdvanced = !customAdvanced },
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -369,7 +372,7 @@ fun SeedCrackerScreen(
                 )
             }
 
-            Button(
+            CosmicButton(
                 onClick = {
                     vm.addPair(seedIn, keyIn)
                     seedIn = ""
@@ -381,7 +384,7 @@ fun SeedCrackerScreen(
                 Text(if (needed > 0) "Add Pair ($needed more to crack)" else "Add Pair")
             }
 
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = vm::loadCapturedPairs,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Load captured pairs") }
@@ -406,7 +409,7 @@ fun SeedCrackerScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextPrimary,
                                 )
-                                OutlinedButton(onClick = { vm.removePair(index) }) {
+                                CosmicOutlinedButton(onClick = { vm.removePair(index) }) {
                                     Text("Remove")
                                 }
                             }
@@ -415,7 +418,7 @@ fun SeedCrackerScreen(
                 }
             }
 
-            Button(
+            CosmicButton(
                 onClick = vm::crack,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = state.pairs.size >= 2,
@@ -439,7 +442,7 @@ fun SeedCrackerScreen(
             }
 
             if (state.result != null) {
-                Button(
+                CosmicButton(
                     onClick = { vm.saveProfile(oemIn, moduleIn, secLevelIn.toIntOrNull(16) ?: 3) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -451,14 +454,14 @@ fun SeedCrackerScreen(
 
             when (brand?.path) {
                 AccessPath.TIMED -> {
-                    Button(
+                    CosmicButton(
                         onClick = { navController.navigate(Routes.ONBOARD_KEY) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Open timed onboard procedure") }
                 }
 
                 AccessPath.PIN -> {
-                    Button(
+                    CosmicButton(
                         onClick = { navController.navigate(Routes.SECURITY) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Open PIN / NATS flow") }
@@ -477,7 +480,7 @@ fun SeedCrackerScreen(
                 else -> Unit
             }
 
-            Button(
+            CosmicButton(
                 onClick = {
                     vm.runOnCar(
                         oem = oemIn,

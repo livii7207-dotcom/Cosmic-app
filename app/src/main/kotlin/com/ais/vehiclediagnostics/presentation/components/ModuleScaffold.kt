@@ -102,7 +102,7 @@ fun FloatingBackButton(
             .clip(CircleShape)
             .background(Color(0xFF171A2E).copy(alpha = 0.88f))
             .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-            .clickable(onClick = onBack),
+            .pressClickable(onClick = onBack),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -206,7 +206,7 @@ fun ModuleScaffold(
                     .clip(RoundedCornerShape(50))
                     .background(CosmicTokens.SmokedGlass)
                     .border(1.5.dp, CosmicTokens.AccentGradient, RoundedCornerShape(50))
-                    .clickable(onClick = onAskOrion)
+                    .pressClickable(onClick = onAskOrion)
                     .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -258,7 +258,7 @@ fun ModuleStatusRow(
             .clip(RoundedCornerShape(16.dp))
             .background(CosmicTokens.SmokedGlass)
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressClickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

@@ -87,6 +87,10 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.accompanist.permissions.shouldShowRationale
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicTextButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicOutlinedButton
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -253,7 +257,7 @@ fun ConnectionScreen(
                             )
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                        .clickable(enabled = !screenState.bleScanning) {
+                        .pressClickable(enabled = !screenState.bleScanning) {
                             if (needsPermission) bluetoothPermissionsState.launchMultiplePermissionRequest()
                             else viewModel.scanForAdapters()
                         },
@@ -389,7 +393,7 @@ private fun DisconnectedContent(
         Spacer(Modifier.height(10.dp))
         Text(text = "Plug your adapter in, turn ignition on, then scan.", color = Color.White.copy(alpha = 0.68f), fontSize = 14.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        TextButton(onClick = { showPortGuide = !showPortGuide }) {
+        CosmicTextButton(onClick = { showPortGuide = !showPortGuide }) {
             Icon(Icons.Filled.Info, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(text = "Where is my OBD-II port?", color = Color(0xFF38BDF8), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
@@ -458,7 +462,7 @@ private fun PermissionRequiredCard(
                 modifier = Modifier
                     .clip(CircleShape)
                     .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                    .clickable(onClick = onGrantPermission)
+                    .pressClickable(onClick = onGrantPermission)
                     .padding(horizontal = 22.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -557,7 +561,7 @@ private fun BluetoothDeviceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(vertical = 14.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -762,7 +766,7 @@ private fun ConnectedContent(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Button(
+            CosmicButton(
                 onClick = onContinue,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -861,7 +865,7 @@ private fun ErrorContent(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = onRetry,
                 modifier = Modifier
                     .fillMaxWidth()

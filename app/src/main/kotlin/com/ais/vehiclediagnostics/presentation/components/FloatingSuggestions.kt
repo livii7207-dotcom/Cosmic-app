@@ -128,7 +128,7 @@ fun SuggestionGridCard(
                 ),
                 RoundedCornerShape(16.dp)
             )
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(vertical = 14.dp, horizontal = 12.dp)
             .heightIn(min = 60.dp),
         contentAlignment = Alignment.Center
@@ -160,7 +160,7 @@ fun SuggestionLabel(
                 Brush.radialGradient(listOf(AISBlue.copy(alpha = 0.3f), Color.Transparent)),
                 RoundedCornerShape(20.dp)
             )
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {

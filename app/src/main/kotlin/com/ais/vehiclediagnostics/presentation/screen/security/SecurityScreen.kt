@@ -94,6 +94,9 @@ import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.components.rememberPressScaleModifier
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicTextButton
 
 // Gemini handoff accent for this screen (violet); semantic red/amber/green
 // status colours below are preserved where they carry meaning.
@@ -190,7 +193,7 @@ fun SecurityScreen(
                 KeyHairlineRow("Security Indicator", status.securityIndicator.name, handshakeColor) {}
             }
             Spacer(Modifier.height(18.dp))
-            TextButton(onClick = { showHandshake = false }) {
+            CosmicTextButton(onClick = { showHandshake = false }) {
                 Text("Back to Key Programmer", color = SecurityViolet, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         } else {
@@ -240,7 +243,6 @@ fun SecurityScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
-                .then(rememberPressScaleModifier(pressSource))
                 .clip(CircleShape)
                 .background(
                     if (state.adapterConnected)
@@ -248,7 +250,7 @@ fun SecurityScreen(
                     else Brush.horizontalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B)))
                 )
                 .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                .clickable(interactionSource = pressSource, indication = null, enabled = true) {
+                .pressClickable(interactionSource = pressSource, indication = null, enabled = true) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (!hasCosmicAccount) navController.cardNavigate("profile") else if (state.adapterConnected) navController.cardNavigate("payperkey")
                 },
@@ -412,7 +414,7 @@ private fun KeyHairlineRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .pressClickable(onClick = onClick)
                 .padding(horizontal = 4.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -595,7 +597,7 @@ private fun KeyInfoDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            CosmicTextButton(onClick = onDismiss) {
                 Text("Done", color = SecurityViolet, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -734,7 +736,7 @@ private fun HandshakeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            CosmicTextButton(onClick = onDismiss) {
                 Text("Done", color = SecurityViolet, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -835,13 +837,13 @@ private fun ClearConfirmDialog(
         title = { Text(title, color = CosmicTokens.TextPrimary, fontWeight = FontWeight.Bold) },
         text = { Text(message, color = CosmicTokens.TextSecondary, fontSize = 14.sp) },
         confirmButton = {
-            Button(
+            CosmicButton(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(containerColor = CosmicTokens.Amber)
             ) { Text("Proceed", color = Color.Black, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            CosmicTextButton(onClick = onDismiss) {
                 Text("Cancel", color = CosmicTokens.TextSecondary)
             }
         }

@@ -178,7 +178,7 @@ fun AISTopBar(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (onBackClick != null) {
-                IconButton(onClick = onBackClick) {
+                CosmicIconButton(onClick = onBackClick) {
                     Icon(Icons.Default.ArrowBack, "Back", tint = AISBlue)
                 }
                 Spacer(Modifier.width(8.dp))
@@ -421,7 +421,7 @@ fun ErrorBanner(
             )
             if (onRetry != null) {
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(
+                CosmicOutlinedButton(
                     onClick = onRetry,
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
@@ -447,7 +447,7 @@ fun GradientPrimaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(50)
-    Button(
+    CosmicButton(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,

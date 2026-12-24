@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 /**
  * NFC fob tap, inside the Key Programmer card. Reader mode only
@@ -108,7 +109,7 @@ fun NfcFobPanel() {
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .border(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.7f), CircleShape)
-                    .clickable {
+                    .pressClickable {
                         if (listening) listening = false
                         else { result = null; listening = true }
                     },

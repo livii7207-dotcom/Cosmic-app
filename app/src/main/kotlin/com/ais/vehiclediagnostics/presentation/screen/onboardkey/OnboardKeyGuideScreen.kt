@@ -59,6 +59,7 @@ import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.screen.onboardkey.SimpleKeyGuideViewModel.Phase
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlinx.coroutines.delay
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 /**
  * Add a Key Yourself — picture-book edition.
@@ -281,7 +282,7 @@ private fun PictureStep(
             if (stepIndex == 0) "Back" else "Previous step",
             color = CosmicTokens.AccentCyan, fontSize = 14.sp,
             modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                .clickable { onPrevious() }
+                .pressClickable { onPrevious() }
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         )
         Text(
@@ -341,7 +342,7 @@ private fun WaitTimer(totalSeconds: Int, resetKey: String, onFinished: () -> Uni
             color = CosmicTokens.AccentCyan, fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                .clickable {
+                .pressClickable {
                     if (remaining == 0) {
                         remaining = totalSeconds
                         running = true
@@ -409,7 +410,7 @@ private fun PrimaryButton(label: String, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().height(64.dp)
             .clip(RoundedCornerShape(50))
             .background(CosmicTokens.AccentGradient)
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -424,7 +425,7 @@ private fun SecondaryButton(label: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(CosmicTokens.SmokedGlass)
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {

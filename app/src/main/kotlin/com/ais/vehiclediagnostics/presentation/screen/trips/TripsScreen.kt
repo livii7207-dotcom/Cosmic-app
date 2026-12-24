@@ -26,6 +26,7 @@ import com.ais.vehiclediagnostics.presentation.theme.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.ais.vehiclediagnostics.presentation.components.CosmicTextButton
 
 /**
  * Trips: a simple history list. Trips record themselves while the app
@@ -93,7 +94,7 @@ fun TripsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center
             ) {
-                TextButton(onClick = { navController.navigate("settings") }) {
+                CosmicTextButton(onClick = { navController.navigate("settings") }) {
                     Text("Set gas price in Settings", color = AISBlue)
                 }
             }

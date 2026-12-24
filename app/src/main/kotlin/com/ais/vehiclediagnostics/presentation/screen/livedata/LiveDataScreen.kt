@@ -79,6 +79,8 @@ import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
 import kotlin.math.sin
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicCheckbox
 
 // Gemini handoff accent for this screen (emerald); amber abnormal and
 // red redline states below are preserved where they carry meaning.
@@ -482,7 +484,7 @@ private fun SensorRow(
             .background(Color.White.copy(alpha = 0.04f))
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
             .then(
-                if (!isSelected) Modifier.clickable(onClick = onAdd)
+                if (!isSelected) Modifier.pressClickable(onClick = onAdd)
                 else Modifier
             )
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -697,7 +699,7 @@ private fun ControlPill(
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(alpha = 0.05f))
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -738,7 +740,7 @@ private fun ModeRow(
                         color = if (isSelected) LiveEmerald else Color.Transparent,
                         shape = CircleShape
                     )
-                    .clickable { onModeSelected(mode) }
+                    .pressClickable { onModeSelected(mode) }
                     .padding(vertical = 9.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
@@ -763,7 +765,7 @@ private fun EmptySensorsRow(onSelectPids: () -> Unit) {
             .clip(RoundedCornerShape(14.dp))
             .background(Color.Black)
             .border(1.dp, LiveEmerald.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onSelectPids)
+            .pressClickable(onClick = onSelectPids)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -836,7 +838,7 @@ private fun PidSelectorSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onToggle(pid) }
+                            .pressClickable { onToggle(pid) }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -855,7 +857,7 @@ private fun PidSelectorSheet(
                                 fontSize = 12.sp
                             )
                         }
-                        Checkbox(
+                        CosmicCheckbox(
                             checked = isSelected,
                             onCheckedChange = { onToggle(pid) },
                             colors = CheckboxDefaults.colors(

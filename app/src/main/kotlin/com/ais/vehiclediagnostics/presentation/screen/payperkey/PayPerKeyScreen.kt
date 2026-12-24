@@ -64,6 +64,9 @@ import com.ais.vehiclediagnostics.presentation.components.LoadingSpinner
 import com.ais.vehiclediagnostics.presentation.components.rememberPressScaleModifier
 import com.ais.vehiclediagnostics.presentation.navigation.Routes
 import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicOutlinedButton
 
 /**
  * PayPerKeyScreen: Program ONE key for $19.99, no subscription.
@@ -146,7 +149,7 @@ fun PayPerKeyScreen(
 
             // Legal, before any programming: terms, privacy and the
             // key-programming risks, in plain English.
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = { navController.cardNavigate(Routes.LEGAL) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
@@ -318,7 +321,6 @@ fun PayPerKeyScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
-                    .then(rememberPressScaleModifier(programPressSource))
             ) {
                 if (state.isWorking) {
                     LoadingSpinner(size = 18.dp, color = Color.White)
@@ -344,7 +346,7 @@ fun PayPerKeyScreen(
             }
 
             // Test credit (clearly labelled, no charge)
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = { viewModel.grantTestCredit() },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
@@ -406,12 +408,12 @@ fun PayPerKeyScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
+                            CosmicOutlinedButton(
                                 onClick = { viewModel.dismissMessages(); viewModel.programOneKey() },
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) { Text("Retry", color = AISBlue) }
-                            OutlinedButton(
+                            CosmicOutlinedButton(
                                 onClick = { navController.cardNavigate(Routes.ASSISTANT) },
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp)
@@ -474,12 +476,12 @@ fun PayPerKeyScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = { viewModel.confirmProgramming() }) {
+                CosmicButton(onClick = { viewModel.confirmProgramming() }) {
                     Text("I understand — program the key")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { viewModel.dismissConfirmation() }) {
+                CosmicOutlinedButton(onClick = { viewModel.dismissConfirmation() }) {
                     Text("Cancel")
                 }
             }
@@ -509,12 +511,12 @@ fun PayPerKeyScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = { viewModel.answerKeyTest(true) }) {
+                CosmicButton(onClick = { viewModel.answerKeyTest(true) }) {
                     Text("Yes — new key works")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { viewModel.answerKeyTest(false) }) {
+                CosmicOutlinedButton(onClick = { viewModel.answerKeyTest(false) }) {
                     Text("No / not sure")
                 }
             }
@@ -582,13 +584,13 @@ private fun KeyReadyScreen(keyTypeLabel: String, creditsLeft: Int, onDone: () ->
             Row(Modifier.fillMaxWidth().height(56.dp).staggerIn(4).clip(RoundedCornerShape(50))
                 .background(Brush.linearGradient(listOf(emerald, Color(0xFF14B8A6), Color(0xFF8B5CF6))))
                 .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
-                .clickable { onDone() },
+                .pressClickable { onDone() },
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Text("Done", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(10.dp))
             Text("Program another key", color = Color(0xFFCBD5E1), fontSize = 14.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onAnother() }.padding(horizontal = 16.dp, vertical = 12.dp))
+                modifier = Modifier.clip(RoundedCornerShape(50)).pressClickable { onAnother() }.padding(horizontal = 16.dp, vertical = 12.dp))
         }
     }
 }
@@ -610,7 +612,7 @@ private fun KeyTypeChoice(
                 if (selected) AISBlue else CosmicColors.border,
                 RoundedCornerShape(12.dp)
             )
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(12.dp),
         contentAlignment = Alignment.Center
     ) {

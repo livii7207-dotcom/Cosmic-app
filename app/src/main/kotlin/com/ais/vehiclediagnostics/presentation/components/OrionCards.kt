@@ -159,7 +159,7 @@ fun OrionActionRow(
                             .clip(RoundedCornerShape(50))
                             .background(accent.copy(alpha = 0.14f))
                             .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(50))
-                            .clickable { onAction(action.id) }
+                            .pressClickable { onAction(action.id) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {

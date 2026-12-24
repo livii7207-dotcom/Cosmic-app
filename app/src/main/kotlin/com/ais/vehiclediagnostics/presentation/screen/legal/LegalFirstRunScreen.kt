@@ -53,6 +53,7 @@ import com.ais.vehiclediagnostics.presentation.theme.CosmicCardTitleStyle
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
 import kotlin.math.cos
 import kotlin.math.sin
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 /**
  * LegalFirstRunScreen: shown once, before the app can be used.
@@ -171,7 +172,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { showFullText = !showFullText }
+                        .pressClickable { showFullText = !showFullText }
                         .padding(vertical = 6.dp)
                 )
 
@@ -213,7 +214,7 @@ fun LegalFirstRunScreen(onAgreed: () -> Unit) {
                     .clip(CircleShape)
                     .background(CosmicTokens.AccentGradient)
                     .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                    .clickable(onClick = onAgreed),
+                    .pressClickable(onClick = onAgreed),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

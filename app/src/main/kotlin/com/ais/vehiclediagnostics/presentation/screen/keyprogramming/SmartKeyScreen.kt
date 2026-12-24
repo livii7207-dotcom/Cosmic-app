@@ -80,6 +80,9 @@ import com.ais.vehiclediagnostics.presentation.theme.StatusGood
 import com.ais.vehiclediagnostics.presentation.theme.TextDim
 import com.ais.vehiclediagnostics.presentation.theme.TextPrimary
 import com.ais.vehiclediagnostics.presentation.theme.TextSecondary
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicOutlinedButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicSwitch
 
 /**
  * Program a car key — cover-flow picture-book edition (merged from
@@ -125,7 +128,7 @@ fun SmartKeyScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                OutlinedButton(
+                CosmicOutlinedButton(
                     onClick = { navController.navigate(Routes.SEED_CRACKER) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -218,7 +221,7 @@ private fun PlugInScreen(error: String?, onConnect: () -> Unit, onPickManually: 
             ErrorBanner(message = error, onRetry = onConnect)
             Spacer(Modifier.height(16.dp))
         }
-        Button(
+        CosmicButton(
             onClick = onConnect,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(12.dp),
@@ -229,7 +232,7 @@ private fun PlugInScreen(error: String?, onConnect: () -> Unit, onPickManually: 
             Text("I've plugged it in", fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onPickManually, modifier = Modifier.fillMaxWidth()) {
+        CosmicOutlinedButton(onClick = onPickManually, modifier = Modifier.fillMaxWidth()) {
             Text("No plug? Pick my make", color = TextPrimary)
         }
         Spacer(Modifier.height(16.dp))
@@ -284,7 +287,7 @@ private fun ToggleCard(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            Switch(
+            CosmicSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(checkedTrackColor = AISBlue)
@@ -333,7 +336,7 @@ private fun ProcedureList(
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(12.dp))
-            Button(
+            CosmicButton(
                 onClick = { onChoose(proc) },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(12.dp),
@@ -411,7 +414,7 @@ private fun FoundCarScreen(
         Spacer(Modifier.height(20.dp))
         ProcedureList(state.procedures, state.smartKey, onChoose)
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+        CosmicOutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
             Text("Read the car again", color = TextPrimary)
         }
         Spacer(Modifier.height(24.dp))
@@ -485,7 +488,7 @@ private fun PicturesScreen(
 
         // Manual gate is load-bearing: even timed waits end with the
         // user confirming the car did its part — never auto-advance.
-        Button(
+        CosmicButton(
             onClick = onNext,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(12.dp),
@@ -501,7 +504,7 @@ private fun PicturesScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onPrevious, modifier = Modifier.fillMaxWidth()) {
+        CosmicOutlinedButton(onClick = onPrevious, modifier = Modifier.fillMaxWidth()) {
             Text(
                 if (state.currentStepIndex == 0) "Back" else "Previous step",
                 color = TextPrimary
@@ -638,7 +641,7 @@ private fun FeedbackScreen(
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(28.dp))
-        Button(
+        CosmicButton(
             onClick = { onResult(true) },
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(12.dp),
@@ -649,7 +652,7 @@ private fun FeedbackScreen(
             Text("YES — it starts! 🎉", fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(
+        CosmicOutlinedButton(
             onClick = { onResult(false) },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -712,7 +715,7 @@ private fun DoneScreen(
             )
         }
         Spacer(Modifier.height(28.dp))
-        Button(
+        CosmicButton(
             onClick = onDone,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(12.dp),
@@ -723,7 +726,7 @@ private fun DoneScreen(
             Text("Done", fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onAnotherKey, modifier = Modifier.fillMaxWidth()) {
+        CosmicOutlinedButton(onClick = onAnotherKey, modifier = Modifier.fillMaxWidth()) {
             Text("Program another key", color = TextPrimary)
         }
     }
@@ -754,11 +757,11 @@ private fun LocksmithScreen(
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(28.dp))
-        OutlinedButton(onClick = onPickManually, modifier = Modifier.fillMaxWidth()) {
+        CosmicOutlinedButton(onClick = onPickManually, modifier = Modifier.fillMaxWidth()) {
             Text("Pick a different make", color = TextPrimary)
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+        CosmicOutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
             Text("Try again", color = TextPrimary)
         }
     }

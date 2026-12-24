@@ -23,6 +23,7 @@ import com.ais.vehiclediagnostics.domain.model.EmissionsStatus
 import com.ais.vehiclediagnostics.domain.model.ReadinessMonitor
 import com.ais.vehiclediagnostics.presentation.components.*
 import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.components.CosmicIconButton
 
 @Composable
 fun EmissionsScreen(
@@ -42,7 +43,7 @@ fun EmissionsScreen(
                 subtitle = "OBD-II readiness monitors",
                 onBackClick = { navController.cardBack() },
                 actions = {
-                    IconButton(onClick = { viewModel.loadEmissionsStatus() }) {
+                    CosmicIconButton(onClick = { viewModel.loadEmissionsStatus() }) {
                         Icon(Icons.Default.Refresh, "Refresh", tint = AISBlue)
                     }
                 }

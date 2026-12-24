@@ -46,6 +46,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Icon
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicOutlinedButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicCheckbox
 
 /**
  * Copy a key with a Chip Kit — honest not-available screen.
@@ -114,7 +117,7 @@ fun ChipCloneScreen(
                 Spacer(Modifier.height(24.dp))
                 AISCard(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
+                        CosmicCheckbox(
                             checked = state.ownershipConfirmed,
                             onCheckedChange = viewModel::onOwnershipToggled
                         )
@@ -134,7 +137,7 @@ fun ChipCloneScreen(
                     )
                 }
                 Spacer(Modifier.height(24.dp))
-                Button(
+                CosmicButton(
                     onClick = { navController.navigate(Routes.ONBOARD_KEY) },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -145,7 +148,7 @@ fun ChipCloneScreen(
                     Text("Add a key yourself instead", fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(
+                CosmicOutlinedButton(
                     onClick = { navController.navigate(Routes.SMART_KEY) },
                     modifier = Modifier.fillMaxWidth()
                 ) {

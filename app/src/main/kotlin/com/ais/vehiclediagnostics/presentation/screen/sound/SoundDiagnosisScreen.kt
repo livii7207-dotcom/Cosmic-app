@@ -95,6 +95,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 // ── Diagnose by Sound ────────────────────────────────────────────────────────
 // Liv asked for the feature from the video she sent: the AI hears only a
@@ -495,7 +496,7 @@ fun SoundDiagnosisScreen(
                                 else CosmicTokens.CardBorder,
                                 RoundedCornerShape(50)
                             )
-                            .clickable { situation = option }
+                            .pressClickable { situation = option }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
@@ -522,7 +523,7 @@ fun SoundDiagnosisScreen(
                     .background(
                         if (recording) CosmicTokens.Red else CosmicTokens.AccentViolet
                     )
-                    .clickable {
+                    .pressClickable {
                         if (recording) {
                             keepRecording.set(false)
                         } else if (ContextCompat.checkSelfPermission(
@@ -560,7 +561,7 @@ fun SoundDiagnosisScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(CosmicTokens.SmokedGlass)
                     .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(16.dp))
-                    .clickable(enabled = !recording) { uploadLauncher.launch("audio/*") },
+                    .pressClickable(enabled = !recording) { uploadLauncher.launch("audio/*") },
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -638,7 +639,7 @@ fun SoundDiagnosisScreen(
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(CosmicTokens.AccentViolet)
-                            .clickable {
+                            .pressClickable {
                                 if (playing) stopPlayback() else playFrom(0f)
                             },
                         contentAlignment = Alignment.Center
@@ -692,7 +693,7 @@ fun SoundDiagnosisScreen(
                         if (diagnosing) CosmicTokens.SmokedGlass
                         else CosmicTokens.AccentViolet
                     )
-                    .clickable(enabled = !diagnosing) {
+                    .pressClickable(enabled = !diagnosing) {
                         diagnosing = true
                         errorText = null
                         scope.launch {
@@ -881,7 +882,7 @@ private fun ZoomButton(label: String, onClick: () -> Unit) {
             .clip(CircleShape)
             .background(CosmicTokens.SmokedGlass)
             .border(1.dp, CosmicTokens.CardBorder, CircleShape)
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(

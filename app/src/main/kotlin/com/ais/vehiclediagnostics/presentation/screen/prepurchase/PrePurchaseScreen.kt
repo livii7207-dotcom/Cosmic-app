@@ -56,6 +56,7 @@ import com.ais.vehiclediagnostics.presentation.components.CosmicRing
 import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
 
 /**
  * Pre-Purchase: check a car before you pay. Ring + check rows, minimal
@@ -302,7 +303,7 @@ fun PrePurchaseScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(CosmicTokens.SmokedGlass)
                     .border(1.dp, CosmicTokens.Red.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                    .clickable { viewModel.runCheck() }
+                    .pressClickable { viewModel.runCheck() }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -341,7 +342,7 @@ fun PrePurchaseScreen(
                         1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50)
                     ) else Modifier
                 )
-                .clickable(enabled = !state.isChecking) { viewModel.runCheck() },
+                .pressClickable(enabled = !state.isChecking) { viewModel.runCheck() },
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -504,7 +505,7 @@ private fun GhostButton(text: String, icon: ImageVector? = null, onClick: () -> 
             .clip(RoundedCornerShape(50))
             .background(CosmicTokens.SmokedGlass)
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {

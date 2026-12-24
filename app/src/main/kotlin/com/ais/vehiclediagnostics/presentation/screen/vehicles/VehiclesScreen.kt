@@ -28,6 +28,10 @@ import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.components.EmptyStateView
 import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicTextButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicIconButton
 
 /**
  * My cars: tap a car to switch to it. Each car shows one plain line
@@ -76,7 +80,7 @@ fun VehiclesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
-                        .clickable { viewModel.switchTo(profile) }
+                        .pressClickable { viewModel.switchTo(profile) }
                         .border(
                             1.dp,
                             if (isActive) AISBlue else CosmicColors.divider,
@@ -114,7 +118,7 @@ fun VehiclesScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        IconButton(onClick = { viewModel.deleteProfile(profile) }) {
+                        CosmicIconButton(onClick = { viewModel.deleteProfile(profile) }) {
                             Icon(Icons.Default.Delete, "Remove car", tint = CosmicColors.textDim)
                         }
                     }
@@ -135,7 +139,7 @@ fun VehiclesScreen(
                         VehicleField("Year (optional)", state.year, "e.g. 2019", viewModel::updateYear)
                         VehicleField("Car (optional)", state.carDescription, "e.g. Honda Civic", viewModel::updateCarDescription)
                         Spacer(Modifier.height(6.dp))
-                        Button(
+                        CosmicButton(
                             onClick = { viewModel.saveProfile() },
                             enabled = state.vin.isNotBlank(),
                             modifier = Modifier
@@ -150,7 +154,7 @@ fun VehiclesScreen(
                             Text("Save car", fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(8.dp))
-                        TextButton(
+                        CosmicTextButton(
                             onClick = { viewModel.hideAddForm() },
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
@@ -164,7 +168,7 @@ fun VehiclesScreen(
         }
 
         if (!state.showAddForm) {
-            Button(
+            CosmicButton(
                 onClick = { viewModel.showAddForm() },
                 modifier = Modifier
                     .fillMaxWidth()

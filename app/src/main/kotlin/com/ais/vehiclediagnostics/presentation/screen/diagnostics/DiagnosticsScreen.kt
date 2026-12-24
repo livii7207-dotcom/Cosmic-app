@@ -82,6 +82,9 @@ import com.ais.vehiclediagnostics.presentation.components.ModuleScaffold
 import com.ais.vehiclediagnostics.presentation.components.staggerIn
 import com.ais.vehiclediagnostics.presentation.components.ModuleStatusRow
 import com.ais.vehiclediagnostics.presentation.theme.CosmicTokens
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicTextButton
 
 // Scan screen (Liv's mockup): big ring, status rows, codes below.
 // The ring only ever shows real state — there is no scan-progress feed,
@@ -251,7 +254,7 @@ fun DiagnosticsScreen(
                         color = CosmicTokens.AccentCyan,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { viewModel.performScan() }
+                        modifier = Modifier.pressClickable { viewModel.performScan() }
                     )
                 }
             }
@@ -409,7 +412,7 @@ fun DiagnosticsScreen(
                                 CosmicTokens.Red.copy(alpha = 0.45f),
                                 RoundedCornerShape(50)
                             )
-                            .clickable(enabled = !state.isClearing) {
+                            .pressClickable(enabled = !state.isClearing) {
                                 showClearDialog = true
                             },
                         horizontalArrangement = Arrangement.Center,
@@ -498,7 +501,7 @@ fun DiagnosticsScreen(
                 )
             },
             confirmButton = {
-                Button(
+                CosmicButton(
                     onClick = { showClearDialog = false; viewModel.clearDTCs() },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = CosmicTokens.Red,
@@ -509,7 +512,7 @@ fun DiagnosticsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
+                CosmicTextButton(onClick = { showClearDialog = false }) {
                     Text("Cancel", color = CosmicTokens.TextSecondary)
                 }
             }
@@ -575,14 +578,14 @@ private fun ScanCompleteSummary(
         Row(Modifier.fillMaxWidth().height(60.dp).staggerIn(4).clip(CircleShape)
             .background(Brush.linearGradient(listOf(accent, Color(0xFF14B8A6))))
             .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-            .clickable { onShare() },
+            .pressClickable { onShare() },
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Text("⤴  Share Health Card", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(6.dp))
         Text(if (showFullReport) "Hide full report ↑" else "View full report →",
             color = Color(0xFFCBD5E1), fontSize = 14.sp,
-            modifier = Modifier.clip(CircleShape).clickable { onToggleReport() }.padding(horizontal = 16.dp, vertical = 8.dp))
+            modifier = Modifier.clip(CircleShape).pressClickable { onToggleReport() }.padding(horizontal = 16.dp, vertical = 8.dp))
     }
 }
 
@@ -732,7 +735,7 @@ private fun EcuDiscoveryCard(
                 .height(46.dp)
                 .clip(RoundedCornerShape(50))
                 .border(1.dp, CosmicTokens.AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(50))
-                .clickable(enabled = !isDiscovering, onClick = onDiscover),
+                .pressClickable(enabled = !isDiscovering, onClick = onDiscover),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -856,7 +859,7 @@ private fun DtcTabRow(
                         if (isSelected) Color.White.copy(alpha = 0.10f)
                         else Color.Transparent
                     )
-                    .clickable { onTabSelected(tab) }
+                    .pressClickable { onTabSelected(tab) }
                     .padding(vertical = 9.dp)
             ) {
                 Text(
@@ -888,7 +891,7 @@ private fun DtcCard(dtc: DTC) {
             .clip(RoundedCornerShape(18.dp))
             .background(CosmicTokens.SmokedGlass)
             .border(1.dp, CosmicTokens.CardBorder, RoundedCornerShape(18.dp))
-            .clickable { expanded = !expanded }
+            .pressClickable { expanded = !expanded }
             .padding(CosmicTokens.CardPadding)
     ) {
         Row(

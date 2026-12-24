@@ -42,6 +42,12 @@ import com.ais.vehiclediagnostics.presentation.components.AISCard
 import com.ais.vehiclediagnostics.presentation.components.AISTopBar
 import com.ais.vehiclediagnostics.presentation.components.EmptyStateView
 import com.ais.vehiclediagnostics.presentation.theme.*
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicTextButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicOutlinedButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicIconButton
+import com.ais.vehiclediagnostics.presentation.components.CosmicRadioButton
 
 /**
  * Key vault — one simple idea: a photo of each key, what car it's for,
@@ -135,7 +141,7 @@ fun KeyVaultScreen(
         }
 
         if (!state.showAddForm) {
-            Button(
+            CosmicButton(
                 onClick = { viewModel.showAddForm() },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -202,13 +208,13 @@ private fun SavedKeyCard(
                 }
                 Text(key.keyType, style = MaterialTheme.typography.bodySmall, color = CosmicColors.textDim)
             }
-            IconButton(onClick = onDelete) {
+            CosmicIconButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, "Delete key", tint = CosmicColors.textDim)
             }
         }
 
         Spacer(Modifier.height(10.dp))
-        TextButton(
+        CosmicTextButton(
             onClick = { showLocksmithInfo = !showLocksmithInfo },
             contentPadding = PaddingValues(0.dp)
         ) {
@@ -232,7 +238,7 @@ private fun SavedKeyCard(
         // this phone (photo encrypted at rest, notes with the key).
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = onPickPhoto,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
@@ -244,7 +250,7 @@ private fun SavedKeyCard(
                     color = AISBlue
                 )
             }
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = onTakePhoto,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
@@ -264,7 +270,7 @@ private fun SavedKeyCard(
                 singleLine = false
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                CosmicButton(
                     onClick = {
                         viewModel.updateKeyNotes(key.id, notesDraft)
                         editingNotes = false
@@ -277,7 +283,7 @@ private fun SavedKeyCard(
                 ) {
                     Text("Save notes", fontWeight = FontWeight.Bold)
                 }
-                TextButton(onClick = {
+                CosmicTextButton(onClick = {
                     notesDraft = key.notes
                     editingNotes = false
                 }) {
@@ -293,7 +299,7 @@ private fun SavedKeyCard(
                 )
                 Spacer(Modifier.height(2.dp))
             }
-            TextButton(
+            CosmicTextButton(
                 onClick = { editingNotes = true },
                 contentPadding = PaddingValues(0.dp)
             ) {
@@ -335,7 +341,7 @@ private fun AddKeyForm(
         Spacer(Modifier.height(12.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = onTakePhoto,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
@@ -344,7 +350,7 @@ private fun AddKeyForm(
                 Spacer(Modifier.width(6.dp))
                 Text("Take photo", color = AISBlue)
             }
-            OutlinedButton(
+            CosmicOutlinedButton(
                 onClick = onPickPhoto,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
@@ -374,7 +380,7 @@ private fun AddKeyForm(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { viewModel.updateKeyType(type) }
+                        .pressClickable { viewModel.updateKeyType(type) }
                         .border(
                             1.dp,
                             if (state.keyType == type) AISBlue else CosmicColors.divider,
@@ -382,7 +388,7 @@ private fun AddKeyForm(
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    RadioButton(
+                    CosmicRadioButton(
                         selected = state.keyType == type,
                         onClick = { viewModel.updateKeyType(type) },
                         colors = RadioButtonDefaults.colors(selectedColor = AISBlue)
@@ -403,7 +409,7 @@ private fun AddKeyForm(
         )
 
         Spacer(Modifier.height(16.dp))
-        Button(
+        CosmicButton(
             onClick = { viewModel.saveKey() },
             modifier = Modifier
                 .fillMaxWidth()
@@ -417,7 +423,7 @@ private fun AddKeyForm(
             Text("Save key", fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(8.dp))
-        TextButton(
+        CosmicTextButton(
             onClick = { viewModel.hideAddForm() },
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {

@@ -131,7 +131,7 @@ fun ChatHistory(
                 Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp).size(48.dp).clip(CircleShape)
                     .background(CosmicColors.cardElevated.copy(alpha = 0.95f))
                     .border(1.dp, BubbleCyan.copy(alpha = 0.55f), CircleShape)
-                    .clickable { scope.launch { listState.animateScrollToItem(0) } },
+                    .pressClickable { scope.launch { listState.animateScrollToItem(0) } },
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Default.KeyboardArrowDown, "Scroll to latest", tint = BubbleCyan) }
         }
@@ -278,7 +278,7 @@ fun ChatBubble(
                                 Triple(Icons.Default.Refresh, "Retry") { onRetry() }
                             ).forEach { (icon, label, act) ->
                                 Row(
-                                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).clickable { act() }.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).pressClickable { act() }.padding(horizontal = 6.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(icon, contentDescription = label, tint = BubbleCyan, modifier = Modifier.size(16.dp))
@@ -441,7 +441,7 @@ private fun RemoteVideoBubble(videoUrl: String) {
             .clip(RoundedCornerShape(12.dp))
             .background(Color.Black)
             .border(1.dp, BubbleCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .clickable { playing = !playing },
+            .pressClickable { playing = !playing },
         contentAlignment = Alignment.Center
     ) {
         AndroidView(
@@ -552,7 +552,7 @@ private fun AttachmentView(
                     contentDescription = attachment.name,
                     modifier = Modifier.fillMaxWidth().height(220.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { enlarged = true },
+                        .pressClickable { enlarged = true },
                     contentScale = ContentScale.Crop
                 )
                 if (enlarged) {
@@ -564,7 +564,7 @@ private fun AttachmentView(
                             contentDescription = attachment.name,
                             modifier = Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable { enlarged = false },
+                                .pressClickable { enlarged = false },
                             contentScale = ContentScale.Fit
                         )
                     }
@@ -579,7 +579,7 @@ private fun AttachmentView(
                 Modifier.fillMaxWidth().height(220.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Black)
-                    .clickable { playing = !playing },
+                    .pressClickable { playing = !playing },
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
@@ -647,7 +647,7 @@ private fun AttachmentChip(
             .clip(RoundedCornerShape(12.dp))
             .background(CosmicColors.surface.copy(alpha = 0.72f))
             .border(1.dp, BubbleCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .pressClickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

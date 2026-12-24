@@ -50,6 +50,8 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import kotlinx.coroutines.launch
+import com.ais.vehiclediagnostics.presentation.components.pressClickable
+import com.ais.vehiclediagnostics.presentation.components.CosmicOutlinedButton
 
 // Clean chat screen: just the chat and the input box. No giant orb, no
 // empty black space, no starfield. When there is no conversation yet
@@ -368,7 +370,7 @@ fun AssistantScreen(
                     }
                     Box(Modifier.size(48.dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .clickable { searchOpen = true },
+                        .pressClickable { searchOpen = true },
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Search, contentDescription = "Search this chat",
                             tint = Color.White, modifier = Modifier.size(22.dp))
@@ -392,18 +394,18 @@ fun AssistantScreen(
                         color = Color.White, fontSize = 12.sp)
                     Box(Modifier.size(48.dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .clickable { if (matches.isNotEmpty()) matchPos-- },
+                        .pressClickable { if (matches.isNotEmpty()) matchPos-- },
                         contentAlignment = Alignment.Center) {
                         Text("‹", color = Color.White, fontSize = 20.sp) }
                     Box(Modifier.size(48.dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .clickable { if (matches.isNotEmpty()) matchPos++ },
+                        .pressClickable { if (matches.isNotEmpty()) matchPos++ },
                         contentAlignment = Alignment.Center) {
                         Text("›", color = Color.White, fontSize = 20.sp) }
                     // Close: hide search and clear query + filter.
                     Box(Modifier.size(48.dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
-                        .clickable {
+                        .pressClickable {
                             searchOpen = false
                             searchQuery = ""
                             searchFilter = "All"
@@ -427,7 +429,7 @@ fun AssistantScreen(
                                 else Color.White.copy(alpha = 0.06f))
                             .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f),
                                 RoundedCornerShape(50))
-                            .clickable { searchFilter = f; matchPos = 0 }
+                            .pressClickable { searchFilter = f; matchPos = 0 }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center) {
                             Text(f, color = Color.White, fontSize = 12.sp)
@@ -471,10 +473,10 @@ fun AssistantScreen(
                     }
                 }
                 items(listOf("Timer" to "Start a timer card for this step and tell me when to act.", "Preflight" to "Run a preflight checklist card for this job: battery, adapter, ignition, safety.", "Key" to "Show key programming preflight: voltage, working keys, procedure, credit only on success.", "Note" to "Save a garage note from this chat with vehicle, codes and next step.")) { (label, prompt) ->
-                    OutlinedButton(onClick = { viewModel.sendMessage(prompt) }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                    CosmicOutlinedButton(onClick = { viewModel.sendMessage(prompt) }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 }
                 item {
-                    OutlinedButton(
+                    CosmicOutlinedButton(
                         onClick = { viewModel.buildMechanicSummary() },
                         enabled = !state.isBuildingSummary,
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -488,7 +490,7 @@ fun AssistantScreen(
                     }
                 }
                 item {
-                    OutlinedButton(
+                    CosmicOutlinedButton(
                         onClick = { ShareHelper.openAutoRepairMaps(context) },
                         modifier = Modifier.heightIn(min = 48.dp),
                         shape = RoundedCornerShape(20.dp),
@@ -524,7 +526,7 @@ fun AssistantScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(state.thinkingStatus.ifBlank { "ORION is thinking…" }, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                    Box(Modifier.height(48.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.10f)).clickable { viewModel.stopThinking() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(48.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.10f)).pressClickable { viewModel.stopThinking() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         Text("Stop", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -640,7 +642,7 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(20.dp))
             .background(AISBlue.copy(alpha = 0.08f))
             .border(1.dp, AISBlue.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
-            .clickable(
+            .pressClickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onClick
@@ -663,7 +665,7 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun CircleIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, size: androidx.compose.ui.unit.Dp = 44.dp, tint: Color = Color.White, background: Color = Color(0xFF171A2E).copy(alpha = 0.82f), modifier: Modifier = Modifier) {
-    Box(modifier = modifier.size(size).clip(CircleShape).background(background).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(size).clip(CircleShape).background(background).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).pressClickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(imageVector = icon, contentDescription = description, tint = tint, modifier = Modifier.size(size * 0.52f))
     }
 }
@@ -692,7 +694,7 @@ private fun VoiceRoundButton(
             .size(52.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
             .background(CosmicColors.cardElevated.copy(alpha = 0.9f))
-            .clickable(
+            .pressClickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onClick

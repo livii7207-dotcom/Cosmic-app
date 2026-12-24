@@ -131,7 +131,7 @@ fun AIOrb(
         modifier = modifier
             .size(size * 2.6f)
             .then(
-                if (onClick != null) Modifier.clickable(
+                if (onClick != null) Modifier.pressClickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
                     onClick = onClick
