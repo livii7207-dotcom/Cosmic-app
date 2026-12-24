@@ -1,6 +1,5 @@
 package com.ais.vehiclediagnostics.presentation.screen.dashboard
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -66,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -86,7 +84,6 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -119,7 +116,6 @@ import com.ais.vehiclediagnostics.presentation.components.SlimOrbitalGaugeArc
 import com.ais.vehiclediagnostics.presentation.components.SpatialFloatingCard
 import com.ais.vehiclediagnostics.presentation.components.brushedMetalGlass
 import com.ais.vehiclediagnostics.presentation.components.motionEnabled
-import com.ais.vehiclediagnostics.presentation.components.cosmicGlassSheen
 import com.ais.vehiclediagnostics.presentation.screen.assistant.AssistantScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionScreen
 import com.ais.vehiclediagnostics.presentation.screen.connection.ConnectionViewModel
@@ -755,7 +751,7 @@ fun DashboardScreen(
                                 .align(Alignment.Center)
                                 .offset(y = cardH / 2 + (-30.dp * (1f - p) - 8.dp * p) + 50.dp)
                                 .width(cardW * 0.98f)
-                                .height(118.dp)
+                                .height(132.dp)
                                 .zIndex(4f - reflAbs)
                                 .graphicsLayer {
                                     clip = false
@@ -764,14 +760,14 @@ fun DashboardScreen(
                                     // flat, side cards more angled),
                                     // so side reflections match their cards
                                     // on the same glossy floor.
-                                    rotationY = (reflOffset * 36f).coerceIn(-40f, 40f)
+                                    rotationY = (reflOffset * 42f).coerceIn(-46f, 46f)
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (reflOffset < 0f) 1f else 0f, 0.5f)
-                                    cameraDistance = size.width * 1.25f
+                                    cameraDistance = size.width * 0.9f
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
                                     scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
                                     val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
                                     val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
-                                    alpha = (1f - reflAbs * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
+                                    alpha = sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
                                 }
                         )
                         }
@@ -860,7 +856,7 @@ fun DashboardScreen(
                                         predictiveBack * ep * 90.dp.toPx()
                                     translationY = ((1f - homeArrival) * 64f - 30.dp.toPx() * (1f - p) - 8.dp.toPx() * p + 14.dp.toPx() * absOff.coerceIn(0f, 1f)) * (1f - ep) - 45.dp.toPx() * ep
                                     val arrival = 0.94f + 0.06f * homeArrival
-                                    // Side cards shrink/blur behind the
+                                    // Side cards shrink behind the
                                     // expanded card; the expanded card
                                     // itself never blurs or fades.
                                     val sideShrink = 1f - 0.12f * backdrop * (1f - ep)
@@ -868,66 +864,23 @@ fun DashboardScreen(
                                     scaleX = arrival * sideShrink * predictiveShrink
                                     scaleY = arrival * sideShrink * predictiveShrink * (1f - 0.07f * absOff.coerceIn(0f, 1f) * (1f - ep))
                                     val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
-                                    alpha = if (ep > 0.01f) homeArrival else (1f - absOff * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * (1f - 0.30f * backdrop)
+                                    alpha = if (ep > 0.01f) homeArrival else sideFade * homeArrival * (1f - 0.18f * backdrop)
                                     // Liv GIF coverflow: side card FACE turns
                                     // toward the centred card — inner edge
                                     // forward/taller, outer edge back/shorter,
                                     // top slopes down outward. Left card
                                     // (offset<0) gets -rotationY so its inner
                                     // edge comes forward; right card +rotationY.
-                                    // Camera distance stays well beyond card
-                                    // width; a close camera inverts which
-                                    // edge looks taller.
+                                    // Camera at 0.9x card width: strong
+                                    // perspective, inner edge visibly taller
+                                    // than outer (Liv GIF), never flat.
                                     // No ghost top: side cards sit lower
                                     // (14dp) and shorter vertically (7%)
                                     // so the rotated trapezoid top stays
                                     // below the centre card's top edge,
                                     // and shadow only on centre/expanded.
-                                    rotationY = (offset * 36f).coerceIn(-40f, 40f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 1.25f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
-                                    // Android 12/12L fallback: existing uniform
-                                    // blur (progressive needs Android 13+).
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                                        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-                                        backdrop > 0.01f && ep < 0.99f) {
-                                        val r = 16f * backdrop * (1f - ep)
-                                        if (r > 0.1f) renderEffect = android.graphics.RenderEffect.createBlurEffect(
-                                            r, r, android.graphics.Shader.TileMode.CLAMP
-                                        ).asComposeRenderEffect()
-                                    }
+                                    rotationY = (offset * 42f).coerceIn(-46f, 46f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 0.9f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                 }
-                                // Compose 1.13 progressive blur (Android 13+):
-                                // centre/expanded card stays sharp, side cards
-                                // soften progressively toward their outer edge,
-                                // stronger behind an expanded card. Older
-                                // Android keeps the uniform fallback above.
-                                .then(
-                                    run {
-                                        val off = wrappedOffset(idx, carouselPosQ, count)
-                                        // Perf: no progressive blur while the
-                                        // finger/fling is moving (motion hides
-                                        // it; resting look unchanged), and the
-                                        // radius is quantized so a new blur
-                                        // effect is not built every frame.
-                                        val maxR = if (carouselScrolling) 0f else
-                                            (((2.5f * abs(off).coerceIn(0f, 1f) +
-                                            7f * backdrop) * (1f - ep) * (1f - p)) * 2f).roundToInt() / 2f
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
-                                            Modifier.blur {
-                                                blurRadiusSpec = if (off >= 0f) {
-                                                    BlurRadiusSpec.horizontalGradient(
-                                                        startRadius = (maxR * 0.15f).dp,
-                                                        endRadius = maxR.dp
-                                                    )
-                                                } else {
-                                                    BlurRadiusSpec.horizontalGradient(
-                                                        startRadius = maxR.dp,
-                                                        endRadius = (maxR * 0.15f).dp
-                                                    )
-                                                }
-                                            }
-                                        } else Modifier
-                                    }
-                                )
                         ) {
                             CompositionLocalProvider(LocalEmbeddedModule provides true) {
                                 Box(Modifier.fillMaxSize()) {
@@ -1105,9 +1058,9 @@ fun DashboardScreen(
 }
 
 // Cached once: allocating a ColorMatrix per card per recomposition
-// was pure GC churn during scrolling. Same 1.45 saturation (Liv vibrant).
+// was pure GC churn during scrolling. 1.55 saturation (Liv vibrant).
 private val CardSaturationFilter: ColorFilter =
-    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.45f) })
+    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.55f) })
 
 /** Card artwork bitmap, cached and shared by the card and its floor reflection. */
 @Composable
@@ -1143,13 +1096,13 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
         resolveCardDrawableRes(context, module.drawableName)
     }
     val artworkBitmap = rememberCardArtwork(module)
-    Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, module.accent.copy(alpha = 0.18f), RoundedCornerShape(14.dp))) {
+    Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, module.accent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))) {
         val reflBmp = artworkBitmap
         val liveLayer = layer?.takeIf { it.size.width > 0 && it.size.height > 0 }
         if (liveLayer != null) {
             // Mirrored live card content, updated every frame the card
             // records. Bottom slice of the card reflects on the floor.
-            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f }) {
+            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 0.85f }) {
                 drawIntoCanvas { canvas ->
                     canvas.save()
                     canvas.translate(0f, liveLayer.size.height.toFloat())
@@ -1167,21 +1120,21 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.55f }
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.85f }
             )
             reflBmp != null -> Image(
                 bitmap = reflBmp.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.55f }
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.85f }
             )
             else -> Box(Modifier.fillMaxSize())
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.08f), Color.Transparent))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.14f), Color.Transparent))))
         // Dark glossy floor: mirrored card stays readable at the floor
         // line, then melts into pure black.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.55f), Color.Black))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.02f), Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.92f)))))
     }
 }
 
@@ -1193,7 +1146,7 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
  */
 private fun trapezoidPath(size: Size, side: Float, cornerPx: Float): Path {
     val amount = abs(side).coerceIn(0f, 1f)
-    val slant = size.height * 0.18f * amount
+    val slant = size.height * 0.20f * amount
     val topL = if (side < 0f) slant else 0f
     val topR = if (side > 0f) slant else 0f
     val r = cornerPx
@@ -1269,11 +1222,6 @@ private fun CoverCard(
                 .fillMaxSize()
                 .clip(cardShape)
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
-                .cosmicGlassSheen(
-                    accentColor = module.accent,
-                    intensity = if (ep < 0.55f) 0.34f else 0.20f,
-                    enabled = true
-                )
         ) {
             // Shared-element icon morph: the compact card icon is the
             // SAME element that lands small at the top of the expanded

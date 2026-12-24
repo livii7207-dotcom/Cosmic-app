@@ -38,9 +38,9 @@ private val BACKDROP_STARS: List<BackdropStar> = run {
         val y = next()
         val bright = next()
         val radius = if (bright > 0.94f) {
-            1.1f + next() * 0.65f
+            1.35f + next() * 0.8f
         } else {
-            0.35f + next() * 0.65f
+            0.55f + next() * 0.8f
         }
         val phase = next() * 6.283185f
         val speed = 0.6f + next() * 0.9f
@@ -77,7 +77,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                 withFrameMillis {
                     clock.floatValue = (SystemClock.elapsedRealtime() % 320_000L) / 1000f
                 }
-                kotlinx.coroutines.delay(33)
+                kotlinx.coroutines.delay(50)
             }
         }
     }
@@ -120,17 +120,17 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
                     else -> Color.White
                 }
 
-                val coreAlpha = (0.38f + star.bright * 0.62f) * twinkle
+                val coreAlpha = (0.58f + star.bright * 0.42f) * twinkle
                 if (star.bright > 0.90f) {
                     drawCircle(
-                        color = starColor.copy(alpha = 0.14f * twinkle),
+                        color = starColor.copy(alpha = 0.20f * twinkle),
                         radius = star.radius * density * 2.6f,
                         center = Offset(x, y)
                     )
                 }
                 drawCircle(
                     color = starColor.copy(alpha = coreAlpha.coerceIn(0f, 1f)),
-                    radius = star.radius * density * 0.85f,
+                    radius = star.radius * density * 1.05f,
                     center = Offset(x, y)
                 )
             }
