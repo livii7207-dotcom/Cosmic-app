@@ -145,7 +145,7 @@ class ConnectionViewModel @Inject constructor(
         viewModelScope.launch {
             var deadPolls = 0
             while (isActive) {
-                delay(3_000)
+                delay(1_000)
                 val connected =
                     _screenState.value.connectionState is ConnectionState.Connected
                 if (!connected || reconnectJob?.isActive == true ||
@@ -193,7 +193,7 @@ class ConnectionViewModel @Inject constructor(
 
     /**
      * Unexpected drop of a live connection: retry the same
-     * adapter with backoff (2s, 5s, 10s, 20s, then 30s) for up
+     * adapter with backoff (1s, 3s, 6s, 12s, 20s, then 30s) for up
      * to ~5 minutes — long enough to walk back to the car or
      * power-cycle the adapter, bounded so it never retries
      * forever. Success lands through the normal Connected edge
@@ -220,11 +220,18 @@ class ConnectionViewModel @Inject constructor(
                     !localStore.autoConnectEnabled()
                 ) break
                 attempt++
+                val bluetoothOff = (adapter.type == "CLASSIC" ||
+                    adapter.type == "BLE") &&
+                    !bluetoothOBDManager.isBluetoothEnabled()
                 _screenState.update {
                     it.copy(
                         uiState = ConnectionUiState.Idle,
-                        statusMessage = "Connection lost — reconnecting to " +
-                            "$label… (try $attempt)"
+                        statusMessage = if (bluetoothOff)
+                            "Bluetooth is off — Cosmic will reconnect to " +
+                                "$label when it's back on."
+                        else
+                            "Connection lost — reconnecting to " +
+                                "$label… (try $attempt)"
                     )
                 }
                 delay(RECONNECT_BACKOFF_MS[(attempt - 1)
@@ -253,7 +260,14 @@ class ConnectionViewModel @Inject constructor(
                     is ConnectionState.Connected
                 ) { recovered = true; break }
                 // Close any half-open socket/GATT before the next try.
-                disconnectTransport(source)
+                disconnectTransport(
+                    when (adapter.type) {
+                        "BLE" -> ActiveOBDManager.ConnectionType.BLE
+                        "WIFI" -> ActiveOBDManager.ConnectionType.WIFI
+                        "USB" -> ActiveOBDManager.ConnectionType.USB
+                        else -> ActiveOBDManager.ConnectionType.BLUETOOTH
+                    }
+                )
             }
             // Only the current loop clears the shared flags; a
             // superseded loop unwinding must not clear a newer
@@ -597,6 +611,25 @@ class ConnectionViewModel @Inject constructor(
         // ViewModel post the lost notification itself.
         val wasConnected = previousState is ConnectionState.Connected
         val isConnected = state is ConnectionState.Connected
+        if (isConnected && !wasConnected &&
+            activeOBDManager.userDisconnectRequested
+        ) {
+            // Her disconnect tap landed while a retry was in flight
+            // and the retry won the race. Her tap wins: tear this
+            // connection back down instead of undoing her choice.
+            disconnectTransport(source)
+            cancelReconnect()
+            previousState = ConnectionState.Disconnected
+            _screenState.update {
+                it.copy(
+                    connectionState = ConnectionState.Disconnected,
+                    adapterCapability = null,
+                    uiState = ConnectionUiState.Idle,
+                    statusMessage = null
+                )
+            }
+            return
+        }
         if (isConnected && !wasConnected) {
             // Remember what worked, for auto-connect next time and
             // for drop recovery in this session.
@@ -606,6 +639,17 @@ class ConnectionViewModel @Inject constructor(
             }
             autoConnecting = false
             // Recovered (or freshly connected): retry loop done.
+            // Say so plainly when this connect ended a recovery —
+            // live data resumes on its own; scans and key work are
+            // never repeated automatically.
+            if (activeOBDManager.reconnectInProgress) {
+                val label = lastConnectedAdapter?.name
+                    ?.ifBlank { null } ?: "your adapter"
+                _screenState.update {
+                    it.copy(statusMessage = "Reconnected to $label — " +
+                        "live data resumed.")
+                }
+            }
             cancelReconnect()
             ConnectionForegroundService.start(context, localStore)
         } else if (wasConnected &&
@@ -642,7 +686,10 @@ class ConnectionViewModel @Inject constructor(
                 connectionState = state,
                 adapterCapability = resolvedCapability,
                 uiState = derivedUiState,
-                statusMessage = if (isConnected) null else it.statusMessage
+                statusMessage = if (isConnected && !wasConnected &&
+                    it.statusMessage?.startsWith("Reconnected") == true
+                ) it.statusMessage
+                else if (isConnected) null else it.statusMessage
             )
         }
     }
@@ -985,7 +1032,7 @@ class ConnectionViewModel @Inject constructor(
 
     private companion object {
         /** Backoff before each reconnect try; last value repeats. */
-        val RECONNECT_BACKOFF_MS = longArrayOf(2_000, 5_000, 10_000, 20_000, 30_000)
+        val RECONNECT_BACKOFF_MS = longArrayOf(1_000, 3_000, 6_000, 12_000, 20_000, 30_000)
         /** Total drop-recovery budget before giving up. */
         const val RECONNECT_BUDGET_MS = 5 * 60_000L
     }

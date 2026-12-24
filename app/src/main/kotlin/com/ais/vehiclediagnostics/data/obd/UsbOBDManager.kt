@@ -322,5 +322,12 @@ class UsbOBDManager @Inject constructor(
         try { context.unregisterReceiver(permissionReceiver) } catch (_: Exception) {}
     }
 
-    val isConnected: Boolean get() = usbConnection != null
+    // Unplugging USB does not null the connection object, so also
+    // require the device to still be enumerated by Android.
+    val isConnected: Boolean
+        get() = usbConnection != null && currentDevice != null &&
+            usbManager?.deviceList?.values?.any {
+                it.vendorId == currentDevice?.vendorId &&
+                    it.productId == currentDevice?.productId
+            } == true
 }

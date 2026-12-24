@@ -71,6 +71,8 @@ class BluetoothObdAdapter(
         return buffer.copyOf(len)
     }
 
+    // BluetoothSocket exposes no closed/shutdown flags; a silent
+    // vanish surfaces when a read/write fails, not here.
     override fun isConnected(): Boolean = socket.isConnected
 
     override fun close() {

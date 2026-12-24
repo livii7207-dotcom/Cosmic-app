@@ -40,7 +40,9 @@ class WifiObdAdapter(
         return buffer.copyOf(len)
     }
 
-    override fun isConnected(): Boolean = socket.isConnected && !socket.isClosed
+    override fun isConnected(): Boolean =
+        socket.isConnected && !socket.isClosed &&
+            !socket.isInputShutdown && !socket.isOutputShutdown
 
     override fun close() {
         try {
