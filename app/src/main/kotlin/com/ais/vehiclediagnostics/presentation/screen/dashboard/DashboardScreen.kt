@@ -351,6 +351,7 @@ fun DashboardScreen(
         }
     }
     var voiceStartSignal by remember { mutableStateOf(0) }
+    var sparkleMenuSignal by remember { mutableStateOf(0) }
     var orionContextModule by remember { mutableStateOf<HomeModule?>(null) }
     var returnModule by remember { mutableStateOf<HomeModule?>(null) }
     // One continuous 350-400ms choreography: a single progress drives carousel
@@ -680,6 +681,7 @@ fun DashboardScreen(
                 val homeStep = homeCardW * 0.78f
                 val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
+                val carouselWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
 
                 BoxWithConstraints(
                     modifier = Modifier
@@ -718,7 +720,25 @@ fun DashboardScreen(
                                         }
                                     }
                                 },
-                                onDragCancel = { carouselScrolling = false }
+                                onDragCancel = { carouselScrolling = false },
+                                onTap = { tap ->
+                                    // Liv: tap a side card -> carousel goes to that card.
+                                    // Parent tap bypasses transformed side-card hit testing.
+                                    if (expandedModule == null && !isOrionExpanded) {
+                                        val centreX = carouselWidthPx / 2f
+                                        val side = when {
+                                            tap.x < centreX - stepPx * 0.45f -> -1
+                                            tap.x > centreX + stepPx * 0.45f -> 1
+                                            else -> 0
+                                        }
+                                        if (side != 0) {
+                                            val target = modules[(snappedIndex + side + count) % count]
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            playTick(context)
+                                            centreOnModule(target)
+                                        }
+                                    }
+                                }
                             )
                         )
                         .then(
@@ -765,12 +785,13 @@ fun DashboardScreen(
                         if (reflAbs <= 1.6f) {
                         CoverCardReflection(
                             module = module,
+                            sideOffset = reflOffset,
                             layer = cardLayers[module],
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .offset(y = cardH / 2 + (-30.dp * (1f - p) - 8.dp * p) + 86.dp)
-                                .width(cardW * 0.98f)
-                                .height(132.dp)
+                                .offset(y = cardH / 2 + (-30.dp * (1f - p) - 8.dp * p) + cardH * 0.21f)
+                                .width(cardW)
+                                .height(cardH * 0.42f)
                                 .zIndex(1f - reflAbs * 0.1f)
                                 .graphicsLayer {
                                     clip = false
@@ -783,7 +804,9 @@ fun DashboardScreen(
                                     transformOrigin = coverFlowTransformOrigin(reflOffset)
                                     cameraDistance = 12f * density
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
-                                    scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
+                                    val reflDepth = 1f - 0.13f * reflAbs.coerceIn(0f, 1.6f)
+                                    scaleX = reflDepth
+                                    scaleY = reflDepth * (1f - 0.07f * reflAbs.coerceIn(0f, 1f))
                                     val sideFade = ((1.6f - reflAbs) / 0.6f).coerceIn(0f, 1f)
                                     val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
                                     alpha = sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
@@ -912,15 +935,15 @@ fun DashboardScreen(
                                         // Left card: sharp outer(left) -> blurred inner(right).
                                         // Right card: blurred inner(left) -> sharp outer(right).
                                         val off = wrappedOffset(idx, carouselPos.value, count)
-                                        val maxR = (10f * abs(off).coerceIn(0f, 1f) + 14f * backdrop) * (1f - ep) * (1f - p)
+                                        val maxR = (22f * abs(off).coerceIn(0f, 1f) + 14f * backdrop) * (1f - ep) * (1f - p)
                                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
                                             Modifier.blur {
                                                 blurRadiusSpec = if (backdrop > 0.05f) {
                                                     BlurRadiusSpec.uniform((14f * backdrop).dp)
                                                 } else if (off < 0f) {
-                                                    BlurRadiusSpec.horizontalGradient(startRadius = 0.dp, endRadius = maxR.dp)
+                                                    BlurRadiusSpec.horizontalGradient(startRadius = (-14f * abs(off).coerceIn(0f, 1f)).dp, endRadius = maxR.dp)
                                                 } else {
-                                                    BlurRadiusSpec.horizontalGradient(startRadius = maxR.dp, endRadius = 0.dp)
+                                                    BlurRadiusSpec.horizontalGradient(startRadius = maxR.dp, endRadius = (-14f * abs(off).coerceIn(0f, 1f)).dp)
                                                 }
                                             }
                                         } else Modifier
@@ -1026,7 +1049,7 @@ fun DashboardScreen(
                         }
                         Box(Modifier.weight(1f)) {
                             AssistantScreen(
-                                navController = navController, embedded = true, voiceStartSignal = voiceStartSignal,
+                                navController = navController, embedded = true, voiceStartSignal = voiceStartSignal, sparkleMenuSignal = sparkleMenuSignal,
                                 contextChips = when (orionContextModule ?: activeHudModule) {
                                     HomeModule.SCAN -> listOf(dtcNow.firstOrNull()?.let { "Explain ${it.code}" } ?: "Run a full scan", "Is it safe to drive?", "Save snapshot before clearing")
                                     HomeModule.CONNECT -> listOf("Pair my adapter", "Where is my OBD-II port?", "Adapter not connecting")
@@ -1087,6 +1110,7 @@ fun DashboardScreen(
             AutomotiveIntelCapsule(
                 onClick = { openOrion() },
                 onMicClick = { openOrion(mic = true) },
+                onPlusClick = { openOrion(); sparkleMenuSignal++ },
                 onSwipeUp = { openOrion() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1135,51 +1159,61 @@ private fun rememberCardArtwork(module: HomeModule): android.graphics.Bitmap? {
  * side cards reflect on the same floor and nothing pops while swiping.
  */
 @Composable
-private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val resId = remember(module.drawableName) {
-        resolveCardDrawableRes(context, module.drawableName)
-    }
+private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, layer: GraphicsLayer? = null, modifier: Modifier = Modifier) {
+    // Liv: exact mirror of the card face across the floor line — same
+    // width/angle/position (call site), same title/subtitle/art/border/
+    // metal-glass, flipped vertically, fading into black with distance.
     val artworkBitmap = rememberCardArtwork(module)
-    Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, module.accent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))) {
-        val reflBmp = artworkBitmap
-        val liveLayer: GraphicsLayer? = null // ghost fix: mirrored artwork only
-        if (liveLayer != null) {
-            // Mirrored live card content, updated every frame the card
-            // records. Bottom slice of the card reflects on the floor.
-            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 0.85f }) {
-                drawIntoCanvas { canvas ->
-                    canvas.save()
-                    canvas.translate(0f, liveLayer.size.height.toFloat())
-                    canvas.scale(1f, -1f)
-                    drawLayer(liveLayer)
-                    canvas.restore()
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(module.glassTint)
+            .border(1.5.dp, Brush.verticalGradient(listOf(module.accent, module.accent.copy(alpha = 0.35f), module.accent)), RoundedCornerShape(14.dp))
+            .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
+    ) {
+        // Full card face at full card height, flipped: the visible slice
+        // is the card's bottom (art) at the floor, title below fading.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val faceH = maxHeight / 0.42f
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(faceH)
+                    .graphicsLayer { scaleY = -1f; transformOrigin = TransformOrigin(0.5f, 0f); alpha = 0.62f },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = (14 + 10 * abs(sideOffset).coerceIn(0f, 1f)).dp, bottom = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = module.title,
+                        style = CosmicCardTitleStyle.copy(color = Color.White, fontSize = (20f - 4f * abs(sideOffset).coerceIn(0f, 1f)).sp, lineHeight = (23f - 4f * abs(sideOffset).coerceIn(0f, 1f)).sp),
+                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = module.subtitle,
+                        style = CosmicCardTitleStyle.copy(color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f), fontSize = (13f - 2.5f * abs(sideOffset).coerceIn(0f, 1f)).sp, lineHeight = (16f - 2f * abs(sideOffset).coerceIn(0f, 1f)).sp),
+                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Box(Modifier.fillMaxWidth(0.72f).height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, module.accent, Color.Transparent)), RoundedCornerShape(1.dp)))
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)) {
+                    val bmp = artworkBitmap
+                    if (bmp != null) Image(
+                        bitmap = bmp.asImageBitmap(), contentDescription = null,
+                        contentScale = ContentScale.Fit, colorFilter = CardSaturationFilter,
+                        alignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { blendMode = BlendMode.Screen; val pop = if (module == HomeModule.SETTINGS) 1.25f else 1.04f; scaleX = pop; scaleY = pop }
+                    ) else MinimalMetallicFallbackArt(module, Modifier.fillMaxSize())
                 }
             }
         }
-        when {
-            liveLayer != null -> Box(Modifier.fillMaxSize())
-
-            resId != 0 -> Image(
-                painter = painterResource(id = resId),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.50f }
-            )
-            reflBmp != null -> Image(
-                bitmap = reflBmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.50f }
-            )
-            else -> Box(Modifier.fillMaxSize())
-        }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.14f), Color.Transparent))))
-        // Dark glossy floor: mirrored card stays readable at the floor
-        // line, then melts into pure black.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.02f), Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.92f)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.02f), Color.Black.copy(alpha = 0.38f), Color.Black.copy(alpha = 0.94f)))))
     }
 }
 
@@ -1292,6 +1326,53 @@ private fun CoverCard(
 Modifier // ghost fix: card always draws itself directly, never via recorded layer
             )
     ) {
+        // Liv: actual card 3D thickness/bevel (not just art) — extruded
+        // metal edge layers behind the face, extending outward+down on
+        // side cards, subtle bottom edge on centre, fading as it expands.
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val sideSign = when { sideOffset < -0.01f -> -1f; sideOffset > 0.01f -> 1f; else -> 0.35f }
+                val depth = (1f - ep) * (0.55f + 0.45f * abs(sideOffset).coerceIn(0f, 1f))
+                val layers = 8
+                for (i in layers downTo 1) {
+                    val dx = sideSign * i * 2.1.dp.toPx() * depth
+                    val dy = i * 1.5.dp.toPx() * depth
+                    val t = i.toFloat() / layers
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            listOf(
+                                androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.35f * (1f - t)).copy(alpha = 0.95f),
+                                androidx.compose.ui.graphics.lerp(module.accent, Color.Black, 0.45f + 0.35f * t),
+                                Color.Black
+                            ),
+                            start = Offset(dx, dy), end = Offset(dx + size.width, dy + size.height)
+                        ),
+                        topLeft = Offset(dx, dy),
+                        size = size,
+                        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                    )
+                }
+                // Slim-box top + outer side faces (physical thin box).
+                val topH = 9.dp.toPx() * depth
+                val sideW = sideSign * 11.dp.toPx() * depth
+                val topFace = Path().apply {
+                    moveTo(6.dp.toPx(), 0f); lineTo(size.width - 6.dp.toPx(), 0f)
+                    lineTo(size.width - 6.dp.toPx() + sideW, -topH); lineTo(6.dp.toPx() + sideW, -topH); close()
+                }
+                drawPath(topFace, Brush.horizontalGradient(listOf(
+                    androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.55f),
+                    module.accent, androidx.compose.ui.graphics.lerp(module.accent, Color.Black, 0.30f))))
+                val outerX = if (sideSign < 0f) 0f else size.width
+                val sideFace = Path().apply {
+                    moveTo(outerX, 8.dp.toPx()); lineTo(outerX + sideW, 8.dp.toPx() - topH)
+                    lineTo(outerX + sideW, size.height - 8.dp.toPx() - topH); lineTo(outerX, size.height - 8.dp.toPx()); close()
+                }
+                drawPath(sideFace, Brush.verticalGradient(listOf(
+                    androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.30f),
+                    androidx.compose.ui.graphics.lerp(module.accent, Color.Black, 0.25f),
+                    androidx.compose.ui.graphics.lerp(module.accent, Color.Black, 0.65f))))
+            }
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()

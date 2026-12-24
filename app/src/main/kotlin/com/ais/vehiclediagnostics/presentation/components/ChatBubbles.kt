@@ -33,6 +33,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -439,6 +444,9 @@ private sealed interface RemoteImageState {
 @Composable
 fun TypingIndicator(modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "dots")
+    // Liv: border spins pill colors (cyan/violet) around bubble while
+    // thinking; stops when done (indicator leaves composition).
+    val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), "borderSpin")
     val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
 
     Box(
@@ -450,7 +458,15 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
                 .widthIn(max = 68.dp)
                 .clip(shape)
                 .background(CosmicColors.cardElevated.copy(alpha = 0.94f))
-                .border(1.dp, Brush.linearGradient(listOf(BubbleViolet, BubbleCyan)), shape)
+                .drawBehind {
+                    rotate(spin) {
+                        drawRoundRect(
+                            brush = Brush.sweepGradient(listOf(BubbleCyan, BubbleViolet, Color.White, BubbleCyan), center = Offset(size.width / 2f, size.height / 2f)),
+                            cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                }
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -467,11 +483,7 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
                             .offset(y = (-5f * bounce).dp)
                             .size(8.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(BubbleCyan, BubbleViolet)
-                                )
-                            )
+.background(Color(0xFF8A8F98)) // Liv: normal gray dots
                     )
                 }
             }

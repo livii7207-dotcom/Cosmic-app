@@ -75,6 +75,7 @@ fun AssistantScreen(
     startInVoiceChat: Boolean = false,
     embedded: Boolean = false,
     voiceStartSignal: Int = 0,
+    sparkleMenuSignal: Int = 0,
     contextChips: List<String> = emptyList(),
     onEmbeddedRoute: ((String) -> Unit)? = null,
     viewModel: AssistantViewModel = hiltViewModel()
@@ -603,7 +604,8 @@ fun AssistantScreen(
                     onMicClick = onMicClick,
                     isSpeaking = state.voiceState.isSpeaking,
                     isListening = state.voiceState.inputState == VoiceInputState.LISTENING,
-                    partialText = state.voiceState.recognizedText
+                    partialText = state.voiceState.recognizedText,
+                    sparkleMenuSignal = sparkleMenuSignal
                 )
             }
         }

@@ -45,9 +45,11 @@ fun InputBar(
     onFilesClick: (() -> Unit)? = null,
     onLiveCameraClick: (() -> Unit)? = null,
     onCreateDiagramClick: (() -> Unit)? = null,
-    onCreateVideoClick: (() -> Unit)? = null
+    onCreateVideoClick: (() -> Unit)? = null,
+    sparkleMenuSignal: Int = 0
 ) {
     var showSparkleMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(sparkleMenuSignal) { if (sparkleMenuSignal > 0) showSparkleMenu = true }
     val t = rememberInfiniteTransition(label = "input_glow")
 
     val micPulse = t.animateFloat(
@@ -87,7 +89,7 @@ fun InputBar(
                     enabled = !isLoading
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AutoAwesome,
+                        imageVector = Icons.Default.Add,
                         contentDescription = "Send photos, videos or files, live camera, create diagram or video",
                         tint = Color.White,
                         modifier = Modifier.size(24.dp)

@@ -33,14 +33,15 @@ private val BACKDROP_STARS: List<BackdropStar> = run {
         seed = seed * 6364136223846793005L + 1442695040888963407L
         return ((seed ushr 33) % 10000L) / 10000f
     }
-    List(220) {
+    List(550) {
         val x = next()
         val y = next()
         val bright = next()
-        val radius = if (bright > 0.94f) {
-            1.35f + next() * 0.8f
-        } else {
-            0.55f + next() * 0.8f
+        val radius = when {
+            bright > 0.97f -> 1.9f + next() * 1.1f
+            bright > 0.90f -> 1.25f + next() * 0.8f
+            bright > 0.55f -> 0.75f + next() * 0.7f
+            else -> 0.38f + next() * 0.5f
         }
         val phase = next() * 6.283185f
         val speed = 0.6f + next() * 0.9f
@@ -60,7 +61,7 @@ fun CosmicBackdrop(motionOn: Boolean, modifier: Modifier = Modifier) {
 
     // Continuity: phase comes from the device clock, not from when this
     // composable entered. Splash -> Legal -> Home and every floating slab
-    // therefore show the same 220 seeded stars in the same place, with no
+    // therefore show the same 550 seeded stars in the same place, with no
     // restart jump. The clock state is read only inside Canvas (draw
     // phase), so twinkle/drift never recompose the screen. Reduced motion
     // (motionOn=false) leaves a static seeded field.

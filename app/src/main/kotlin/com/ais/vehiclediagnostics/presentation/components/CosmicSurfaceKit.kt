@@ -36,7 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -129,9 +129,9 @@ fun Modifier.brushedMetalGlass(
     )
     val diagonalSheen = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.05f),
+            Color.White.copy(alpha = 0.11f),
             Color.Transparent,
-            accentColor.copy(alpha = 0.04f),
+            accentColor.copy(alpha = 0.09f),
             Color.Transparent
         ),
         start = Offset(0f, 0f),
@@ -157,7 +157,7 @@ fun Modifier.brushedMetalGlass(
         var y = grainStep
         var idx = 0
         while (y < size.height) {
-            val alpha = if (idx % 3 == 0) 0.045f else 0.02f
+            val alpha = if (idx % 3 == 0) 0.075f else 0.035f
             drawLine(
                 color = Color.White.copy(alpha = alpha),
                 start = Offset(1f, y),
@@ -170,7 +170,7 @@ fun Modifier.brushedMetalGlass(
         drawRoundRect(brush = diagonalSheen, cornerRadius = r)
         // Soft accent halo just outside the crisp rim.
         drawRoundRect(
-            color = accentColor.copy(alpha = 0.20f),
+            color = accentColor.copy(alpha = 0.32f),
             cornerRadius = r,
             style = Stroke(width = 3.5.dp.toPx())
         )
@@ -202,19 +202,19 @@ fun Modifier.metalGlassPill(glowBoost: Float = 1f): Modifier = this.drawWithCach
     // Smoked graphite metal-glass: translucent, lighter top-left.
     val baseFill = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF1C222E).copy(alpha = 0.67f),
-            Color(0xFF0C1018).copy(alpha = 0.74f),
-            Color(0xFF05070B).copy(alpha = 0.81f)
+            Color(0xFF1C222E).copy(alpha = 0.32f),
+            Color(0xFF0C1018).copy(alpha = 0.40f),
+            Color(0xFF05070B).copy(alpha = 0.48f)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)
     )
     val diagonalSheen = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.17f),
+            Color.White.copy(alpha = 0.24f),
             Color.Transparent,
-            cyan.copy(alpha = 0.10f),
-            violet.copy(alpha = 0.12f),
+            cyan.copy(alpha = 0.16f),
+            violet.copy(alpha = 0.18f),
             Color.Transparent
         ),
         start = Offset(0f, 0f),
@@ -244,9 +244,9 @@ fun Modifier.metalGlassPill(glowBoost: Float = 1f): Modifier = this.drawWithCach
     onDrawBehind {
         // Glowing border halo: layered strokes fading outward,
         // cyan on the left melting into violet on the right.
-        drawRoundRect(brush = glowBrush(0.10f), cornerRadius = r, style = Stroke(width = 8.dp.toPx()))
-        drawRoundRect(brush = glowBrush(0.17f), cornerRadius = r, style = Stroke(width = 5.dp.toPx()))
-        drawRoundRect(brush = glowBrush(0.26f), cornerRadius = r, style = Stroke(width = 3.dp.toPx()))
+        drawRoundRect(brush = glowBrush(0.16f), cornerRadius = r, style = Stroke(width = 10.dp.toPx()))
+        drawRoundRect(brush = glowBrush(0.26f), cornerRadius = r, style = Stroke(width = 6.dp.toPx()))
+        drawRoundRect(brush = glowBrush(0.40f), cornerRadius = r, style = Stroke(width = 3.5.dp.toPx()))
         // Metal-glass body.
         drawRoundRect(brush = baseFill, cornerRadius = r)
         clipPath(pillPath) {
@@ -268,7 +268,7 @@ fun Modifier.metalGlassPill(glowBoost: Float = 1f): Modifier = this.drawWithCach
             drawRect(brush = topGlass)
         }
         // Crisp glowing rim + inner glass hairline.
-        drawRoundRect(brush = rimBrush, cornerRadius = r, style = Stroke(width = 1.5.dp.toPx()))
+        drawRoundRect(brush = rimBrush, cornerRadius = r, style = Stroke(width = 2.dp.toPx()))
         drawRoundRect(
             color = Color.White.copy(alpha = 0.20f),
             topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
@@ -568,6 +568,7 @@ fun SlimOrbitalGaugeArc(
 fun AutomotiveIntelCapsule(
     onClick: () -> Unit,
     onMicClick: () -> Unit,
+    onPlusClick: (() -> Unit)? = null,
     onSwipeUp: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -600,12 +601,19 @@ fun AutomotiveIntelCapsule(
             .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = Icons.Default.AutoAwesome,
-            contentDescription = null,
-            tint = CosmicTokens.AccentViolet,
-            modifier = Modifier.size(22.dp)
-        )
+        // Liv: left + menu pulls up existing sparkle functions.
+        Box(
+            modifier = Modifier.size(36.dp).clip(CircleShape)
+                .pressClickable { (onPlusClick ?: onClick)() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "Functions menu",
+                tint = Color(0xFF22D3EE),
+                modifier = Modifier.size(26.dp).graphicsLayer { shadowElevation = 16f; ambientShadowColor = Color(0xFF22D3EE); spotShadowColor = Color(0xFF8B5CF6) }
+            )
+        }
         Spacer(Modifier.width(10.dp))
         Text(
             text = label,
@@ -626,8 +634,8 @@ fun AutomotiveIntelCapsule(
             Icon(
                 imageVector = Icons.Default.Mic,
                 contentDescription = "Voice prompt",
-                tint = Color(0xFFCBD5E1),
-                modifier = Modifier.size(22.dp)
+                tint = Color(0xFFA78BFA),
+                modifier = Modifier.size(22.dp).graphicsLayer { shadowElevation = 12f; ambientShadowColor = Color(0xFF8B5CF6); spotShadowColor = Color(0xFF22D3EE) }
             )
         }
         Spacer(Modifier.width(4.dp))
