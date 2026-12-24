@@ -16,13 +16,14 @@ class AISApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // First: record any crash so Settings can show it next launch.
-        CrashCapture.install(this)
+        runCatching { CrashCapture.install(this) }
         // Verified key procedures (starts empty; golden-vector gated).
         runCatching {
             assets.open(VerifiedProcedureStore.ASSET_NAME).bufferedReader()
                 .use { VerifiedProcedureStore.installFromJson(it.readText()) }
         }
         // Trips record themselves while the app is open and connected.
-        tripTracker.start()
+        // A trip-recorder hiccup must never stop the app opening.
+        runCatching { tripTracker.start() }
     }
 }

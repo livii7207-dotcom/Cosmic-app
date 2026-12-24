@@ -14,7 +14,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 class SplashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Install the splash screen before calling super.onCreate()
-        val splashScreen = installSplashScreen()
+        // Splash styling must never block opening the app.
+        runCatching { installSplashScreen() }
         
         super.onCreate(savedInstanceState)
         

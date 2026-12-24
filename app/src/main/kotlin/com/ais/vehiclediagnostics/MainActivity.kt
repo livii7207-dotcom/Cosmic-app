@@ -63,8 +63,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        outdoorMode.enabled = localStore.outdoorAutoEnabled()
-        outdoorMode.start()
+        // Outdoor-mode sensor/settings must never block opening.
+        runCatching {
+            outdoorMode.enabled = localStore.outdoorAutoEnabled()
+            outdoorMode.start()
+        }
     }
 
     override fun onPause() {
