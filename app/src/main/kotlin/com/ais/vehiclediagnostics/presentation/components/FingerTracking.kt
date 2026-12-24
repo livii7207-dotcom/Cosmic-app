@@ -10,6 +10,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Finger-tracked float: drags write the value synchronously in the
@@ -167,4 +168,44 @@ fun Modifier.cosmicFingerTransform(
             }
         }
     }
+}
+
+
+/**
+ * Chooses a carousel landing card from both the finger's release position
+ * and its release velocity. Slow releases prioritize precision; faster
+ * flicks project further and are capped to keep the carousel controllable.
+ * Velocity is in physical px/s and stepPx is one card's spacing in px.
+ */
+internal fun resolveCarouselSettleTarget(
+    position: Float,
+    fingerVelocityPxPerSecond: Float,
+    stepPx: Float
+): Float {
+    if (!stepPx.isFinite() || stepPx <= 0f || !fingerVelocityPxPerSecond.isFinite()) {
+        return position.roundToInt().toFloat()
+    }
+
+    // Carousel position moves opposite the finger: a leftward flick advances.
+    val cardsPerSecond = -fingerVelocityPxPerSecond / stepPx
+    val speedInCards = kotlin.math.abs(cardsPerSecond)
+    if (speedInCards < 0.75f) return position.roundToInt().toFloat()
+
+    // Normalize by card spacing so the same gesture feels consistent on
+    // dense phones, tablets, and foldables with different card dimensions.
+    val projectionSeconds = if (speedInCards < 2.2f) 0.18f else 0.42f
+    val projected = position + cardsPerSecond * projectionSeconds
+    val nearest = position.roundToInt().toFloat()
+    val direction = if (cardsPerSecond >= 0f) 1f else -1f
+    val candidate = projected.roundToInt().toFloat()
+
+    // Advance to the next card in the flick direction, not the card after
+    // the already-crossed midpoint when the finger is near a boundary.
+    val directionalMinimum = if (direction > 0f) kotlin.math.floor(position) + 1f
+        else kotlin.math.ceil(position) - 1f
+    val resolved = if (direction > 0f) maxOf(candidate, directionalMinimum)
+        else minOf(candidate, directionalMinimum)
+
+    // Cap a single flick at three cards; repeated flicks remain unrestricted.
+    return resolved.coerceIn(nearest - 3f, nearest + 3f)
 }

@@ -113,6 +113,7 @@ import com.ais.vehiclediagnostics.presentation.components.CosmicBackdrop
 import com.ais.vehiclediagnostics.presentation.components.CosmicFeedback
 import com.ais.vehiclediagnostics.presentation.components.FingerFloat
 import com.ais.vehiclediagnostics.presentation.components.cosmicFingerDrag
+import com.ais.vehiclediagnostics.presentation.components.resolveCarouselSettleTarget
 import com.ais.vehiclediagnostics.presentation.components.LocalEmbeddedModule
 import com.ais.vehiclediagnostics.presentation.components.SlimOrbitalGaugeArc
 import com.ais.vehiclediagnostics.presentation.components.SpatialFloatingCard
@@ -696,17 +697,21 @@ fun DashboardScreen(
                                     carouselPos.snapTo(dragStartPos - totalPx / stepPx)
                                 },
                                 onDragEnd = { vx ->
-                                    // Settle with the finger's real
-                                    // velocity so a flick continues
-                                    // smoothly into the spring.
-                                    val momentum = (-vx / 5200f).coerceIn(-0.65f, 0.65f)
-                                    val target = (carouselPos.value + momentum).roundToInt().toFloat()
+                                    // Landing behavior is velocity-sensitive:
+                                    // slow releases choose the nearest card;
+                                    // medium flicks advance one; fast flicks
+                                    // project momentum up to three cards.
+                                    val target = resolveCarouselSettleTarget(
+                                        position = carouselPos.value,
+                                        fingerVelocityPxPerSecond = vx,
+                                        stepPx = stepPx
+                                    )
                                     scope.launch {
                                         try {
                                             carouselPos.animateTo(
                                                 targetValue = target,
                                                 animationSpec = spring(dampingRatio = 0.86f, stiffness = 210f),
-                                                initialVelocity = (-vx / stepPx).coerceIn(-6f, 6f)
+                                                initialVelocity = (-vx / stepPx).coerceIn(-7f, 7f)
                                             )
                                         } finally {
                                             carouselScrolling = false
@@ -1390,7 +1395,13 @@ private fun CoverCard(
             if (ep > 0.02f) {
                 BoxWithConstraints(
                     Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
-                        .graphicsLayer { alpha = ((ep - 0.02f) / 0.55f).coerceIn(0f, 1f) }
+                        .graphicsLayer {
+                            val reveal = ((ep - 0.02f) / 0.55f).coerceIn(0f, 1f)
+                            alpha = reveal
+                            // Feature content rises gently into the card as
+                            // it expands, then reverses naturally on collapse.
+                            translationY = (1f - reveal) * 20.dp.toPx()
+                        }
                 ) {
                     val scale = if (contentWidth.value > 0f) (maxWidth / contentWidth).coerceIn(0.05f, 1f) else 1f
                     Box(

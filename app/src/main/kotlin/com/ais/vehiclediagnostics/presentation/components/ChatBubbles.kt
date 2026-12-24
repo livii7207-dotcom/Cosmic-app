@@ -1,6 +1,10 @@
 package com.ais.vehiclediagnostics.presentation.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -79,17 +83,24 @@ fun ChatHistory(
         // Only a reply that arrives while the screen is open streams
         // in; history shown on entry is already complete.
         val initialNewest = remember { messages.maxOfOrNull { it.timestamp } }
+        // Snapshot IDs present when this chat history first appears. Only
+        // newly-arriving messages get the directional entrance; opening an
+        // old conversation does not animate every historical bubble.
+        val initialMessageIds = remember { messages.mapTo(mutableSetOf()) { it.id } }
+        val displayMessages = remember(messages) { messages.asReversed().distinctBy { it.id } }
         val newestAssistant = messages.lastOrNull { it.role == MessageRole.ASSISTANT }
         val streamingTimestamp = newestAssistant
             ?.takeIf { initialNewest == null || it.timestamp > initialNewest }
             ?.timestamp
         val listState = rememberLazyListState()
         val scope = rememberCoroutineScope()
+        val showScrollToLatest by remember(listState) {
+            derivedStateOf { listState.firstVisibleItemIndex > 2 }
+        }
         // Search jump: reversed list, newest first.
         LaunchedEffect(focusMessageId, messages.size) {
             val id = focusMessageId ?: return@LaunchedEffect
-            val reversed = messages.reversed().distinctBy { it.id }
-            val idx = reversed.indexOfFirst { it.id == id }
+            val idx = displayMessages.indexOfFirst { it.id == id }
             if (idx >= 0) listState.animateScrollToItem(idx)
         }
         Box(modifier = modifier.fillMaxSize()) {
@@ -107,26 +118,54 @@ fun ChatHistory(
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(messages.reversed().distinctBy { it.id }, key = { it.id }) { message ->
-                ChatBubble(
-                    message = message,
-                    onOrionAction = onOrionAction,
-                    isSpeakingThis = isSpeaking && speakingMessageId == message.id,
-                    onListen = { onListen(message) },
-                    onSave = { onSave(message) },
-                    onRetry = onRetry,
-                    streamText = message.timestamp == streamingTimestamp,
-                    highlightQuery = highlightQuery,
-                    focused = message.id == focusMessageId,
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = tween(280, easing = EaseOutCubic),
-                        placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
+            items(displayMessages, key = { it.id }) { message ->
+                val isNewMessage = message.id !in initialMessageIds
+                if (isNewMessage) {
+                    AnimatedVisibility(
+                        visible = true,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(280, easing = EaseOutCubic),
+                            placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
+                        ),
+                        enter = fadeIn(tween(240, easing = EaseOutCubic)) +
+                            slideInHorizontally(
+                                animationSpec = tween(280, easing = EaseOutCubic),
+                                initialOffsetX = { fullWidth -> if (message.role == MessageRole.USER) fullWidth / 7 else -fullWidth / 7 }
+                            )
+                    ) {
+                        ChatBubble(
+                            message = message,
+                            onOrionAction = onOrionAction,
+                            isSpeakingThis = isSpeaking && speakingMessageId == message.id,
+                            onListen = { onListen(message) },
+                            onSave = { onSave(message) },
+                            onRetry = onRetry,
+                            streamText = message.timestamp == streamingTimestamp,
+                            highlightQuery = highlightQuery,
+                            focused = message.id == focusMessageId
+                        )
+                    }
+                } else {
+                    ChatBubble(
+                        message = message,
+                        onOrionAction = onOrionAction,
+                        isSpeakingThis = isSpeaking && speakingMessageId == message.id,
+                        onListen = { onListen(message) },
+                        onSave = { onSave(message) },
+                        onRetry = onRetry,
+                        streamText = message.timestamp == streamingTimestamp,
+                        highlightQuery = highlightQuery,
+                        focused = message.id == focusMessageId,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(280, easing = EaseOutCubic),
+                            placementSpec = spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)
+                        )
                     )
-                )
+                }
             }
         }
         // Scroll-to-bottom arrow when scrolled up into history.
-        if (listState.firstVisibleItemIndex > 2) {
+        if (showScrollToLatest) {
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp).size(48.dp).clip(CircleShape)
                     .background(CosmicColors.cardElevated.copy(alpha = 0.95f))
@@ -234,36 +273,36 @@ fun ChatBubble(
                 if (streamComplete) {
                     message.imageUrls.forEach { imageUrl ->
                         Spacer(Modifier.height(10.dp))
-                        RemoteImageBubble(imageUrl = imageUrl)
+                        MediaReveal { RemoteImageBubble(imageUrl = imageUrl) }
                     }
                     message.videoUrls.forEach { videoUrl ->
                         Spacer(Modifier.height(10.dp))
-                        RemoteVideoBubble(videoUrl = videoUrl)
+                        MediaReveal { RemoteVideoBubble(videoUrl = videoUrl) }
                     }
                 }
                 if (streamComplete) {
                     message.attachments.forEach { attachment ->
                         Spacer(Modifier.height(10.dp))
-                        AttachmentView(attachment)
+                        MediaReveal { AttachmentView(attachment) }
                     }
                 }
                 if (!isUser && streamComplete) {
                     // Structured cards: what ORION is doing / found.
                     message.capturedImageBase64?.let { frame ->
                         Spacer(Modifier.height(10.dp))
-                        CapturedFrameView(frame, message.pins)
+                        MediaReveal { CapturedFrameView(frame, message.pins) }
                     }
                     message.cards.forEach { card ->
                         Spacer(Modifier.height(10.dp))
-                        OrionCardView(card)
+                        MediaReveal { OrionCardView(card) }
                     }
                     if (message.actions.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
-                        OrionActionRow(message.actions, onOrionAction)
+                        MediaReveal { OrionActionRow(message.actions, onOrionAction) }
                     }
                     CarVisualDetector.detect(message.content)?.let { visual ->
                         Spacer(Modifier.height(10.dp))
-                        CarVisualCard(visual)
+                        MediaReveal { CarVisualCard(visual) }
                     }
                     if (message.content.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -291,6 +330,19 @@ fun ChatBubble(
                 }
             }
         }
+    }
+}
+
+
+/** Stagger-friendly reveal for rich chat content (images, clips, diagrams and cards). */
+@Composable
+private fun MediaReveal(content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = true,
+        enter = fadeIn(tween(260, easing = EaseOutCubic)) +
+            expandVertically(animationSpec = tween(300, easing = EaseOutCubic))
+    ) {
+        content()
     }
 }
 
@@ -434,6 +486,7 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
 @Composable
 private fun RemoteVideoBubble(videoUrl: String) {
     var playing by remember(videoUrl) { mutableStateOf(true) }
+    val playingState = rememberUpdatedState(playing)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -451,7 +504,7 @@ private fun RemoteVideoBubble(videoUrl: String) {
                     setOnPreparedListener { player ->
                         player.isLooping = true
                         player.setVolume(0f, 0f)
-                        start()
+                        if (playingState.value) start() else pause()
                     }
                 }
             },
@@ -575,6 +628,7 @@ private fun AttachmentView(
         }
         com.ais.vehiclediagnostics.data.ai.OrionAttachmentKind.VIDEO -> {
             var playing by remember(attachment.id) { mutableStateOf(false) }
+            val playingState = rememberUpdatedState(playing)
             Box(
                 Modifier.fillMaxWidth().height(220.dp)
                     .clip(RoundedCornerShape(12.dp))
@@ -586,7 +640,10 @@ private fun AttachmentView(
                     factory = { ctx ->
                         VideoView(ctx).apply {
                             setVideoPath(attachment.path)
-                            setOnPreparedListener { it.isLooping = true }
+                            setOnPreparedListener {
+                                it.isLooping = true
+                                if (playingState.value) start() else pause()
+                            }
                         }
                     },
                     update = { view ->
