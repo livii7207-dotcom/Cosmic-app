@@ -16,7 +16,37 @@ workflows:
     scripts:
       - name: Install JDK 25 (not preinstalled on Codemagic macOS)
         script: |
-          curl -sSL -o /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
+          # curl -f so an HTTP error page is never saved as the tarball
+          # (that was the "Unrecognized archive format" failure), retry
+          # transient errors, verify gzip magic + size + tar listing,
+          # and fall back to the pinned Temurin release / mirror.
+          case "$(uname -m)" in
+            arm64|aarch64) JDK_ARCH=aarch64 ;;
+            x86_64) JDK_ARCH=x64 ;;
+            *) echo "ERROR: unsupported macOS arch $(uname -m)"; exit 1 ;;
+          esac
+          JDK_FILE="OpenJDK25U-jdk_${JDK_ARCH}_mac_hotspot_25.0.5.1_2.tar.gz"
+          JDK_URLS="https://api.adoptium.net/v3/binary/latest/25/ga/mac/${JDK_ARCH}/jdk/hotspot/normal/eclipse https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/${JDK_FILE} https://mirror.csclub.uwaterloo.ca/MacPorts/mpdistfiles/openjdk25-temurin/${JDK_FILE}"
+          rm -f /tmp/jdk25.tar.gz
+          JDK_OK=0
+          for JDK_URL in $JDK_URLS; do
+            echo "Downloading JDK 25 (${JDK_ARCH}) from $JDK_URL"
+            if curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 -o /tmp/jdk25.tar.gz "$JDK_URL"; then
+              JDK_SIZE=$(stat -f%z /tmp/jdk25.tar.gz 2>/dev/null || stat -c%s /tmp/jdk25.tar.gz)
+              JDK_MAGIC=$(head -c 2 /tmp/jdk25.tar.gz | od -An -tx1 | tr -d ' \n')
+              file /tmp/jdk25.tar.gz || true
+              echo "JDK download: ${JDK_SIZE} bytes, magic ${JDK_MAGIC} (gzip is 1f8b)"
+              if [ "$JDK_SIZE" -gt 50000000 ] && [ "$JDK_MAGIC" = "1f8b" ] && tar tzf /tmp/jdk25.tar.gz > /dev/null 2>&1; then
+                JDK_OK=1
+                break
+              fi
+              echo "Not a valid JDK gzip tarball, trying next source"
+            else
+              echo "Download failed, trying next source"
+            fi
+            rm -f /tmp/jdk25.tar.gz
+          done
+          if [ "$JDK_OK" != "1" ]; then echo "ERROR: JDK 25 download failed from all sources"; exit 1; fi
           rm -rf /tmp/jdk25 /tmp/jdk25-home && mkdir -p /tmp/jdk25
           tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25
           JAVA_BIN="$(find /tmp/jdk25 -type f -path '*/bin/java' | head -n 1)"
@@ -65,7 +95,37 @@ workflows:
     scripts:
       - name: Install JDK 25 (not preinstalled on Codemagic macOS)
         script: |
-          curl -sSL -o /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/mac/aarch64/jdk/hotspot/normal/eclipse"
+          # curl -f so an HTTP error page is never saved as the tarball
+          # (that was the "Unrecognized archive format" failure), retry
+          # transient errors, verify gzip magic + size + tar listing,
+          # and fall back to the pinned Temurin release / mirror.
+          case "$(uname -m)" in
+            arm64|aarch64) JDK_ARCH=aarch64 ;;
+            x86_64) JDK_ARCH=x64 ;;
+            *) echo "ERROR: unsupported macOS arch $(uname -m)"; exit 1 ;;
+          esac
+          JDK_FILE="OpenJDK25U-jdk_${JDK_ARCH}_mac_hotspot_25.0.5.1_2.tar.gz"
+          JDK_URLS="https://api.adoptium.net/v3/binary/latest/25/ga/mac/${JDK_ARCH}/jdk/hotspot/normal/eclipse https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/${JDK_FILE} https://mirror.csclub.uwaterloo.ca/MacPorts/mpdistfiles/openjdk25-temurin/${JDK_FILE}"
+          rm -f /tmp/jdk25.tar.gz
+          JDK_OK=0
+          for JDK_URL in $JDK_URLS; do
+            echo "Downloading JDK 25 (${JDK_ARCH}) from $JDK_URL"
+            if curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 -o /tmp/jdk25.tar.gz "$JDK_URL"; then
+              JDK_SIZE=$(stat -f%z /tmp/jdk25.tar.gz 2>/dev/null || stat -c%s /tmp/jdk25.tar.gz)
+              JDK_MAGIC=$(head -c 2 /tmp/jdk25.tar.gz | od -An -tx1 | tr -d ' \n')
+              file /tmp/jdk25.tar.gz || true
+              echo "JDK download: ${JDK_SIZE} bytes, magic ${JDK_MAGIC} (gzip is 1f8b)"
+              if [ "$JDK_SIZE" -gt 50000000 ] && [ "$JDK_MAGIC" = "1f8b" ] && tar tzf /tmp/jdk25.tar.gz > /dev/null 2>&1; then
+                JDK_OK=1
+                break
+              fi
+              echo "Not a valid JDK gzip tarball, trying next source"
+            else
+              echo "Download failed, trying next source"
+            fi
+            rm -f /tmp/jdk25.tar.gz
+          done
+          if [ "$JDK_OK" != "1" ]; then echo "ERROR: JDK 25 download failed from all sources"; exit 1; fi
           rm -rf /tmp/jdk25 /tmp/jdk25-home && mkdir -p /tmp/jdk25
           tar xzf /tmp/jdk25.tar.gz -C /tmp/jdk25
           JAVA_BIN="$(find /tmp/jdk25 -type f -path '*/bin/java' | head -n 1)"
