@@ -123,16 +123,39 @@ object VaultCrypto {
     fun readEncryptedPref(prefs: SharedPreferences, key: String): String? {
         val raw = prefs.getString(key, null) ?: return null
         if (isEncryptedText(raw)) return decryptText(raw)
-        encryptTextOrNull(raw)?.let { prefs.edit().putString(key, it).apply() }
-        return raw
+        val enc = encryptTextOrNull(raw)
+        // Fail closed: plaintext sensitive data is never left behind
+        // or returned if Keystore encryption is unavailable.
+        val editor = prefs.edit()
+        if (enc == null) editor.remove(key) else editor.putString(key, enc)
+        return if (editor.commit() && enc != null) raw else null
     }
 
-    /** Write a sensitive preference encrypted. False = Keystore failed, nothing written. */
+    /**
+     * Eagerly migrate sensitive preferences before any feature reads
+     * them. Plaintext is replaced synchronously; if encryption fails,
+     * plaintext is removed rather than retained as a fallback.
+     */
+    fun migrateEncryptedPrefs(prefs: SharedPreferences, keys: Collection<String>) {
+        val editor = prefs.edit()
+        var changed = false
+        for (key in keys) {
+            val raw = prefs.getString(key, null) ?: continue
+            if (isEncryptedText(raw)) continue
+            val enc = encryptTextOrNull(raw)
+            if (enc == null) editor.remove(key) else editor.putString(key, enc)
+            changed = true
+        }
+        if (changed) editor.commit()
+    }
+
+    /** Write a sensitive preference encrypted. False = Keystore failed; plaintext is removed, never written. */
     fun writeEncryptedPref(prefs: SharedPreferences, key: String, value: String?): Boolean {
-        if (value == null) { prefs.edit().remove(key).apply(); return true }
-        val enc = encryptTextOrNull(value) ?: return false
-        prefs.edit().putString(key, enc).apply()
-        return true
+        if (value == null) return prefs.edit().remove(key).commit()
+        val enc = encryptTextOrNull(value)
+        val editor = prefs.edit()
+        if (enc == null) editor.remove(key) else editor.putString(key, enc)
+        return editor.commit() && enc != null
     }
 
     private fun isEncryptedBytes(bytes: ByteArray): Boolean =

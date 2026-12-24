@@ -51,11 +51,19 @@ class SupabaseClient @Inject constructor(
     // Session tokens / user id / email encrypted at rest
     // (AES-256-GCM, Android Keystore); legacy plaintext migrates
     // on first read. Expiry timestamp is not sensitive.
+    init {
+        // Protect login tokens immediately, including a refresh token
+        // that might not be read until the access token expires.
+        VaultCrypto.migrateEncryptedPrefs(
+            prefs,
+            listOf(KEY_ACCESS, KEY_REFRESH, KEY_USER_ID, KEY_EMAIL)
+        )
+    }
+
     private fun readSecret(key: String): String? =
         VaultCrypto.readEncryptedPref(prefs, key)
-    private fun writeSecret(key: String, value: String) {
+    private fun writeSecret(key: String, value: String): Boolean =
         VaultCrypto.writeEncryptedPref(prefs, key, value)
-    }
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -258,11 +266,18 @@ class SupabaseClient @Inject constructor(
         }
         val expiresAt = json.optLong("expires_at", 0L).takeIf { it > 0 }
             ?: (System.currentTimeMillis() / 1000 + json.optLong("expires_in", 3600L))
-        prefs.edit().putLong(KEY_EXPIRES_AT, expiresAt).apply()
-        writeSecret(KEY_ACCESS, json.optString("access_token"))
-        writeSecret(KEY_REFRESH, json.optString("refresh_token"))
-        writeSecret(KEY_USER_ID, userId)
-        writeSecret(KEY_EMAIL, user.optString("email"))
+        val stored = listOf(
+            writeSecret(KEY_ACCESS, json.optString("access_token")),
+            writeSecret(KEY_REFRESH, json.optString("refresh_token")),
+            writeSecret(KEY_USER_ID, userId),
+            writeSecret(KEY_EMAIL, user.optString("email"))
+        ).all { it }
+        check(stored) {
+            // Never retain a partial or plaintext login session.
+            prefs.edit().clear().commit()
+            "Could not securely store the Cosmic session"
+        }
+        prefs.edit().putLong(KEY_EXPIRES_AT, expiresAt).commit()
         return Session(userId, user.optString("email"))
     }
 
