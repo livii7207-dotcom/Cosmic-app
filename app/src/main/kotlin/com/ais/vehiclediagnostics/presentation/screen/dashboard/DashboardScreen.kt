@@ -670,12 +670,12 @@ fun DashboardScreen(
                 // space stops feeling awkward — still breathing room
                 // and side cards peeking, not a wall of card.
                 // Liv: same shape, a tiny bit bigger both ways.
-                val homeCardW = (maxWidth * if (isWide) 0.46f else 0.68f)
+                val homeCardW = (maxWidth * if (isWide) 0.40f else 0.54f)
                     .coerceIn(248.dp, if (isWide) 460.dp else 380.dp)
-                val homeCardH = homeCardW * 1.18f
+                val homeCardH = homeCardW * 1.34f
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = homeCardW * 0.88f
+                val homeStep = homeCardW * 0.78f
                 val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -761,9 +761,9 @@ fun DashboardScreen(
                                     // flat, side cards more angled),
                                     // so side reflections match their cards
                                     // on the same glossy floor.
-                                    rotationY = (reflOffset * 44f).coerceIn(-48f, 48f)
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (reflOffset < 0f) 1f else 0f, 0.5f)
-                                    cameraDistance = size.width * 1.35f
+                                    rotationY = coverFlowRotationY(reflOffset)
+                                    transformOrigin = coverFlowTransformOrigin(reflOffset)
+                                    cameraDistance = 12f * density
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
                                     scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
                                     val sideFade = ((1.6f - reflAbs) / 0.6f).coerceIn(0f, 1f)
@@ -867,21 +867,25 @@ fun DashboardScreen(
                                     scaleY = arrival * sideShrink * predictiveShrink * depthScale * (1f - 0.07f * absOff.coerceIn(0f, 1f) * (1f - ep))
                                     val sideFade = ((1.6f - absOff) / 0.6f).coerceIn(0f, 1f)
                                     alpha = if (ep > 0.01f) homeArrival else sideFade * homeArrival
-                                    // Liv GIF coverflow: side card FACE turns
-                                    // toward the centred card — inner edge
-                                    // forward/taller, outer edge back/shorter,
-                                    // top slopes down outward. Left card
-                                    // (offset<0) gets -rotationY so its inner
-                                    // edge comes forward; right card +rotationY.
-                                    // Camera at 0.9x card width: strong
-                                    // perspective, inner edge visibly taller
-                                    // than outer (Liv GIF), never flat.
+                                    // ROOT CAUSE (Liv screenshot 2026-12-24):
+                                    // Android rotationY positive brings the
+                                    // RIGHT edge toward the viewer (opposite
+                                    // CSS). Old code gave left card -44deg,
+                                    // pushing its inner edge AWAY — faces
+                                    // turned outward, trapezoid clip fought
+                                    // rotation, net flat. Correct: left card
+                                    // (offset<0) +rotationY, right card
+                                    // -rotationY, i.e. rotationY=-offset*44.
+                                    // Centre origin (not inner hinge, which
+                                    // hid inner edge behind centre card);
+                                    // card 54% width + step 0.78 so side
+                                    // cards are visible faces, not slivers.
                                     // No ghost top: side cards sit lower
                                     // (14dp) and shorter vertically (7%)
                                     // so the rotated trapezoid top stays
                                     // below the centre card's top edge,
                                     // and shadow only on centre/expanded.
-                                    rotationY = (offset * 44f).coerceIn(-48f, 48f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 1.35f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    rotationY = coverFlowRotationY(offset) * (1f - ep); transformOrigin = coverFlowTransformOrigin(offset); cameraDistance = 12f * density; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                 }
                         ) {
                             CompositionLocalProvider(LocalEmbeddedModule provides true) {
@@ -1146,9 +1150,42 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
  * turned in 3D. Centre/expanded card is a plain rounded rectangle.
  * side: signed carousel offset (-1 left, 0 centre, +1 right).
  */
+/**
+ * Cover Flow facing, verified per side (Android rotationY positive =
+ * RIGHT edge toward viewer, opposite CSS - proven by Liv screenshot
+ * 2026-12-24 where old offset*44 sloped side tops down toward centre):
+ *  - left card  (offset<0): inner edge is its RIGHT edge, needs
+ *    POSITIVE rotationY to bring inner edge forward/taller.
+ *  - right card (offset>0): inner edge is its LEFT edge, needs
+ *    NEGATIVE rotationY to bring inner edge forward/taller.
+ *  - centre (offset=0): 0deg, flat, dominant.
+ * Continuous with finger offset, clamped 48deg.
+ */
+private fun coverFlowRotationY(offset: Float): Float = when {
+    offset < 0f -> (-offset * 48f).coerceIn(0f, 48f)
+    offset > 0f -> (-offset * 48f).coerceIn(-48f, 0f)
+    else -> 0f
+}
+
+/**
+ * Liv table, explicit per side (offset<0 = left, verified:
+ * translationX = offset * stepPx):
+ *  - centre: TransformOrigin(0.5f, 0.5f), rotationY 0
+ *  - left:   TransformOrigin(1f, 0.5f) right/inner edge, +rotationY
+ *  - right:  TransformOrigin(0f, 0.5f) left/inner edge, -rotationY
+ * Reflection uses this same calculation. cameraDistance = 12*density
+ * at both call sites (old size.width*1.35 was ~100x Compose default 8,
+ * near-orthographic, which is why rotation read flat).
+ */
+private fun coverFlowTransformOrigin(offset: Float): androidx.compose.ui.graphics.TransformOrigin = when {
+    offset < -0.01f -> androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+    offset > 0.01f -> androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+    else -> androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+}
+
 private fun trapezoidPath(size: Size, side: Float, cornerPx: Float): Path {
     val amount = abs(side).coerceIn(0f, 1f)
-    val slant = size.height * 0.15f * amount
+    val slant = size.height * 0.07f * amount
     val topL = if (side < 0f) slant else 0f
     val topR = if (side > 0f) slant else 0f
     val r = cornerPx
