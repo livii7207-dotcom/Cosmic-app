@@ -72,6 +72,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -887,6 +889,25 @@ fun DashboardScreen(
                                     // and shadow only on centre/expanded.
                                     rotationY = coverFlowRotationY(offset) * (1f - ep); transformOrigin = coverFlowTransformOrigin(offset); cameraDistance = 12f * density; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                 }
+                                .then(
+                                    run {
+                                        // Liv: blur ONLY part of side card behind centre,
+                                        // progressive increasing toward centre overlap.
+                                        // Left card: sharp outer(left) -> blurred inner(right).
+                                        // Right card: blurred inner(left) -> sharp outer(right).
+                                        val off = wrappedOffset(idx, carouselPos.value, count)
+                                        val maxR = 10f * abs(off).coerceIn(0f, 1f) * (1f - ep) * (1f - p)
+                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
+                                            Modifier.blur {
+                                                blurRadiusSpec = if (off < 0f) {
+                                                    BlurRadiusSpec.horizontalGradient(startRadius = 0.dp, endRadius = maxR.dp)
+                                                } else {
+                                                    BlurRadiusSpec.horizontalGradient(startRadius = maxR.dp, endRadius = 0.dp)
+                                                }
+                                            }
+                                        } else Modifier
+                                    }
+                                )
                         ) {
                             CompositionLocalProvider(LocalEmbeddedModule provides true) {
                                 Box(Modifier.fillMaxSize()) {
@@ -1159,11 +1180,11 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
  *  - right card (offset>0): inner edge is its LEFT edge, needs
  *    NEGATIVE rotationY to bring inner edge forward/taller.
  *  - centre (offset=0): 0deg, flat, dominant.
- * Continuous with finger offset, clamped 48deg.
+ * Continuous with finger offset, clamped 62deg (Liv: rotate more).
  */
 private fun coverFlowRotationY(offset: Float): Float = when {
-    offset < 0f -> (-offset * 48f).coerceIn(0f, 48f)
-    offset > 0f -> (-offset * 48f).coerceIn(-48f, 0f)
+    offset < 0f -> (-offset * 62f).coerceIn(0f, 62f)
+    offset > 0f -> (-offset * 62f).coerceIn(-62f, 0f)
     else -> 0f
 }
 
@@ -1238,7 +1259,7 @@ private fun CoverCard(
     val ep = expandProgress.coerceIn(0f, 1f)
     // Trapezoid slant follows carousel position, flattening to a
     // plain rounded rectangle as the card expands (centre readable).
-    val slantSide = sideOffset.coerceIn(-1.2f, 1.2f) * (1f - ep)
+    val slantSide = 0f // Liv: no trapezoid clip - rotationY angles words and border together, border never crosses title
     val cardShape = trapezoidShape(slantSide)
     val scope = rememberCoroutineScope()
     val dragY = remember { FingerFloat(0f) }
@@ -1258,6 +1279,7 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                 .fillMaxSize()
                 .clip(cardShape)
                 .background(module.glassTint)
+                .border(1.5.dp, Brush.verticalGradient(listOf(module.accent, module.accent.copy(alpha = 0.35f), module.accent)), RoundedCornerShape(14.dp))
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
         ) {
             // Shared-element icon morph: the compact card icon is the
@@ -1295,8 +1317,8 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
-                                start = if (compact) 12.dp else 18.dp, end = if (compact) 8.dp else 12.dp,
-                                top = if (compact) 8.dp else 14.dp, bottom = if (compact) 8.dp else 14.dp
+                                start = if (compact) 12.dp else 16.dp, end = if (compact) 12.dp else 16.dp,
+                                top = if (compact) 8.dp else (14 + 10 * kotlin.math.abs(sideOffset).coerceIn(0f, 1f)).dp, bottom = if (compact) 8.dp else 14.dp
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -1304,11 +1326,11 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                             text = module.title,
                             style = CosmicCardTitleStyle.copy(
                                 color = Color.White,
-                                fontSize = if (compact) 13.sp else 20.sp,
-                                lineHeight = if (compact) 15.sp else 23.sp,
+                                fontSize = if (compact) 13.sp else (20f - 4f * kotlin.math.abs(sideOffset).coerceIn(0f, 1f)).sp,
+                                lineHeight = if (compact) 15.sp else (23f - 4f * kotlin.math.abs(sideOffset).coerceIn(0f, 1f)).sp,
                                 shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
                             ),
-                            textAlign = TextAlign.Start,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
@@ -1323,15 +1345,26 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                                 // card layer, so its italics match.
                                 style = CosmicCardTitleStyle.copy(
                                     color = androidx.compose.ui.graphics.lerp(module.accent, Color.White, 0.18f),
-                                    fontSize = 13.sp,
-                                    lineHeight = 16.sp
+                                    fontSize = (13f - 2.5f * kotlin.math.abs(sideOffset).coerceIn(0f, 1f)).sp,
+                                    lineHeight = (16f - 2f * kotlin.math.abs(sideOffset).coerceIn(0f, 1f)).sp
                                 ),
-                                textAlign = TextAlign.Start,
+                                textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+                    }
+                    if (!compact) {
+                        Box(
+                            Modifier.fillMaxWidth(0.72f).height(2.dp)
+                                .background(
+                                    Brush.horizontalGradient(listOf(Color.Transparent, module.accent, Color.Transparent)),
+                                    RoundedCornerShape(1.dp)
+                                )
+                                .graphicsLayer { shadowElevation = 8f; ambientShadowColor = module.accent; spotShadowColor = module.accent }
+                        )
+                        Spacer(Modifier.height(6.dp))
                     }
                     Box(
                         Modifier
@@ -1361,7 +1394,7 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                                 rememberSharedContentState(key = "card-icon-${module.name}"),
                                 animatedVisibilityScope = this@AnimatedVisibility
                             )
-                            .graphicsLayer { val pop = if (module == HomeModule.SETTINGS) 1.25f else 1.04f; scaleX = pop; scaleY = pop; shadowElevation = 18f; ambientShadowColor = module.accent; spotShadowColor = module.accent }
+                            .graphicsLayer { blendMode = BlendMode.Screen; val pop = if (module == HomeModule.SETTINGS) 1.25f else 1.04f; scaleX = pop; scaleY = pop; shadowElevation = 18f; ambientShadowColor = module.accent; spotShadowColor = module.accent }
                     )
                 }
                 bmp != null -> Image(
@@ -1375,7 +1408,7 @@ Modifier // ghost fix: card always draws itself directly, never via recorded lay
                             rememberSharedContentState(key = "card-icon-${module.name}"),
                             animatedVisibilityScope = this@AnimatedVisibility
                         )
-                        .graphicsLayer { val pop = if (module == HomeModule.SETTINGS) 1.25f else 1.04f; scaleX = pop; scaleY = pop; shadowElevation = 18f; ambientShadowColor = module.accent; spotShadowColor = module.accent }
+                        .graphicsLayer { blendMode = BlendMode.Screen; val pop = if (module == HomeModule.SETTINGS) 1.25f else 1.04f; scaleX = pop; scaleY = pop; shadowElevation = 18f; ambientShadowColor = module.accent; spotShadowColor = module.accent }
                 )
                 else -> MinimalMetallicFallbackArt(module, Modifier.fillMaxSize())
             }
