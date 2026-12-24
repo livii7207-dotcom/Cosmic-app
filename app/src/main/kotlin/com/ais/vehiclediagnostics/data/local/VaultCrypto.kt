@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.data.local
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.content.SharedPreferences
+import android.util.Log
 import android.util.Base64
 import java.io.File
 import java.security.KeyStore
@@ -121,7 +122,15 @@ object VaultCrypto {
      * leaves the ciphertext untouched.
      */
     fun readEncryptedPref(prefs: SharedPreferences, key: String): String? {
-        val raw = prefs.getString(key, null) ?: return null
+        // Type-safe: an older build may have stored this key as a
+        // non-String; getString would throw ClassCastException and,
+        // on a startup read, crash the app before it opens.
+        val raw = try {
+            prefs.getString(key, null)
+        } catch (e: ClassCastException) {
+            Log.e("CosmicVault", "Pref $key has unexpected type; ignoring", e)
+            null
+        } ?: return null
         if (isEncryptedText(raw)) return decryptText(raw)
         val enc = encryptTextOrNull(raw)
         // Fail closed: plaintext sensitive data is never left behind
@@ -140,7 +149,12 @@ object VaultCrypto {
         val editor = prefs.edit()
         var changed = false
         for (key in keys) {
-            val raw = prefs.getString(key, null) ?: continue
+            val raw = try {
+                prefs.getString(key, null)
+            } catch (e: ClassCastException) {
+                Log.e("CosmicVault", "Pref $key has unexpected type; skipping migration", e)
+                null
+            } ?: continue
             if (isEncryptedText(raw)) continue
             val enc = encryptTextOrNull(raw)
             if (enc == null) editor.remove(key) else editor.putString(key, enc)

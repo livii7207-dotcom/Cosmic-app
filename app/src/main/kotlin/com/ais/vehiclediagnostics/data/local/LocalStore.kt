@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -150,7 +151,12 @@ class LocalStore @Inject constructor(
         mutableMapOf<String, List<Any?>>()
     )
 
-    init { runCatching { migrateSensitivePrefs() } }
+    init {
+        // Migration must never block opening: failures are logged
+        // with the full stack and the originals stay for a retry.
+        runCatching { migrateSensitivePrefs() }
+            .onFailure { Log.e("CosmicStartup", "Sensitive-pref migration failed", it) }
+    }
 
     companion object {
         private const val PREFS_NAME = "cosmic_local"
@@ -691,13 +697,25 @@ class LocalStore @Inject constructor(
         )
         for ((key, value) in prefs.all) {
             if (value !is String) continue
+            // One bad key must not abort the sweep for the rest.
+            runCatching { migrateOneSensitivePref(key, value, plainSensitive, renamePrefixes) }
+                .onFailure { Log.e("CosmicStartup", "Migration failed for pref key class ${key.substringBefore('_')}", it) }
+        }
+    }
+
+    private fun migrateOneSensitivePref(
+        key: String,
+        value: String,
+        plainSensitive: Set<String>,
+        renamePrefixes: List<String>
+    ) {
             val prefix = renamePrefixes.firstOrNull {
                 key.startsWith(it) && !key.startsWith(it + "h_")
             }
             when {
                 prefix != null -> {
                     val plain = if (VaultCrypto.isEncryptedText(value)) {
-                        VaultCrypto.decryptText(value) ?: continue
+                        VaultCrypto.decryptText(value) ?: return
                     } else value
                     val hashed = hashedKey(prefix, key.removePrefix(prefix))
                     if (VaultCrypto.writeEncryptedPref(prefs, hashed, plain)) {
@@ -710,7 +728,6 @@ class LocalStore @Inject constructor(
                         prefs.edit().putString(key, it).apply()
                     }
             }
-        }
     }
 
     // ── Helpers ──
