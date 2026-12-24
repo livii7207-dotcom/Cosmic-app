@@ -941,9 +941,9 @@ fun DashboardScreen(
                                                 blurRadiusSpec = if (backdrop > 0.05f) {
                                                     BlurRadiusSpec.uniform((14f * backdrop).dp)
                                                 } else if (off < 0f) {
-                                                    BlurRadiusSpec.horizontalGradient(startRadius = (-14f * abs(off).coerceIn(0f, 1f)).dp, endRadius = maxR.dp)
+                                                    BlurRadiusSpec.horizontalGradient(startRadius = 0.dp, endRadius = maxR.coerceAtLeast(0f).dp) // crash fix: negative blur radius throws on launch
                                                 } else {
-                                                    BlurRadiusSpec.horizontalGradient(startRadius = maxR.dp, endRadius = (-14f * abs(off).coerceIn(0f, 1f)).dp)
+                                                    BlurRadiusSpec.horizontalGradient(startRadius = maxR.coerceAtLeast(0f).dp, endRadius = 0.dp) // crash fix: negative blur radius throws on launch
                                                 }
                                             }
                                         } else Modifier
@@ -1202,7 +1202,7 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
                 }
                 Box(Modifier.fillMaxWidth(0.72f).height(2.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, module.accent, Color.Transparent)), RoundedCornerShape(1.dp)))
                 Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)) {
+                Box(Modifier.fillMaxWidth().height(faceH * 0.62f).clipToBounds().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)) {
                     val bmp = artworkBitmap
                     if (bmp != null) Image(
                         bitmap = bmp.asImageBitmap(), contentDescription = null,
@@ -1234,10 +1234,29 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
  *  - centre (offset=0): 0deg, flat, dominant.
  * Continuous with finger offset, clamped 62deg (Liv: rotate more).
  */
-private fun coverFlowRotationY(offset: Float): Float = when {
-    offset < 0f -> (-offset * 62f).coerceIn(0f, 62f)
-    offset > 0f -> (-offset * 62f).coerceIn(-62f, 0f)
-    else -> 0f
+/**
+ * Liv pager formula, adapted (no pagerState in this custom carousel):
+ *   val pageOffset = ((pagerState.currentPage - page) +
+ *       pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
+ *   val rotationY = pageOffset * 62f   // Liv: keep 62deg, not 28
+ * Here offset = wrappedOffset(idx, carouselPos, count) is the continuous
+ * signed distance page - currentPosition (-1 left, 0 centre, +1 right),
+ * so Liv's pageOffset = -offset. Left page: pageOffset +1 -> +62deg.
+ * Right page: pageOffset -1 -> -62deg. Centre: 0. Explicit per side.
+ * Call sites: graphicsLayer { rotationY = coverFlowRotationY(offset);
+ * transformOrigin = coverFlowTransformOrigin(offset);
+ * cameraDistance = 12f * density } (card and reflection).
+ */
+private fun coverFlowPageOffset(offset: Float): Float =
+    (-offset).coerceIn(-1f, 1f)
+
+private fun coverFlowRotationY(offset: Float): Float {
+    val pageOffset = coverFlowPageOffset(offset)
+    return when {
+        pageOffset > 0.01f -> (pageOffset * 62f).coerceIn(0f, 62f)   // left, +
+        pageOffset < -0.01f -> (pageOffset * 62f).coerceIn(-62f, 0f) // right, -
+        else -> pageOffset * 62f // centre, ~0
+    }
 }
 
 /**
