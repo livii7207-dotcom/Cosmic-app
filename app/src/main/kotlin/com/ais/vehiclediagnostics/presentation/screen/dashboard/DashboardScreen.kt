@@ -155,13 +155,13 @@ private enum class HomeModule(
     // rim, and reflection stay exactly as they were.
     val glassTint: Color
 ) {
-    SCAN("Vehicle Scan", "Read DTCs · Live Diagnostics", "card_vehicle_scan", Color(0xFFF59E0B), Color(0xFF2D2314)),
-    CONNECT("Connect Adapter", "Pair · Bluetooth · OBD-II", "card_connect_adapter", Color(0xFF38BDF8), Color(0xFF03070A)),
-    PROGRAM_KEY("Key Programmer", "Add · Pair · Manage Keys", "card_key_programmer", Color(0xFF8B5CF6), Color(0xFF13111B)),
-    LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "card_live_data", Color(0xFF10B981), Color(0xFF141819)),
-    VIN_SEARCH("VIN Search", "Scan Barcode · NHTSA Lookup", "card_vin_search", Color(0xFF14B8A6), Color(0xFF171B2A)),
-    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFE08A4C), Color(0xFF020314)),
-    PROFILE("Profile", "Local Garage · Credits · Sync", "card_profile", Color(0xFF7DD3FC), Color(0xFF24343E))
+    SCAN("Vehicle Scan", "Read DTCs · Live Diagnostics", "card_vehicle_scan", Color(0xFFF59E0B), Color(0xFF140E04)),
+    CONNECT("Connect Adapter", "Pair · Bluetooth · OBD-II", "card_connect_adapter", Color(0xFF38BDF8), Color(0xFF02070C)),
+    PROGRAM_KEY("Key Programmer", "Add · Pair · Manage Keys", "card_key_programmer", Color(0xFF8B5CF6), Color(0xFF0D0618)),
+    LIVE_DATA("Live Data", "RPM · Coolant · Real-time", "card_live_data", Color(0xFF10B981), Color(0xFF02120C)),
+    VIN_SEARCH("VIN Search", "Scan Barcode · NHTSA Lookup", "card_vin_search", Color(0xFF14B8A6), Color(0xFF021211)),
+    SETTINGS("Settings", "Adapter · Garage · Preferences", "card_settings", Color(0xFFE08A4C), Color(0xFF140B04)),
+    PROFILE("Profile", "Local Garage · Credits · Sync", "card_profile", Color(0xFF7DD3FC), Color(0xFF04121C))
 }
 
 private fun wrappedOffset(index: Int, position: Float, count: Int): Float {
@@ -674,7 +674,7 @@ fun DashboardScreen(
                 val homeCardH = homeCardW * 1.18f
                 val cardW = homeCardW + (120.dp - homeCardW) * p
                 val cardH = homeCardH + (dockHeight - homeCardH) * p
-                val homeStep = homeCardW * 0.74f
+                val homeStep = homeCardW * 0.80f
                 val stepPx = with(LocalDensity.current) { (homeStep + (96.dp - homeStep) * p).toPx() }
                 val backdrop = backdropProgress * (1f - p) // un-blur as ORION opens
 
@@ -743,16 +743,16 @@ fun DashboardScreen(
                         val module = modules[idx]
                         val reflOffset = wrappedOffset(idx, carouselPosQ, count)
                         val reflAbs = abs(reflOffset)
-                        if (reflAbs <= 1.85f) {
+                        if (reflAbs <= 2.25f) {
                         CoverCardReflection(
                             module = module,
                             layer = cardLayers[module],
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .offset(y = cardH / 2 + (-30.dp * (1f - p) - 8.dp * p) + 50.dp)
+                                .offset(y = cardH / 2 + (-30.dp * (1f - p) - 8.dp * p) + 86.dp)
                                 .width(cardW * 0.98f)
                                 .height(132.dp)
-                                .zIndex(4f - reflAbs)
+                                .zIndex(1f - reflAbs * 0.1f)
                                 .graphicsLayer {
                                     clip = false
                                     translationX = reflOffset * stepPx
@@ -760,12 +760,12 @@ fun DashboardScreen(
                                     // flat, side cards more angled),
                                     // so side reflections match their cards
                                     // on the same glossy floor.
-                                    rotationY = (reflOffset * 42f).coerceIn(-46f, 46f)
+                                    rotationY = (reflOffset * 34f).coerceIn(-38f, 38f)
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (reflOffset < 0f) 1f else 0f, 0.5f)
-                                    cameraDistance = size.width * 0.9f
+                                    cameraDistance = size.width * 2.2f
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
                                     scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
-                                    val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
+                                    val sideFade = ((2.25f - reflAbs) / 0.4f).coerceIn(0f, 1f)
                                     val ghostFade = if (module == (expandedModule ?: lastExpandedModule)) (1f - backdrop * 1.6f).coerceIn(0f, 1f) else 1f
                                     alpha = sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
                                 }
@@ -786,7 +786,7 @@ fun DashboardScreen(
                     val expandedH = (carouselH - 16.dp - 90.dp).coerceAtLeast(homeCardH)
                     for (idx in modules.indices) {
                         val module = modules[idx]
-                        if (abs(wrappedOffset(idx, carouselPosQ, count)) <= 1.85f || module == expandedModule) {
+                        if (abs(wrappedOffset(idx, carouselPosQ, count)) <= 2.25f || module == expandedModule) {
                         key(module) {
                         val freshLayer = rememberGraphicsLayer()
                         val cardLayer = cardLayers.getOrPut(module) { freshLayer }
@@ -844,7 +844,7 @@ fun DashboardScreen(
                                 expandedModule = null
                             },
                             reflectionLayer = cardLayer,
-                            recordReflection = abs(wrappedOffset(idx, carouselPosQ, count)) < 1.85f && p < 0.5f && !carouselScrolling,
+                            recordReflection = false, // Liv ghost fix: no layer recording; reflection uses artwork bitmap
                             modifier = Modifier
                                 .width(thisCardW)
                                 .height(thisCardH)
@@ -863,8 +863,8 @@ fun DashboardScreen(
                                     val predictiveShrink = 1f - 0.10f * predictiveBack * ep
                                     scaleX = arrival * sideShrink * predictiveShrink
                                     scaleY = arrival * sideShrink * predictiveShrink * (1f - 0.07f * absOff.coerceIn(0f, 1f) * (1f - ep))
-                                    val sideFade = ((1.85f - absOff) / 0.4f).coerceIn(0f, 1f)
-                                    alpha = if (ep > 0.01f) homeArrival else sideFade * homeArrival * (1f - 0.18f * backdrop)
+                                    val sideFade = ((2.25f - absOff) / 0.4f).coerceIn(0f, 1f)
+                                    alpha = if (ep > 0.01f) homeArrival else sideFade * homeArrival
                                     // Liv GIF coverflow: side card FACE turns
                                     // toward the centred card — inner edge
                                     // forward/taller, outer edge back/shorter,
@@ -879,7 +879,7 @@ fun DashboardScreen(
                                     // so the rotated trapezoid top stays
                                     // below the centre card's top edge,
                                     // and shadow only on centre/expanded.
-                                    rotationY = (offset * 42f).coerceIn(-46f, 46f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 0.9f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    rotationY = (offset * 34f).coerceIn(-38f, 38f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 2.2f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                 }
                         ) {
                             CompositionLocalProvider(LocalEmbeddedModule provides true) {
@@ -1098,7 +1098,7 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
     val artworkBitmap = rememberCardArtwork(module)
     Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, module.accent.copy(alpha = 0.38f), RoundedCornerShape(14.dp))) {
         val reflBmp = artworkBitmap
-        val liveLayer = layer?.takeIf { it.size.width > 0 && it.size.height > 0 }
+        val liveLayer: GraphicsLayer? = null // ghost fix: mirrored artwork only
         if (liveLayer != null) {
             // Mirrored live card content, updated every frame the card
             // records. Bottom slice of the card reflects on the floor.
@@ -1120,14 +1120,14 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.85f }
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.50f }
             )
             reflBmp != null -> Image(
                 bitmap = reflBmp.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.85f }
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleY = -1f; alpha = 0.50f }
             )
             else -> Box(Modifier.fillMaxSize())
         }
@@ -1146,7 +1146,7 @@ private fun CoverCardReflection(module: HomeModule, layer: GraphicsLayer? = null
  */
 private fun trapezoidPath(size: Size, side: Float, cornerPx: Float): Path {
     val amount = abs(side).coerceIn(0f, 1f)
-    val slant = size.height * 0.20f * amount
+    val slant = size.height * 0.10f * amount
     val topL = if (side < 0f) slant else 0f
     val topR = if (side > 0f) slant else 0f
     val r = cornerPx
@@ -1211,16 +1211,14 @@ private fun CoverCard(
                 // Record the live card so its floor reflection matches
                 // the real content in real time (same composition,
                 // drawn mirrored below — never a duplicate interface).
-                if (recordReflection && reflectionLayer != null) Modifier.drawWithContent {
-                    reflectionLayer.record { this@drawWithContent.drawContent() }
-                    drawLayer(reflectionLayer)
-                } else Modifier
+Modifier // ghost fix: card always draws itself directly, never via recorded layer
             )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(cardShape)
+                .background(module.glassTint)
                 .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint)
         ) {
             // Shared-element icon morph: the compact card icon is the
@@ -1272,7 +1270,7 @@ private fun CoverCard(
                                 shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, 2f), blurRadius = 8f)
                             ),
                             textAlign = TextAlign.Start,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1324,7 +1322,6 @@ private fun CoverCard(
                                 animatedVisibilityScope = this@AnimatedVisibility
                             )
                             .graphicsLayer { val pop = if (module == HomeModule.SETTINGS) 1.55f else 1.18f; scaleX = pop; scaleY = pop; shadowElevation = 18f; ambientShadowColor = module.accent; spotShadowColor = module.accent }
-                            .fadeArtEdges(aspect)
                     )
                 }
                 bmp != null -> Image(
@@ -1339,7 +1336,6 @@ private fun CoverCard(
                             animatedVisibilityScope = this@AnimatedVisibility
                         )
                         .graphicsLayer { val pop = if (module == HomeModule.SETTINGS) 1.55f else 1.18f; scaleX = pop; scaleY = pop; shadowElevation = 18f; ambientShadowColor = module.accent; spotShadowColor = module.accent }
-                        .fadeArtEdges(bmp.width.toFloat() / bmp.height.toFloat())
                 )
                 else -> MinimalMetallicFallbackArt(module, Modifier.fillMaxSize())
             }
@@ -1417,10 +1413,7 @@ private fun CoverCard(
                 }
             }
             }
-            // Diagonal glass sheen (exact home image), fades as the
-            // interface becomes fully interactive.
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - ep }
-                .background(Brush.linearGradient(listOf(Color.White.copy(alpha=0.14f), Color.Transparent, module.accent.copy(alpha=0.22f), Color.Transparent), start=Offset.Zero, end=Offset(900f, 1400f))))
+            // No sheen wash (Liv vibrant): art stays opaque/saturated.
             if (!badge.isNullOrBlank() && ep < 0.5f) {
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 6.dp else 14.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.72f)).border(1.dp, module.accent.copy(alpha=0.65f), CircleShape).padding(horizontal=10.dp, vertical=4.dp)) {
                     Text(badge, color=Color.White, fontSize=if (compact) 10.sp else 11.sp, fontWeight=FontWeight.SemiBold, maxLines=1)

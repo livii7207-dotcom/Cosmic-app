@@ -112,9 +112,9 @@ fun Modifier.brushedMetalGlass(
     val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
     val baseFill = if (baseTint != null) Brush.linearGradient(
         colors = listOf(
-            lerp(baseTint, Color.White, 0.14f).copy(alpha = 0.90f * translucency),
-            baseTint.copy(alpha = 0.94f * translucency),
-            lerp(baseTint, Color.Black, 0.38f).copy(alpha = 0.97f * translucency)
+            lerp(baseTint, Color.White, 0.14f).copy(alpha = 1f * translucency),
+            baseTint.copy(alpha = 1f * translucency),
+            lerp(baseTint, Color.Black, 0.38f).copy(alpha = 1f * translucency)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)
@@ -129,9 +129,9 @@ fun Modifier.brushedMetalGlass(
     )
     val diagonalSheen = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.15f),
+            Color.White.copy(alpha = 0.05f),
             Color.Transparent,
-            accentColor.copy(alpha = 0.08f),
+            accentColor.copy(alpha = 0.04f),
             Color.Transparent
         ),
         start = Offset(0f, 0f),
