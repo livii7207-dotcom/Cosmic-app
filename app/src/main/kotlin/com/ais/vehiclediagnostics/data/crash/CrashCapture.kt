@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.data.crash
 
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import android.content.Context
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -40,8 +41,10 @@ object CrashCapture {
                     append(sw.toString())
                 }.take(MAX_CHARS)
                 // commit(), not apply(): process is about to die.
-                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit().putString(KEY_LAST_CRASH, text).commit()
+                VaultCrypto.encryptTextOrNull(text)?.let { enc ->
+                    appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        .edit().putString(KEY_LAST_CRASH, enc).commit()
+                }
             } catch (_: Throwable) {
                 // Never mask the original crash.
             }
@@ -51,9 +54,11 @@ object CrashCapture {
 
     fun lastCrash(context: Context): String? =
         try {
-            context.applicationContext
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_LAST_CRASH, null)
+            VaultCrypto.readEncryptedPref(
+                context.applicationContext
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE),
+                KEY_LAST_CRASH
+            )
         } catch (_: Exception) {
             null
         }

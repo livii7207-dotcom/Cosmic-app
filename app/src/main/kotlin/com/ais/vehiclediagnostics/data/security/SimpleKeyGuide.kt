@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.data.security
 
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -88,13 +89,28 @@ class SimpleKeyGuide @Inject constructor(
             vin.uppercase(),
             if (started) "started" else "did-not-start"
         ).joinToString("|")
-        val existing = prefs.getStringSet(KEY_OUTCOMES, emptySet()) ?: emptySet()
-        prefs.edit().putStringSet(KEY_OUTCOMES, existing + line).apply()
+        val existing = readOutcomes(prefs)
+        // Lines contain VINs: encrypted at rest, legacy set migrated.
+        if (VaultCrypto.writeEncryptedPref(
+                prefs, KEY_OUTCOMES_ENC, (existing + line).joinToString("\n")
+            )) {
+            prefs.edit().remove(KEY_OUTCOMES).apply()
+        }
+    }
+
+    private fun readOutcomes(
+        prefs: android.content.SharedPreferences
+    ): Set<String> {
+        VaultCrypto.readEncryptedPref(prefs, KEY_OUTCOMES_ENC)?.let {
+            return it.lines().filter { line -> line.isNotBlank() }.toSet()
+        }
+        return prefs.getStringSet(KEY_OUTCOMES, emptySet()) ?: emptySet()
     }
 
     fun outcomeCount(): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getStringSet(KEY_OUTCOMES, emptySet())?.size ?: 0
+        readOutcomes(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        ).size
 
     fun friendlyName(oem: VehicleOem): String = when (oem) {
         VehicleOem.GM -> "your GM car"
@@ -119,5 +135,6 @@ class SimpleKeyGuide @Inject constructor(
     companion object {
         private const val PREFS = "simple_key_guide"
         private const val KEY_OUTCOMES = "outcomes"
+        private const val KEY_OUTCOMES_ENC = "outcomes_enc"
     }
 }

@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.data.obd
 
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import android.content.Context
 import com.ais.vehiclediagnostics.domain.model.AdapterCapability
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -46,11 +47,12 @@ class WifiOBDManager @Inject constructor(
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /** Last used WiFi endpoint, persisted across launches. */
-    val savedHost: String get() = prefs.getString(KEY_HOST, DEFAULT_HOST) ?: DEFAULT_HOST
+    val savedHost: String get() = VaultCrypto.readEncryptedPref(prefs, KEY_HOST) ?: DEFAULT_HOST
     val savedPort: Int get() = prefs.getInt(KEY_PORT, DEFAULT_PORT)
 
     fun saveEndpoint(host: String, port: Int) {
-        prefs.edit().putString(KEY_HOST, host).putInt(KEY_PORT, port).apply()
+        VaultCrypto.writeEncryptedPref(prefs, KEY_HOST, host)
+        prefs.edit().putInt(KEY_PORT, port).apply()
     }
 
     private var adapter: WifiObdAdapter? = null

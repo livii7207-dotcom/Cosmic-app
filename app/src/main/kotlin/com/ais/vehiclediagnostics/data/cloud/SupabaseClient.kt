@@ -3,6 +3,7 @@ package com.ais.vehiclediagnostics.data.cloud
 import android.content.Context
 import com.ais.vehiclediagnostics.BuildConfig
 import com.ais.vehiclediagnostics.data.local.LocalStore
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import com.ais.vehiclediagnostics.data.local.SavedReport
 import com.ais.vehiclediagnostics.data.local.VehicleProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -46,6 +47,15 @@ class SupabaseClient @Inject constructor(
     private val localStore: LocalStore
 ) {
     private val prefs = context.getSharedPreferences("cosmic_supabase", Context.MODE_PRIVATE)
+
+    // Session tokens / user id / email encrypted at rest
+    // (AES-256-GCM, Android Keystore); legacy plaintext migrates
+    // on first read. Expiry timestamp is not sensitive.
+    private fun readSecret(key: String): String? =
+        VaultCrypto.readEncryptedPref(prefs, key)
+    private fun writeSecret(key: String, value: String) {
+        VaultCrypto.writeEncryptedPref(prefs, key, value)
+    }
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -59,9 +69,9 @@ class SupabaseClient @Inject constructor(
     data class Session(val userId: String, val email: String)
 
     fun currentSession(): Session? {
-        val userId = prefs.getString(KEY_USER_ID, null)?.takeIf { it.isNotBlank() } ?: return null
-        if (prefs.getString(KEY_ACCESS, null).isNullOrBlank()) return null
-        return Session(userId, prefs.getString(KEY_EMAIL, "") ?: "")
+        val userId = readSecret(KEY_USER_ID)?.takeIf { it.isNotBlank() } ?: return null
+        if (readSecret(KEY_ACCESS).isNullOrBlank()) return null
+        return Session(userId, readSecret(KEY_EMAIL) ?: "")
     }
 
     /** Exchange a Google ID token for a Supabase session. */
@@ -86,7 +96,7 @@ class SupabaseClient @Inject constructor(
     }
 
     suspend fun signOut() {
-        val access = prefs.getString(KEY_ACCESS, null)
+        val access = readSecret(KEY_ACCESS)
         if (!access.isNullOrBlank()) {
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -228,15 +238,15 @@ class SupabaseClient @Inject constructor(
 
     private suspend fun validAccessToken(): String {
         val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
-        val access = prefs.getString(KEY_ACCESS, null)
+        val access = readSecret(KEY_ACCESS)
         if (!access.isNullOrBlank() && System.currentTimeMillis() / 1000 < expiresAt - 60) {
             return access
         }
-        val refresh = prefs.getString(KEY_REFRESH, null)
+        val refresh = readSecret(KEY_REFRESH)
             ?: error("Cosmic cloud session expired — sign in again")
         val body = JSONObject().put("refresh_token", refresh)
         storeSession(postAuth("/auth/v1/token?grant_type=refresh_token", body))
-        return prefs.getString(KEY_ACCESS, null)
+        return readSecret(KEY_ACCESS)
             ?: error("Cosmic cloud session expired — sign in again")
     }
 
@@ -248,13 +258,11 @@ class SupabaseClient @Inject constructor(
         }
         val expiresAt = json.optLong("expires_at", 0L).takeIf { it > 0 }
             ?: (System.currentTimeMillis() / 1000 + json.optLong("expires_in", 3600L))
-        prefs.edit()
-            .putString(KEY_ACCESS, json.optString("access_token"))
-            .putString(KEY_REFRESH, json.optString("refresh_token"))
-            .putLong(KEY_EXPIRES_AT, expiresAt)
-            .putString(KEY_USER_ID, userId)
-            .putString(KEY_EMAIL, user.optString("email"))
-            .apply()
+        prefs.edit().putLong(KEY_EXPIRES_AT, expiresAt).apply()
+        writeSecret(KEY_ACCESS, json.optString("access_token"))
+        writeSecret(KEY_REFRESH, json.optString("refresh_token"))
+        writeSecret(KEY_USER_ID, userId)
+        writeSecret(KEY_EMAIL, user.optString("email"))
         return Session(userId, user.optString("email"))
     }
 

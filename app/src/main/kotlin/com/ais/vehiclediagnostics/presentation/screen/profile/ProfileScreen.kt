@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.profile
 
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -161,8 +162,8 @@ fun ProfileScreen(
     val prefs = remember {
         context.getSharedPreferences("cosmic_profile", Context.MODE_PRIVATE)
     }
-    var localName by remember { mutableStateOf(prefs.getString("local_name", "") ?: "") }
-    var localEmail by remember { mutableStateOf(prefs.getString("local_email", "") ?: "") }
+    var localName by remember { mutableStateOf(VaultCrypto.readEncryptedPref(prefs, "local_name") ?: "") }
+    var localEmail by remember { mutableStateOf(VaultCrypto.readEncryptedPref(prefs, "local_email") ?: "") }
     var setupOpen by remember { mutableStateOf(false) }
     var setupMethod by remember { mutableStateOf("Google") }
     var nameInput by remember { mutableStateOf(localName) }
@@ -498,11 +499,9 @@ fun ProfileScreen(
                                     result.onSuccess { account ->
                                         localName = account.name
                                         localEmail = account.email
-                                        prefs.edit()
-                                            .putString("local_name", localName)
-                                            .putString("local_email", localEmail)
-                                            .putString("auth_provider", "google")
-                                            .apply()
+                                        VaultCrypto.writeEncryptedPref(prefs, "local_name", localName)
+                                            VaultCrypto.writeEncryptedPref(prefs, "local_email", localEmail)
+                                            prefs.edit().putString("auth_provider", "google").apply()
                                         // Exchange the Google ID token for a
                                         // Cosmic cloud session, then sync.
                                         val cloud = runCatching {
@@ -656,10 +655,8 @@ fun ProfileScreen(
                             if (setupMethod != "email") {
                                 localName = nameInput.trim()
                                 localEmail = emailInput.trim()
-                                prefs.edit()
-                                    .putString("local_name", localName)
-                                    .putString("local_email", localEmail)
-                                    .apply()
+                                VaultCrypto.writeEncryptedPref(prefs, "local_name", localName)
+                                    VaultCrypto.writeEncryptedPref(prefs, "local_email", localEmail)
                                 setupOpen = false
                                 note = "Local profile saved on this phone. Sign in with Google or email to turn cloud sync on."
                             } else {
@@ -681,11 +678,9 @@ fun ProfileScreen(
                                     if (session != null) {
                                         localName = name
                                         localEmail = email
-                                        prefs.edit()
-                                            .putString("local_name", localName)
-                                            .putString("local_email", localEmail)
-                                            .putString("auth_provider", "email")
-                                            .apply()
+                                        VaultCrypto.writeEncryptedPref(prefs, "local_name", localName)
+                                            VaultCrypto.writeEncryptedPref(prefs, "local_email", localEmail)
+                                            prefs.edit().putString("auth_provider", "email").apply()
                                         cloudSession = session; if (!legalStore.hasAcceptedLegal()) showTerms = true
                                         setupOpen = false
                                         val synced = runCatching {

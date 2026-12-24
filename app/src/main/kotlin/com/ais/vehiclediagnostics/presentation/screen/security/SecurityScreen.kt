@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.security
 
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import com.ais.vehiclediagnostics.presentation.components.cardBack
 import com.ais.vehiclediagnostics.presentation.components.cardNavigate
 
@@ -233,7 +234,7 @@ fun SecurityScreen(
         // coverage check, payment gate and security wait untouched.
         val haptics = LocalHapticFeedback.current
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        val hasCosmicAccount = remember { !ctx.getSharedPreferences("cosmic_supabase", android.content.Context.MODE_PRIVATE).getString("user_id", null).isNullOrBlank() }
+        val hasCosmicAccount = remember { !VaultCrypto.readEncryptedPref(ctx.getSharedPreferences("cosmic_supabase", android.content.Context.MODE_PRIVATE), "user_id").isNullOrBlank() }
         val pressSource = remember { MutableInteractionSource() }
         Row(
             modifier = Modifier

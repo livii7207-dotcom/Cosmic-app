@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.presentation.screen.settings
 
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import kotlinx.coroutines.launch
 import com.ais.vehiclediagnostics.presentation.components.cardBack
 import com.ais.vehiclediagnostics.presentation.components.cardNavigate
@@ -93,7 +94,7 @@ fun SettingsScreen(
         context.getSharedPreferences("cosmic_profile", android.content.Context.MODE_PRIVATE)
     }
     var profileName by remember {
-        mutableStateOf(profilePrefs.getString("local_name", "") ?: "")
+        mutableStateOf(VaultCrypto.readEncryptedPref(profilePrefs, "local_name") ?: "")
     }
     var signedOutNote by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf<String?>(null) }

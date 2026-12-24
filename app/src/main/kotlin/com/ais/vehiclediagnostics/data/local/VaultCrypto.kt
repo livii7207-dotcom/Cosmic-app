@@ -2,6 +2,7 @@ package com.ais.vehiclediagnostics.data.local
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.content.SharedPreferences
 import android.util.Base64
 import java.io.File
 import java.security.KeyStore
@@ -108,6 +109,30 @@ object VaultCrypto {
         }
     } catch (_: Exception) {
         null
+    }
+
+    /** Encrypt, or null on Keystore failure — caller must not fall back to plaintext for sensitive data. */
+    fun encryptTextOrNull(plain: String): String? = runCatching { encryptText(plain) }.getOrNull()
+
+    /**
+     * Read a sensitive preference: decrypts encrypted values, and
+     * migrates a legacy plaintext value to encrypted form in place
+     * (same key) before returning it. Undecryptable returns null and
+     * leaves the ciphertext untouched.
+     */
+    fun readEncryptedPref(prefs: SharedPreferences, key: String): String? {
+        val raw = prefs.getString(key, null) ?: return null
+        if (isEncryptedText(raw)) return decryptText(raw)
+        encryptTextOrNull(raw)?.let { prefs.edit().putString(key, it).apply() }
+        return raw
+    }
+
+    /** Write a sensitive preference encrypted. False = Keystore failed, nothing written. */
+    fun writeEncryptedPref(prefs: SharedPreferences, key: String, value: String?): Boolean {
+        if (value == null) { prefs.edit().remove(key).apply(); return true }
+        val enc = encryptTextOrNull(value) ?: return false
+        prefs.edit().putString(key, enc).apply()
+        return true
     }
 
     private fun isEncryptedBytes(bytes: ByteArray): Boolean =

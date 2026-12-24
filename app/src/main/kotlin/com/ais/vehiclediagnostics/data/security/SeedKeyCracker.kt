@@ -1,5 +1,6 @@
 package com.ais.vehiclediagnostics.data.security
 
+import com.ais.vehiclediagnostics.data.local.VaultCrypto
 import android.content.Context
 import dagger.Binds
 import dagger.Module
@@ -264,7 +265,7 @@ class PrefsSeedKeyRegistry @Inject constructor(
                 put("src", profile.source)
             }
         )
-        prefs.edit().putString("profiles", arr.toString()).apply()
+        VaultCrypto.writeEncryptedPref(prefs, "profiles", arr.toString())
     }
 
     override fun find(oem: String, module: String, secLevelHex: String): SeedKeyProfile? {
@@ -313,7 +314,7 @@ class PrefsSeedKeyRegistry @Inject constructor(
         "${o.getString("oem").uppercase()}|${o.getString("module").uppercase()}|${o.getString("secLevel").uppercase()}"
 
     private fun loadArr(): JSONArray =
-        runCatching { JSONArray(prefs.getString("profiles", "[]")) }
+        runCatching { JSONArray(VaultCrypto.readEncryptedPref(prefs, "profiles") ?: "[]") }
             .getOrDefault(JSONArray())
 }
 

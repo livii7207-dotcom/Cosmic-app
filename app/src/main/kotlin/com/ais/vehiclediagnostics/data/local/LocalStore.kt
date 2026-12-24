@@ -18,8 +18,11 @@ import javax.inject.Singleton
  * trip history, saved keys and the gas price. Everything lives in
  * SharedPreferences on this phone — no server, no account, nothing
  * leaves the device. Gson (already a dependency) handles the lists.
- * Saved keys are the exception to plaintext: they are encrypted at
- * rest via [VaultCrypto] (Android Keystore).
+ * Sensitive values (vehicle profiles/VINs, trips, reports, ORION
+ * chats/facts, saved keys, adapter, caches) are encrypted at rest
+ * via [VaultCrypto] (AES-256-GCM, Android Keystore); legacy
+ * plaintext migrates on first read / startup sweep. Only plain
+ * settings (theme, toggles, language) stay unencrypted.
  */
 @Immutable
 data class VehicleProfile(
@@ -146,6 +149,8 @@ class LocalStore @Inject constructor(
     private val listCache = java.util.Collections.synchronizedMap(
         mutableMapOf<String, List<Any?>>()
     )
+
+    init { runCatching { migrateSensitivePrefs() } }
 
     companion object {
         private const val PREFS_NAME = "cosmic_local"
@@ -298,7 +303,7 @@ class LocalStore @Inject constructor(
     }
 
     fun getLastAdapter(): LastAdapter? {
-        val json = prefs.getString(KEY_LAST_ADAPTER, null) ?: return null
+        val json = readSensitive(KEY_LAST_ADAPTER) ?: return null
         val parsed = try {
             gson.fromJson(json, LastAdapter::class.java)
         } catch (_: Exception) { null } ?: return null
@@ -313,7 +318,7 @@ class LocalStore @Inject constructor(
     }
 
     fun saveLastAdapter(adapter: LastAdapter) {
-        prefs.edit().putString(KEY_LAST_ADAPTER, gson.toJson(adapter)).apply()
+        writeSensitive(KEY_LAST_ADAPTER, gson.toJson(adapter))
     }
 
     fun clearLastAdapter() {
@@ -326,10 +331,8 @@ class LocalStore @Inject constructor(
     // ── VIN decode cache (NHTSA vPIC raw JSON, keyed by VIN) ──
     // A car decoded once keeps its details offline forever after.
 
-    fun getOrionChatJson(): String? = prefs.getString(KEY_ORION_CHAT, null)
-    fun putOrionChatJson(json: String) {
-        prefs.edit().putString(KEY_ORION_CHAT, json).apply()
-    }
+    fun getOrionChatJson(): String? = readSensitive(KEY_ORION_CHAT)
+    fun putOrionChatJson(json: String) { writeSensitive(KEY_ORION_CHAT, json) }
 
     // ── ORION VIN-scoped memory (local-first, on-device only) ──
     // Threads attach to the active VIN; no car = GENERAL thread.
@@ -357,7 +360,7 @@ class LocalStore @Inject constructor(
 
     fun getOrionChatJson(threadKey: String): String? {
         val key = orionThreadKey(threadKey)
-        prefs.getString(KEY_ORION_CHAT_PREFIX + key, null)?.let { return it }
+        readHashed(KEY_ORION_CHAT_PREFIX, key)?.let { return it }
         if (key == ORION_GENERAL_THREAD) return getOrionChatJson()
         return null
     }
@@ -365,12 +368,13 @@ class LocalStore @Inject constructor(
     fun putOrionChatJson(threadKey: String, json: String) {
         val key = orionThreadKey(threadKey)
         registerOrionThread(key)
-        prefs.edit().putString(KEY_ORION_CHAT_PREFIX + key, json).apply()
+        writeHashed(KEY_ORION_CHAT_PREFIX, key, json)
     }
 
     fun getOrionFacts(threadKey: String): List<OrionMemoryFact> {
         val key = orionThreadKey(threadKey)
-        return readList<OrionMemoryFact>(KEY_ORION_FACTS_PREFIX + key,
+        readHashed(KEY_ORION_FACTS_PREFIX, key) // migrate legacy key name
+        return readList<OrionMemoryFact>(hashedKey(KEY_ORION_FACTS_PREFIX, key),
             object : TypeToken<List<OrionMemoryFact>>() {}.type)
             .map { fact -> fact.copy(
                 id = fact.id ?: "", threadKey = key,
@@ -385,13 +389,13 @@ class LocalStore @Inject constructor(
         registerOrionThread(key)
         val clean = fact.copy(threadKey = key,
             updatedAt = System.currentTimeMillis())
-        writeList(KEY_ORION_FACTS_PREFIX + key,
+        writeList(hashedKey(KEY_ORION_FACTS_PREFIX, key),
             getOrionFacts(key).filter { it.id != clean.id } + clean)
     }
 
     fun deleteOrionFact(threadKey: String, factId: String) {
         val key = orionThreadKey(threadKey)
-        writeList(KEY_ORION_FACTS_PREFIX + key,
+        writeList(hashedKey(KEY_ORION_FACTS_PREFIX, key),
             getOrionFacts(key).filter { it.id != factId })
     }
 
@@ -400,10 +404,12 @@ class LocalStore @Inject constructor(
         val key = orionThreadKey(threadKey)
         val edit = prefs.edit()
             .remove(KEY_ORION_CHAT_PREFIX + key)
+            .remove(hashedKey(KEY_ORION_CHAT_PREFIX, key))
             .remove(KEY_ORION_FACTS_PREFIX + key)
+            .remove(hashedKey(KEY_ORION_FACTS_PREFIX, key))
         if (key == ORION_GENERAL_THREAD) edit.remove(KEY_ORION_CHAT)
         edit.apply()
-        evictListCache(KEY_ORION_FACTS_PREFIX + key)
+        evictListCache(hashedKey(KEY_ORION_FACTS_PREFIX, key))
         writeList(KEY_ORION_THREADS,
             getOrionThreadKeys().filter { it != key })
     }
@@ -414,25 +420,25 @@ class LocalStore @Inject constructor(
     // with no signal, labelled with the date it was fetched.
 
     fun getCachedRecallJson(cacheKey: String): String? =
-        prefs.getString(KEY_RECALL_PREFIX + cacheKey, null)
+        readHashed(KEY_RECALL_PREFIX, cacheKey)
 
     fun putCachedRecallJson(cacheKey: String, json: String) {
-        prefs.edit().putString(KEY_RECALL_PREFIX + cacheKey, json).apply()
+        writeHashed(KEY_RECALL_PREFIX, cacheKey, json)
     }
 
     /** Campaign set last notified for this vehicle, so re-checks don't re-alert. */
     fun getLastNotifiedRecallSet(cacheKey: String): String? =
-        prefs.getString(KEY_RECALL_NOTIFIED_PREFIX + cacheKey, null)
+        readHashed(KEY_RECALL_NOTIFIED_PREFIX, cacheKey)
 
     fun putLastNotifiedRecallSet(cacheKey: String, campaignSet: String) {
-        prefs.edit().putString(KEY_RECALL_NOTIFIED_PREFIX + cacheKey, campaignSet).apply()
+        writeHashed(KEY_RECALL_NOTIFIED_PREFIX, cacheKey, campaignSet)
     }
 
     fun getCachedVinDecode(vin: String): String? =
-        prefs.getString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), null)
+        readHashed(KEY_VIN_DECODE_PREFIX, vin.uppercase())
 
     fun putCachedVinDecode(vin: String, json: String) {
-        prefs.edit().putString(KEY_VIN_DECODE_PREFIX + vin.uppercase(), json).apply()
+        writeHashed(KEY_VIN_DECODE_PREFIX, vin.uppercase(), json)
     }
 
     fun hasAcceptedLegal(): Boolean =
@@ -441,8 +447,8 @@ class LocalStore @Inject constructor(
     /** Records that the user agreed to the current legal text. */
     fun acceptLegal(userId: String = "") {
         prefs.edit().putInt(KEY_LEGAL_VERSION, CURRENT_LEGAL_VERSION)
-            .putLong("legal_accepted_at_ms", System.currentTimeMillis())
-            .putString("legal_accepted_user_id", userId).apply()
+            .putLong("legal_accepted_at_ms", System.currentTimeMillis()).apply()
+        writeSensitive("legal_accepted_user_id", userId)
     }
     fun legalAcceptedAtMs(): Long = prefs.getLong("legal_accepted_at_ms", 0L)
     fun legalVersion(): Int = prefs.getInt(KEY_LEGAL_VERSION, 0)
@@ -472,11 +478,9 @@ class LocalStore @Inject constructor(
         if (getActiveProfileId() == id) setActiveProfileId(null)
     }
 
-    fun getActiveProfileId(): String? = prefs.getString(KEY_ACTIVE_PROFILE, null)
+    fun getActiveProfileId(): String? = readSensitive(KEY_ACTIVE_PROFILE)
 
-    fun setActiveProfileId(id: String?) {
-        prefs.edit().putString(KEY_ACTIVE_PROFILE, id).apply()
-    }
+    fun setActiveProfileId(id: String?) { writeSensitive(KEY_ACTIVE_PROFILE, id) }
 
     fun getActiveProfile(): VehicleProfile? =
         getProfiles().firstOrNull { it.id == getActiveProfileId() }
@@ -614,15 +618,99 @@ class LocalStore @Inject constructor(
 
     /** Dollars per gallon, or null when the user hasn't entered one. */
     fun getGasPrice(): Double? {
-        val raw = prefs.getString(KEY_GAS_PRICE, null)?.trim().orEmpty()
+        val raw = readSensitive(KEY_GAS_PRICE)?.trim().orEmpty()
         if (raw.isEmpty()) return null
         return raw.toDoubleOrNull()
     }
 
-    fun getGasPriceText(): String = prefs.getString(KEY_GAS_PRICE, null) ?: ""
+    fun getGasPriceText(): String = readSensitive(KEY_GAS_PRICE) ?: ""
 
     fun setGasPrice(text: String) {
-        prefs.edit().putString(KEY_GAS_PRICE, text.trim()).apply()
+        writeSensitive(KEY_GAS_PRICE, text.trim())
+    }
+
+
+    // ── Encrypted-at-rest helpers ──
+    // Preference KEY names must not leak VINs either, so VIN/thread/
+    // cache keys are stored under a SHA-256 suffix ("h_…").
+
+    private fun hashedKey(prefix: String, raw: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.uppercase().toByteArray(Charsets.UTF_8))
+        return prefix + "h_" + digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun isSensitiveListKey(key: String): Boolean =
+        key == KEY_PROFILES || key == KEY_TRIPS || key == KEY_REPORTS ||
+            key == KEY_ORION_THREADS || key.startsWith(KEY_ORION_FACTS_PREFIX)
+
+    private fun readSensitive(key: String): String? =
+        VaultCrypto.readEncryptedPref(prefs, key)
+
+    private fun writeSensitive(key: String, value: String?) {
+        VaultCrypto.writeEncryptedPref(prefs, key, value)
+    }
+
+    /** Read hashed key; migrate legacy raw-suffix key (plaintext or not) into it. */
+    private fun readHashed(prefix: String, rawSuffix: String): String? {
+        val hashed = hashedKey(prefix, rawSuffix)
+        readSensitive(hashed)?.let { return it }
+        val legacyKey = prefix + rawSuffix
+        if (legacyKey == hashed) return null
+        val legacy = prefs.getString(legacyKey, null) ?: return null
+        val plain = if (VaultCrypto.isEncryptedText(legacy)) {
+            VaultCrypto.decryptText(legacy) ?: return null
+        } else legacy
+        if (VaultCrypto.writeEncryptedPref(prefs, hashed, plain)) {
+            prefs.edit().remove(legacyKey).apply()
+        }
+        return plain
+    }
+
+    private fun writeHashed(prefix: String, rawSuffix: String, value: String) {
+        if (VaultCrypto.writeEncryptedPref(prefs, hashedKey(prefix, rawSuffix), value)) {
+            prefs.edit().remove(prefix + rawSuffix).apply()
+        }
+    }
+
+    /**
+     * One-time startup sweep: encrypt legacy plaintext sensitive
+     * values and rename VIN-bearing keys to hashed form, so data
+     * is protected even before its feature is opened again.
+     * Failures leave the original untouched for a later retry.
+     */
+    private fun migrateSensitivePrefs() {
+        val plainSensitive = setOf(
+            KEY_PROFILES, KEY_TRIPS, KEY_REPORTS, KEY_ORION_THREADS,
+            KEY_ORION_CHAT, KEY_LAST_ADAPTER, KEY_ACTIVE_PROFILE,
+            KEY_GAS_PRICE, "legal_accepted_user_id"
+        )
+        val renamePrefixes = listOf(
+            KEY_VIN_DECODE_PREFIX, KEY_ORION_CHAT_PREFIX,
+            KEY_ORION_FACTS_PREFIX, KEY_RECALL_PREFIX, KEY_RECALL_NOTIFIED_PREFIX
+        )
+        for ((key, value) in prefs.all) {
+            if (value !is String) continue
+            val prefix = renamePrefixes.firstOrNull {
+                key.startsWith(it) && !key.startsWith(it + "h_")
+            }
+            when {
+                prefix != null -> {
+                    val plain = if (VaultCrypto.isEncryptedText(value)) {
+                        VaultCrypto.decryptText(value) ?: continue
+                    } else value
+                    val hashed = hashedKey(prefix, key.removePrefix(prefix))
+                    if (VaultCrypto.writeEncryptedPref(prefs, hashed, plain)) {
+                        prefs.edit().remove(key).apply()
+                        evictListCache(key)
+                    }
+                }
+                key in plainSensitive && !VaultCrypto.isEncryptedText(value) ->
+                    VaultCrypto.encryptTextOrNull(value)?.let {
+                        prefs.edit().putString(key, it).apply()
+                    }
+            }
+        }
     }
 
     // ── Helpers ──
@@ -630,7 +718,8 @@ class LocalStore @Inject constructor(
     @Suppress("UNCHECKED_CAST")
     private fun <T> readList(key: String, type: java.lang.reflect.Type): List<T> {
         listCache[key]?.let { return it as List<T> }
-        val json = prefs.getString(key, null)
+        val json = if (isSensitiveListKey(key)) readSensitive(key)
+            else prefs.getString(key, null)
         val result: List<T> = if (json == null) {
             emptyList()
         } else {
@@ -649,7 +738,8 @@ class LocalStore @Inject constructor(
 
     private fun <T> writeList(key: String, list: List<T>) {
         listCache[key] = list
-        prefs.edit().putString(key, gson.toJson(list)).apply()
+        if (isSensitiveListKey(key)) writeSensitive(key, gson.toJson(list))
+        else prefs.edit().putString(key, gson.toJson(list)).apply()
     }
 
     /** Evicts a key a caller removed directly (not via [writeList]) so a later read re-derives it instead of serving a stale cached value. */
