@@ -151,6 +151,27 @@ class LocalStore @Inject constructor(
         mutableMapOf<String, List<Any?>>()
     )
 
+    // Type-safe pref reads: a value stored as another type by an
+    // older build (or the encryption migration) must return the
+    // default, never ClassCastException during startup reads
+    // (theme/outdoor/auto-connect are read before first frame).
+    private fun safeBoolean(key: String, def: Boolean): Boolean =
+        try { prefs.getBoolean(key, def) } catch (e: ClassCastException) {
+            Log.e("CosmicStartup", "Pref $key wrong type; using default", e); def
+        }
+    private fun safeInt(key: String, def: Int): Int =
+        try { prefs.getInt(key, def) } catch (e: ClassCastException) {
+            Log.e("CosmicStartup", "Pref $key wrong type; using default", e); def
+        }
+    private fun safeLong(key: String, def: Long): Long =
+        try { prefs.getLong(key, def) } catch (e: ClassCastException) {
+            Log.e("CosmicStartup", "Pref $key wrong type; using default", e); def
+        }
+    private fun safeString(key: String, def: String?): String? =
+        try { prefs.getString(key, def) } catch (e: ClassCastException) {
+            Log.e("CosmicStartup", "Pref $key wrong type; using default", e); def
+        }
+
     init {
         // Migration must never block opening: failures are logged
         // with the full stack and the originals stay for a retry.
@@ -197,22 +218,22 @@ class LocalStore @Inject constructor(
     private val themeFlowState = MutableStateFlow(isDarkTheme())
 
     /** True = dark theme, false = light theme. Dark by default. */
-    fun isDarkTheme(): Boolean = prefs.getBoolean(KEY_THEME_DARK, true)
+    fun isDarkTheme(): Boolean = safeBoolean(KEY_THEME_DARK, true)
 
     fun themeFlow(): StateFlow<Boolean> = themeFlowState.asStateFlow()
 
     // ── ORION engine mode (Auto / Cloud / Local) ──
     private val orionEngineModeState = MutableStateFlow(orionEngineMode())
-    fun orionEngineMode(): String = prefs.getString("orion_engine_mode", "AUTO") ?: "AUTO"
+    fun orionEngineMode(): String = safeString("orion_engine_mode", "AUTO") ?: "AUTO"
     fun orionEngineModeFlow(): StateFlow<String> = orionEngineModeState.asStateFlow()
     fun setOrionEngineMode(mode: String) {
         prefs.edit().putString("orion_engine_mode", mode).apply()
         orionEngineModeState.value = mode
     }
 
-    fun uiSoundsEnabled(): Boolean = prefs.getBoolean(KEY_UI_SOUNDS, true)
+    fun uiSoundsEnabled(): Boolean = safeBoolean(KEY_UI_SOUNDS, true)
     fun setUiSoundsEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_UI_SOUNDS, enabled).apply() }
-    fun uiHapticsEnabled(): Boolean = prefs.getBoolean(KEY_UI_HAPTICS, true)
+    fun uiHapticsEnabled(): Boolean = safeBoolean(KEY_UI_HAPTICS, true)
     fun setUiHapticsEnabled(enabled: Boolean) { prefs.edit().putBoolean(KEY_UI_HAPTICS, enabled).apply() }
 
     fun setDarkTheme(dark: Boolean) {
@@ -233,7 +254,7 @@ class LocalStore @Inject constructor(
         MutableStateFlow(backgroundConnectionEnabled())
 
     fun notificationsEnabled(): Boolean =
-        prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+        safeBoolean(KEY_NOTIFICATIONS_ENABLED, true)
 
     fun notificationsFlow(): StateFlow<Boolean> = notificationsFlowState.asStateFlow()
 
@@ -244,27 +265,27 @@ class LocalStore @Inject constructor(
 
     // Readiness nudge is opt-in only (default OFF).
     fun readinessNudgeEnabled(): Boolean =
-        prefs.getBoolean("readiness_nudge_enabled", false)
+        safeBoolean("readiness_nudge_enabled", false)
     fun setReadinessNudgeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("readiness_nudge_enabled", enabled).apply()
     }
     // Garage reminders (saved-VIN / recall / maintenance / readiness):
     // opt-in only, default OFF, never promo.
     fun garageRemindersEnabled(): Boolean =
-        prefs.getBoolean("garage_reminders_enabled", false)
+        safeBoolean("garage_reminders_enabled", false)
     fun setGarageRemindersEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("garage_reminders_enabled", enabled).apply()
         setReadinessNudgeEnabled(enabled)
     }
     // Mask full VINs on the lock screen. Default ON.
     fun maskVinOnLockScreen(): Boolean =
-        prefs.getBoolean("mask_vin_lock_screen", true)
+        safeBoolean("mask_vin_lock_screen", true)
     fun setMaskVinOnLockScreen(enabled: Boolean) {
         prefs.edit().putBoolean("mask_vin_lock_screen", enabled).apply()
     }
 
     fun backgroundConnectionEnabled(): Boolean =
-        prefs.getBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, true)
+        safeBoolean(KEY_BACKGROUND_CONNECTION_ENABLED, true)
 
     fun backgroundConnectionFlow(): StateFlow<Boolean> =
         backgroundConnectionFlowState.asStateFlow()
@@ -279,7 +300,7 @@ class LocalStore @Inject constructor(
     private val autoConnectFlowState = MutableStateFlow(autoConnectEnabled())
 
     fun autoConnectEnabled(): Boolean =
-        prefs.getBoolean(KEY_AUTO_CONNECT_ENABLED, true)
+        safeBoolean(KEY_AUTO_CONNECT_ENABLED, true)
 
     fun autoConnectFlow(): StateFlow<Boolean> = autoConnectFlowState.asStateFlow()
 
@@ -299,7 +320,7 @@ class LocalStore @Inject constructor(
     private val outdoorAutoFlowState = MutableStateFlow(outdoorAutoEnabled())
 
     fun outdoorAutoEnabled(): Boolean =
-        prefs.getBoolean(KEY_OUTDOOR_AUTO_ENABLED, true)
+        safeBoolean(KEY_OUTDOOR_AUTO_ENABLED, true)
 
     fun outdoorAutoFlow(): StateFlow<Boolean> = outdoorAutoFlowState.asStateFlow()
 
@@ -448,7 +469,7 @@ class LocalStore @Inject constructor(
     }
 
     fun hasAcceptedLegal(): Boolean =
-        prefs.getInt(KEY_LEGAL_VERSION, 0) >= CURRENT_LEGAL_VERSION
+        safeInt(KEY_LEGAL_VERSION, 0) >= CURRENT_LEGAL_VERSION
 
     /** Records that the user agreed to the current legal text. */
     fun acceptLegal(userId: String = "") {
@@ -456,8 +477,8 @@ class LocalStore @Inject constructor(
             .putLong("legal_accepted_at_ms", System.currentTimeMillis()).apply()
         writeSensitive("legal_accepted_user_id", userId)
     }
-    fun legalAcceptedAtMs(): Long = prefs.getLong("legal_accepted_at_ms", 0L)
-    fun legalVersion(): Int = prefs.getInt(KEY_LEGAL_VERSION, 0)
+    fun legalAcceptedAtMs(): Long = safeLong("legal_accepted_at_ms", 0L)
+    fun legalVersion(): Int = safeInt(KEY_LEGAL_VERSION, 0)
 
     // ── Vehicle profiles (family / fleet) ──
 
@@ -614,7 +635,7 @@ class LocalStore @Inject constructor(
     // MainActivity applies it in attachBaseContext; string resources
     // ship in values-es/fr/de/pt for the translated labels.
 
-    fun appLanguage(): String = prefs.getString(KEY_LANGUAGE, "") ?: ""
+    fun appLanguage(): String = safeString(KEY_LANGUAGE, "") ?: ""
 
     fun setAppLanguage(tag: String) {
         prefs.edit().putString(KEY_LANGUAGE, tag).apply()

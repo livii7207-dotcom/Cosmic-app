@@ -21,9 +21,6 @@ android {
         targetSdk = 36
         versionCode = 100
         versionName = "1.0.100"
-ndk{
-abiFilters+="arm64-v8a"
-}
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("en", "es", "fr", "de", "pt")
@@ -45,6 +42,18 @@ abiFilters+="arm64-v8a"
         // NEVER put the service-role/secret key here.
         buildConfigField("String", "SUPABASE_URL", "\"${System.getenv("SUPABASE_URL") ?: project.findProperty("SUPABASE_URL") ?: "https://azhqheldbqndxdeymtlv.supabase.co"}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${System.getenv("SUPABASE_PUBLISHABLE_KEY") ?: project.findProperty("SUPABASE_PUBLISHABLE_KEY") ?: "sb_publishable_iQrLnNLuh0rxmPv9_QnCgg_JGDUqqwu"}\"")
+    }
+
+    // One APK per ABI: app-arm64-v8a-release.apk for phones,
+    // app-x86_64-release.apk for the Codemagic emulator preview.
+    // Same versionCode; each device/emulator installs its own.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
     }
 
     signingConfigs {

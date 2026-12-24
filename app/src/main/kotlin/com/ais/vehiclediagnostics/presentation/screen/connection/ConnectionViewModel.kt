@@ -73,8 +73,8 @@ class ConnectionViewModel @Inject constructor(
 
     private val _screenState = MutableStateFlow(
         ConnectionScreenState(
-            wifiHost = wifiOBDManager.savedHost,
-            wifiPort = wifiOBDManager.savedPort.toString()
+            wifiHost = runCatching { wifiOBDManager.savedHost }.getOrDefault(WifiOBDManager.DEFAULT_HOST),
+            wifiPort = runCatching { wifiOBDManager.savedPort }.getOrDefault(WifiOBDManager.DEFAULT_PORT).toString()
         )
     )
     val screenState: StateFlow<ConnectionScreenState> = _screenState.asStateFlow()
@@ -107,14 +107,24 @@ class ConnectionViewModel @Inject constructor(
     private var lastConnectedAdapter: LastAdapter? = null
 
     init {
-        observeBluetoothState()
-        observeBleState()
-        observeWifiState()
-        observeUsbState()
-        refreshUsbDevices()
-        watchAutoConnectToggle()
-        watchLinkLiveness()
-        autoConnectLastAdapter()
+        // This ViewModel is created on the home screen's first
+        // frame: no init step may crash launch (emulator has no
+        // Bluetooth/USB/sensors; stored adapter data may be stale).
+        // Each step guarded + logged, none silently swallowed.
+        listOf<Pair<String, () -> Unit>>(
+            "observeBluetooth" to ::observeBluetoothState,
+            "observeBle" to ::observeBleState,
+            "observeWifi" to ::observeWifiState,
+            "observeUsb" to ::observeUsbState,
+            "refreshUsb" to ::refreshUsbDevices,
+            "watchAutoConnect" to ::watchAutoConnectToggle,
+            "watchLiveness" to ::watchLinkLiveness,
+            "autoConnect" to ::autoConnectLastAdapter
+        ).forEach { (name, step) ->
+            runCatching { step() }.onFailure {
+                android.util.Log.e("CosmicStartup", "Connection init $name failed", it)
+            }
+        }
     }
 
     /** Turning auto-connect off in Settings stops a retry loop

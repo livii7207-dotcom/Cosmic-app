@@ -30,16 +30,18 @@ class AISApplication : Application() {
         // Settings can show it next launch.
         runCatching { CrashCapture.install(this) }
             .onFailure { Log.e(TAG, "CrashCapture install failed", it) }
-        // Verified key procedures (starts empty; golden-vector gated).
-        runCatching {
-            assets.open(VerifiedProcedureStore.ASSET_NAME).bufferedReader()
-                .use { VerifiedProcedureStore.installFromJson(it.readText()) }
-        }.onFailure { Log.e(TAG, "Verified procedure load failed", it) }
-        // Trips record themselves while the app is open and connected.
-        // Construction happens here, inside the guard: a trip-recorder
-        // hiccup must never stop the app opening. Trip tracking itself
-        // is unchanged — it still starts on every launch.
-        runCatching { tripTrackerProvider.get().start() }
-            .onFailure { Log.e(TAG, "TripTracker start failed", it) }
+        // Defer everything nonessential until after the first
+        // frame: Application.onCreate only installs crash capture.
+        // Trip tracking + verified procedures start on the next
+        // main-loop turn, each guarded + logged. Nothing here can
+        // block or crash launch; both still run every launch.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                assets.open(VerifiedProcedureStore.ASSET_NAME).bufferedReader()
+                    .use { VerifiedProcedureStore.installFromJson(it.readText()) }
+            }.onFailure { Log.e(TAG, "Verified procedure load failed", it) }
+            runCatching { tripTrackerProvider.get().start() }
+                .onFailure { Log.e(TAG, "TripTracker start failed", it) }
+        }
     }
 }

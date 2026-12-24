@@ -38,9 +38,13 @@ class MainActivity : ComponentActivity() {
     // follow the phone) before any resources load, so translated
     // string resources, dates and numbers follow the choice.
     override fun attachBaseContext(newBase: android.content.Context) {
-        val tag = newBase
-            .getSharedPreferences("cosmic_local", android.content.Context.MODE_PRIVATE)
-            .getString("app_language", "") ?: ""
+        val tag = try {
+            newBase
+                .getSharedPreferences("cosmic_local", android.content.Context.MODE_PRIVATE)
+                .getString("app_language", "") ?: ""
+        } catch (e: Exception) {
+            android.util.Log.e("CosmicStartup", "Language pref read failed", e); ""
+        }
         if (tag.isBlank()) {
             super.attachBaseContext(newBase)
             return
@@ -73,8 +77,9 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         // stop() flips active=false; restore here too so brightness
         // is back even if composition is already gone.
-        outdoorMode.stop()
-        restoreBrightness()
+        runCatching { outdoorMode.stop() }
+            .onFailure { android.util.Log.e("CosmicStartup", "Outdoor stop failed", it) }
+        runCatching { restoreBrightness() }
         super.onPause()
     }
 
