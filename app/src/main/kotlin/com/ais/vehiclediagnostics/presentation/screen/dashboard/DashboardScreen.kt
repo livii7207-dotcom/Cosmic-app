@@ -747,6 +747,7 @@ fun DashboardScreen(
                         val module = modules[idx]
                         val reflOffset = wrappedOffset(idx, carouselPosQ, count)
                         val reflAbs = abs(reflOffset)
+                        if (reflAbs <= 1.85f) {
                         CoverCardReflection(
                             module = module,
                             layer = cardLayers[module],
@@ -759,13 +760,13 @@ fun DashboardScreen(
                                 .graphicsLayer {
                                     clip = false
                                     translationX = reflOffset * stepPx
-                                    // Same strong 3D angle as its card (centre
-                                    // flat, Liv: side cards more angled),
+                                    // Same corrected inward-facing 3D angle as its card (centre
+                                    // flat, side cards more angled),
                                     // so side reflections match their cards
                                     // on the same glossy floor.
-                                    rotationY = (-reflOffset * 28f).coerceIn(-32f, 32f)
+                                    rotationY = (reflOffset * 36f).coerceIn(-40f, 40f)
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (reflOffset < 0f) 1f else 0f, 0.5f)
-                                    cameraDistance = size.width * 1.8f
+                                    cameraDistance = size.width * 1.25f
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
                                     scaleY = 1f - 0.07f * reflAbs.coerceIn(0f, 1f)
                                     val sideFade = ((1.85f - reflAbs) / 0.4f).coerceIn(0f, 1f)
@@ -773,6 +774,7 @@ fun DashboardScreen(
                                     alpha = (1f - reflAbs * 0.10f).coerceIn(0.78f, 1f) * sideFade * homeArrival * ghostFade * (1f - p).coerceIn(0f, 1f)
                                 }
                         )
+                        }
                     }
                     // Liv continuous cards: every carousel card already
                     // contains its actual live feature interface.
@@ -788,6 +790,7 @@ fun DashboardScreen(
                     val expandedH = (carouselH - 16.dp - 90.dp).coerceAtLeast(homeCardH)
                     for (idx in modules.indices) {
                         val module = modules[idx]
+                        if (abs(wrappedOffset(idx, carouselPosQ, count)) <= 1.85f || module == expandedModule) {
                         key(module) {
                         val freshLayer = rememberGraphicsLayer()
                         val cardLayer = cardLayers.getOrPut(module) { freshLayer }
@@ -880,7 +883,7 @@ fun DashboardScreen(
                                     // so the rotated trapezoid top stays
                                     // below the centre card's top edge,
                                     // and shadow only on centre/expanded.
-                                    rotationY = (-offset * 28f).coerceIn(-32f, 32f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 1.8f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
+                                    rotationY = (offset * 36f).coerceIn(-40f, 40f) * (1f - ep); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (offset < 0f) 1f else 0f, 0.5f); cameraDistance = size.width * 1.25f; shadowElevation = 14f * maxOf(ep, if (absOff < 0.15f) 1f - absOff / 0.15f else 0f); ambientShadowColor = module.accent; spotShadowColor = module.accent
                                     // Android 12/12L fallback: existing uniform
                                     // blur (progressive needs Android 13+).
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -906,8 +909,8 @@ fun DashboardScreen(
                                         // radius is quantized so a new blur
                                         // effect is not built every frame.
                                         val maxR = if (carouselScrolling) 0f else
-                                            (((3.5f * abs(off).coerceIn(0f, 1f) +
-                                            11f * backdrop) * (1f - ep) * (1f - p)) * 2f).roundToInt() / 2f
+                                            (((2.5f * abs(off).coerceIn(0f, 1f) +
+                                            7f * backdrop) * (1f - ep) * (1f - p)) * 2f).roundToInt() / 2f
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && maxR > 0.4f) {
                                             Modifier.blur {
                                                 blurRadiusSpec = if (off >= 0f) {
@@ -961,6 +964,7 @@ fun DashboardScreen(
                                     }
                                 }
                             }
+                        }
                         }
                         }
                     }
