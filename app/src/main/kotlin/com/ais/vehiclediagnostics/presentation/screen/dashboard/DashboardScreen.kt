@@ -796,11 +796,24 @@ fun DashboardScreen(
                                 .graphicsLayer {
                                     clip = false
                                     translationX = reflOffset * stepPx
-                                    // Same corrected inward-facing 3D angle as its card (centre
-                                    // flat, side cards more angled),
-                                    // so side reflections match their cards
-                                    // on the same glossy floor.
-                                    rotationY = coverFlowRotationY(reflOffset)
+                                    // Liv: reflections weren't turned the
+                                    // right way. A reflection is the card
+                                    // mirrored across the floor line, so
+                                    // its rotation sign is OPPOSITE the
+                                    // card's: left card +62deg (inner edge
+                                    // forward/taller, bottom edge slopes
+                                    // up outward) -> left reflection
+                                    // -62deg, top edge slopes up outward
+                                    // matching the card's bottom edge and
+                                    // bottom edge slopes down outward,
+                                    // the exact mirror trapezoid. Same
+                                    // sign made the reflection slant the
+                                    // same way as the card top, turned
+                                    // wrong. Centre stays 0/flat. Origin
+                                    // stays on the inner edge so the
+                                    // reflection stays anchored under its
+                                    // card while it turns.
+                                    rotationY = coverFlowReflectionRotationY(reflOffset)
                                     transformOrigin = coverFlowTransformOrigin(reflOffset)
                                     cameraDistance = 12f * density
                                     translationY = 14.dp.toPx() * reflAbs.coerceIn(0f, 1f)
@@ -1171,7 +1184,7 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
             // opaque black slab — glass is translucent here so the
             // flipped title/art/border read through and fade to floor.
             .background(module.glassTint.copy(alpha = 0.45f))
-            .border(1.5.dp, Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.85f), module.accent.copy(alpha = 0.30f), Color.Transparent)), RoundedCornerShape(14.dp))
+            .border(1.5.dp, Brush.verticalGradient(listOf(module.accent.copy(alpha = 0.95f), module.accent.copy(alpha = 0.45f), Color.Transparent)), RoundedCornerShape(14.dp))
             .brushedMetalGlass(accentColor = module.accent, cornerRadius = 14.dp, baseTint = module.glassTint, translucency = 0.45f)
     ) {
         // Full card face at full card height, flipped: the visible slice
@@ -1189,7 +1202,7 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
                     // (Liv screenshot 2026-12-24). With it, the card's
                     // bottom (art) sits at the floor line and the
                     // mirrored title fades below — exact mirror.
-                    .graphicsLayer { scaleY = -1f; transformOrigin = TransformOrigin(0.5f, 0f); translationY = faceH.toPx(); alpha = 0.52f },
+                    .graphicsLayer { scaleY = -1f; transformOrigin = TransformOrigin(0.5f, 0f); translationY = faceH.toPx(); alpha = 0.48f },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(
@@ -1225,7 +1238,7 @@ private fun CoverCardReflection(module: HomeModule, sideOffset: Float = 0f, laye
         }
         // Fade into the black floor with distance — light at the
         // floor line so mirrored art stays visible, gone at bottom.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.0f), Color.Black.copy(alpha = 0.38f), Color.Black.copy(alpha = 0.96f)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.0f), Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.97f)))))
     }
 }
 
@@ -1281,6 +1294,16 @@ private fun coverFlowRotationY(offset: Float): Float {
  * at both call sites (old size.width*1.35 was ~100x Compose default 8,
  * near-orthographic, which is why rotation read flat).
  */
+/**
+ * Reflection rotation: mirrored across the floor, so opposite sign to
+ * the card. Left reflection (offset<0) -62deg, right reflection
+ * (offset>0) +62deg, centre 0 flat. Continuous with the swipe, same
+ * 62deg magnitude, so side reflections turn inward matching their
+ * cards as a mirror image, faint on the floor.
+ */
+private fun coverFlowReflectionRotationY(offset: Float): Float =
+    -coverFlowRotationY(offset)
+
 private fun coverFlowTransformOrigin(offset: Float): androidx.compose.ui.graphics.TransformOrigin = when {
     offset < -0.01f -> androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
     offset > 0.01f -> androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
